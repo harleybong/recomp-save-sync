@@ -2,7 +2,9 @@
 
 Sincroniza os saves dos seus jogos recompilados entre o **PC (Windows)** e o **celular (Android)** — só na rede local, sem nuvem, sem conta, sem root.
 
-> **Versão 1.0** — Android 1.0 (versionCode 8) + Windows 1.0.0.
+> **Versão 1.0.2** — Android 1.0.2 (versionCode 10) + Windows 1.0.2.
+>
+> **1.0.2 corrige o sync automático do Wind Waker:** o executável real do jogo no PC é `wwhd.exe`, que não estava na lista de processos do perfil — por isso o app nunca detectava o jogo a abrir/fechar. Também traz Wi-Fi permitida (escolhe em que rede o sync pode acontecer), sync diário perdido que dispara ao reconectar, e otimizações de desempenho e bateria.
 > Testado de verdade: o primeiro sync do Wind Waker HD Recomp (celular → PC) foi feito em 2026-12-05 num Galaxy S25+.
 
 ## Para quem é
@@ -12,7 +14,8 @@ Para quem joga **recompilações** (recomps) que têm versão de PC **e** de And
 ## O que ele faz
 
 - **Sync automático ao fechar o jogo** — o gatilho principal. Fechou o jogo num lado, o save vai para o outro sozinho. Nunca sincroniza com o jogo aberto, nunca sincroniza ao abrir o app (o save não carregaria a tempo).
-- **Sync diário às 06:00** — todo dia, às 6 da manhã, ele sincroniza todos os jogos ativados (só se o jogo estiver fechado e o PC estiver ao alcance na rede; se o PC estiver desligado, ele faz o sync perdido na próxima vez que ligar). Dá para desligar com o interruptor/caixa "Sync diário às 06:00" nos dois lados.
+- **Sync diário às 06:00** — todo dia, às 6 da manhã, ele sincroniza todos os jogos ativados (só se o jogo estiver fechado e o PC estiver ao alcance na rede; se o PC estiver desligado, ele faz o sync perdido na próxima vez que ligar). Se as 06:00 passarem com o celular fora da rede ou o PC desligado, o sync fica pendente e dispara sozinho assim que os aparelhos se reencontrarem. Dá para desligar com o interruptor/caixa "Sync diário às 06:00" nos dois lados.
+- **Wi-Fi permitida** — dá para escolher em que rede(s) Wi-Fi o sync pode acontecer. Fora da rede permitida, nada de descoberta, sync automático ou sync diário em segundo plano; o sync manual mostra um aviso e não roda. Sem nada marcado, funciona em qualquer rede (como antes). No Android, ler o nome da rede exige a permissão de localização, pedida na hora de escolher a rede.
 - **Sync ao detectar mudança no save** — arquivo novo ou alterado na pasta do save dispara um sync, com debounce, só com o jogo fechado.
 - **Sync na descoberta na rede** — quando os aparelhos se encontram no mesmo Wi-Fi, comparam os saves e sincronizam o mais novo.
 - **Botão "Sincronizar agora"** — manual, nos dois lados; recusado se o jogo estiver aberto.
@@ -41,7 +44,7 @@ Celular (Android)                    PC (Windows)
 ```
 
 - **Só rede local:** HTTP na porta 8765 + descoberta por broadcast UDP na porta 8766. Nada sai para a internet.
-- **Autenticação por token:** o PC gera um token (`config.json`); o celular usa o **mesmo** token em Ligação. Token diferente = HTTP 401 e o sync não acontece.
+- **Autenticação por token:** o PC gera um token (`config.json`, em `%APPDATA%\Recomp Save Sync` no Windows); o celular usa o **mesmo** token em Ligação. Token diferente = HTTP 401 e o sync não acontece.
 - **Android:** o save é lido/escrito por um UserService do Shizuku, que roda como shell (uid 2000) e executa comandos (`stat`, `base64`) na pasta do jogo.
 - **Windows:** o servidor guarda os saves em `store/<jogo>/` e o reconciler copia o save mais novo para a pasta do jogo (com backup da versão antiga em `.versions/`).
 
@@ -57,7 +60,7 @@ Celular (Android)                    PC (Windows)
 ### 1. No PC (2 passos)
 
 1. Baixe o código-fonte, abra a pasta `windows/` e rode `build-installer.bat` (ele instala o Python/PyInstaller/Inno Setup se precisar e gera o instalador).
-2. Rode o `Recomp-Save-Sync-Setup-1.0.0.exe` gerado em `windows/installer-output/`.
+2. Rode o `Recomp-Save-Sync-Setup-1.0.1.exe` gerado em `windows/installer-output/`.
 
 > **Atualizar sem perder nada:** rode o novo Setup.exe por cima da instalação antiga — token, jogos, saves e backups são preservados; o desinstalador também não os apaga.
 
@@ -109,7 +112,7 @@ Só o Wind Waker HD Recomp tem a compatibilidade do save **verificada** (primeir
 | F-Zero GX — fzero-gx-recomp | ❓ Não verificada | recomphaven.com |
 | Dusklight — Twilight Princess | ❓ Não verificada | recomphaven.com |
 
-Para verificar um jogo novo: confirme o pacote Android e o caminho do save no celular, compare os arquivos com a pasta do PC e, se forem os mesmos, atualize a entrada em `android/app/src/main/assets/recomps.json` e `windows/wwhd_sync/recomps.json` (mesma lista nos dois lados).
+Para verificar um jogo novo: confirme o pacote Android e o caminho do save no celular, compare os arquivos com a pasta do PC e, se forem os mesmos, atualize a entrada em `android/app/src/main/assets/recomps.json` e `windows/recomp_sync/recomps.json` (mesma lista nos dois lados).
 
 ## Perguntas frequentes / problemas
 

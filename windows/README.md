@@ -1,6 +1,49 @@
 # Recomp Save Sync — Windows (Python)
 
-**Versão 1.0.0.**
+**Versão 1.0.2** (Windows; Android 1.0.2, versionCode 10). Novidades
+da 1.0.2: `wwhd.exe` no perfil do Wind Waker (o sync automático não
+disparava porque o executável real não estava na lista), Wi-Fi
+permitida, sync diário perdido que dispara ao reconectar, campo do
+executável mais visível com aviso, e correções de desempenho/bateria
+e do AppData — ver "Novidades da 1.0.2" abaixo e o README da raiz.
+
+## Novidades da 1.0.2 (2026-12-05)
+
+- **Executável do jogo:** o Wind Waker HD Recomp no PC corre como
+  `wwhd.exe` — agora é o primeiro nome em `pc_process_names` do
+  perfil. No diálogo "Adicionar/Editar jogo", o campo dos nomes de
+  processo explica que o nome tem de ser o **exato do Gerenciador
+  de Tarefas**; ao salvar, o app avisa no Registro se nenhum dos
+  nomes informados estiver a correr, e o cartão do jogo mostra
+  "⚠ Processo do jogo ainda não detetado" até o jogo ser visto a
+  correr uma vez (aí fica confirmado e guardado em
+  `process_verified` na config).
+- **Wi-Fi permitida:** `allowed_wifis` na config (vazia = qualquer
+  rede). Fora da rede permitida, o app nem responde à descoberta na
+  rede, o sync manual é recusado com aviso e o sync diário fica
+  pendente. A linha de Ligação mostra sempre o estado da Wi-Fi, com
+  botões "Só nesta Wi-Fi" / "Qualquer rede" / "Editar Wi-Fi…". O
+  sync local jogo↔store (dentro do PC) não é bloqueado — o celular
+  só recebe o save quando voltar à rede permitida. Se o SSID não
+  puder ser lido (ex.: PC por cabo), o app **não bloqueia**.
+- **Sync diário perdido:** se as 06:00 passarem com o jogo aberto,
+  fora da Wi-Fi permitida ou sem o celular ao alcance, o sync fica
+  marcado como pendente (`daily_sync_pending`) e corre sozinho na
+  próxima descoberta do celular, com a regra normal (mais recente
+  vence, backup antes de sobrescrever). A linha do diário mostra
+  "⏳ pendente" enquanto estiver por fazer; um sync manual completo
+  também resolve o pendente.
+- **Desempenho:** o reconciler usa intervalo adaptativo (30→60→120→
+  240 s, teto 300 s) e só regista no log quando o estado muda — o
+  aviso de "sync adiado" com o jogo aberto já não escreve uma linha
+  a cada ciclo. O watcher já era orientado a transições (só reage a
+  abrir/fechar).
+- **AppData:** `remap_legacy_paths()` agora também reescreve
+  `store_root`/`backup_root` **relativos** para o AppData — antes,
+  um valor relativo (como o do `config.example.json`) escapava e
+  resolvia-se na pasta de instalação. A cada arranque, o app regista
+  "[app] dados em …" no Registro, para confirmar onde estão
+  `config.json`, `store/` e `save-backups/`.
 
 Servidor LAN + watcher dos jogos + reconciler (multi-jogo). Só usa a biblioteca padrão
 do Python (3.10+); `psutil` é opcional.
@@ -9,7 +52,7 @@ do Python (3.10+); `psutil` é opcional.
 recompilados (PC + Android, save compatível) são adicionados na janela
 (“Adicionar jogo”) ou no `config.json` (`custom_games` + entrada em
 `games`). Cada jogo tem seu watcher e reconciler próprios, e o sync pode
-ser ativado/desativado por jogo. Ver `wwhd_sync/profiles.py`.
+ser ativado/desativado por jogo. Ver `recomp_sync/profiles.py`.
 
 ## Rodar
 
@@ -22,9 +65,11 @@ python app.py --cli --sync-now
 python app.py --discover :: procura servidores na rede (teste)
 ```
 
-Na primeira execução é criado um `config.json` (copie
-`config.example.json` para `config.json` e ajuste, se preferir editar à
-mão). O token é gerado automaticamente se ficar vazio — **use o mesmo
+Na primeira execução é criado um `config.json` em
+`%APPDATA%\Recomp Save Sync` (1.0.1 — antes era ao lado do `.exe`;
+ver "Atualizar sem perder nada"). Se preferir editar à mão, copie
+`config.example.json` para lá e ajuste. O token é gerado
+automaticamente se ficar vazio — **use o mesmo
 token no app Android**.
 
 | Config | O que é |
@@ -130,7 +175,7 @@ Todos os dias às **06:00**, o app corre um sync normal de todos os
 jogos ativados — sem abrir janela nem mostrar popup às 6 da manhã
 (só fica no Registro: `Último sync diário: dd/mm/aaaa hh:mm`, também
 visível na linha de ligação da janela principal). É um thread dentro
-do app (`wwhd_sync/daily.py`), de propósito em vez do Agendador de
+do app (`recomp_sync/daily.py`), de propósito em vez do Agendador de
 Tarefas do Windows: funciona com o modo bandeja (o app já está a
 correr em segundo plano) e não precisa de nenhuma configuração no
 sistema.
@@ -156,7 +201,7 @@ sistema.
 
 O botão **“Base de recomps”** no cabeçalho abre a lista de jogos
 recompilados conhecidos (PC + Android), lida de
-`wwhd_sync/recomps.json` — 22 jogos recolhidos em 2026-12-05 em
+`recomp_sync/recomps.json` — 22 jogos recolhidos em 2026-12-05 em
 [quiverlauncher.com](https://quiverlauncher.com) e
 [recomphaven.com](https://recomphaven.com). É uma base de **consulta**,
 só de leitura: os jogos entram na janela principal pelo “Adicionar
@@ -265,12 +310,12 @@ esconde a janela e o atalho volta a abri-la (instância única).
 
 **NUNCA sincronizar com o jogo aberto, e NUNCA ao abrir o app ou o jogo.**
 
-1. **Jogo fechou** (`wwhd_sync/watcher.py`): detecta o fim do processo
+1. **Jogo fechou** (`recomp_sync/watcher.py`): detecta o fim do processo
    (`Wind Waker HD.exe` etc.), espera 2 s e copia pasta do jogo → store.
-2. **Arquivo novo/alterado no save** (`wwhd_sync/reconciler.py`): verifica
+2. **Arquivo novo/alterado no save** (`recomp_sync/reconciler.py`): verifica
    a pasta a cada 5 s; ao detectar mudança, espera 5 s sem nenhuma
    alteração (debounce) e sincroniza — só com o jogo fechado.
-3. **Aparelho descoberto na rede** (`wwhd_sync/discovery.py` +
+3. **Aparelho descoberto na rede** (`recomp_sync/discovery.py` +
    `reconciler.py`): ao responder ao broadcast do celular, reconcilia
    store ↔ pasta do jogo; também reconcilia a cada 30 s. É assim que o
    save vindo do celular chega à pasta do jogo **antes** de abrir o jogo.
@@ -293,18 +338,18 @@ jogo estiver aberto.
 | Arquivo | Papel |
 |---|---|
 | `app.py` | UI Tkinter + CLI; liga servidor, watcher, reconciler e descoberta; “Exportar backup” (`build_backup_zip`) |
-| `wwhd_sync/sync_core.py` | Manifesto, hash, plano de sync, backup, escrita atômica, cópia forçada do sync inicial |
-| `wwhd_sync/initial.py` | Estado do sync inicial (pending/awaiting/done) + marcador `store/.initial/` |
-| `wwhd_sync/tray.py` | Ícone da bandeja (pystray, opcional) |
-| `wwhd_sync/single_instance.py` | Instância única (mutex Win32 + socket local) |
-| `wwhd_sync/autostart.py` | Arranque automático (chave Run do registo) |
-| `wwhd_sync/daily.py` | Sync diário das 06:00 (hora local do PC) — decisão pura `should_run_daily()` + thread |
-| `wwhd_sync/recomps.json` | Base de recomps (22 jogos) + compatibilidade do save por jogo |
-| `wwhd_sync/profiles.py` | Perfil do jogo (adicione outros jogos aqui) + `load_recomps()` / `compatibility_for()` |
-| `wwhd_sync/server.py` | Servidor HTTP `:8765` (`/api/ping`, `/api/manifest`, `/api/download`, `/api/upload`, `/api/versions`, `/api/restore`, `/api/initial`) |
-| `wwhd_sync/discovery.py` | Descoberta UDP `:8766` (responde broadcast; callback na descoberta) |
-| `wwhd_sync/watcher.py` | Vigia o processo do jogo; sync só ao fechar |
-| `wwhd_sync/reconciler.py` | Vigia a pasta do save (debounce) + reconcilia store ↔ jogo |
+| `recomp_sync/sync_core.py` | Manifesto, hash, plano de sync, backup, escrita atômica, cópia forçada do sync inicial |
+| `recomp_sync/initial.py` | Estado do sync inicial (pending/awaiting/done) + marcador `store/.initial/` |
+| `recomp_sync/tray.py` | Ícone da bandeja (pystray, opcional) |
+| `recomp_sync/single_instance.py` | Instância única (mutex Win32 + socket local) |
+| `recomp_sync/autostart.py` | Arranque automático (chave Run do registo) |
+| `recomp_sync/daily.py` | Sync diário das 06:00 (hora local do PC) — decisão pura `should_run_daily()` + thread |
+| `recomp_sync/recomps.json` | Base de recomps (22 jogos) + compatibilidade do save por jogo |
+| `recomp_sync/profiles.py` | Perfil do jogo (adicione outros jogos aqui) + `load_recomps()` / `compatibility_for()` |
+| `recomp_sync/server.py` | Servidor HTTP `:8765` (`/api/ping`, `/api/manifest`, `/api/download`, `/api/upload`, `/api/versions`, `/api/restore`, `/api/initial`) |
+| `recomp_sync/discovery.py` | Descoberta UDP `:8766` (responde broadcast; callback na descoberta) |
+| `recomp_sync/watcher.py` | Vigia o processo do jogo; sync só ao fechar |
+| `recomp_sync/reconciler.py` | Vigia a pasta do save (debounce) + reconcilia store ↔ jogo |
 | `tests/` | Testes pytest dos gatilhos e do núcleo |
 
 ## Testes
@@ -352,27 +397,33 @@ um `.exe` Windows não pode ser compilado nesta VM Linux.
    mostra o link para baixar e para — instale e rode o `.bat` de novo
    (ele reaproveita o `.exe` já gerado). Se o `.bat` der erro, clique com
    o botão direito em `build-installer.ps1` > Executar com o PowerShell.
-3. Rode `installer-output\Recomp-Save-Sync-Setup-1.0.0.exe` e instale.
+3. Rode `installer-output\Recomp-Save-Sync-Setup-1.0.1.exe` e instale.
 4. Abra o **Recomp Save Sync** no Menu Iniciar.
 
 Na desinstalação, o programa e os atalhos são removidos, mas
 `config.json`, `store/` (cofre dos saves) e `save-backups/` são
-**mantidos** — são os seus saves e backups. Apague a pasta de
-instalação manualmente se quiser remover tudo.
+**mantidos** — são os seus saves e backups, e vivem em
+`%APPDATA%\Recomp Save Sync`, não na pasta de instalação. Apague
+essa pasta manualmente se quiser remover tudo.
 
-## Atualizar sem perder nada (1.0)
+## Atualizar sem perder nada (1.0 / 1.0.1)
 
 **Atualizar sem perder nada: rode o novo Setup.exe por cima da
 instalação antiga — token, jogos, saves e backups são preservados; o
 desinstalador também não os apaga.**
 
-Onde vivem os dados: **na pasta de instalação**
-(`C:\Program Files\Recomp Save Sync`, ao lado do `.exe`) — **não no
-AppData**. O app usa a pasta do executável como base quando
-empacotado (ver `_app_dir()` em `app.py`), por isso a config, o
-store e os backups andam sempre com o `.exe`. Se apagar a pasta de
-instalação manualmente, apaga tudo — é o único sítio onde os dados
-vivem.
+Onde vivem os dados (1.0.1): **em `%APPDATA%\Recomp Save Sync`**
+(ex.: `C:\Users\Harley\AppData\Roaming\Recomp Save Sync`) —
+**não** na pasta de instalação. A 1.0.0 guardava tudo ao lado do
+`.exe` em `C:\Program Files\`, que um utilizador normal não pode
+escrever — o app rebentava ao arrancar com `PermissionError:
+config.json` ("Failed to execute script 'app'"). A 1.0.1 corrige
+isto: a pasta de instalação é só de leitura (`.exe` + README +
+`config.example.json`) e os dados vivem no AppData (ver
+`recomp_sync/paths.py`). Na primeira execução, o app **migra
+sozinho** os dados antigos (config, store, backups, marcadores do
+sync inicial) da pasta de instalação para o AppData — os originais
+ficam lá, intactos, e nada se perde nem se reconfigura.
 
 O que o instalador garante (`installer/Recomp-Save-Sync.iss`):
 
@@ -382,7 +433,8 @@ O que o instalador garante (`installer/Recomp-Save-Sync.iss`):
 - `[InstallDelete]` só remove o `.exe` **antigo** antes de instalar o
   novo — nunca `config.json`, `store/` ou `save-backups/`.
 - Antes de instalar, o instalador faz um **backup automático** do
-  `config.json` existente para `config.json.bak.<data-hora>` (ex.:
+  `config.json` existente (no AppData) para
+  `config.json.bak.<data-hora>` (ex.:
   `config.json.bak.2026-12-05_183000`) na mesma pasta, por precaução.
 - **Não há `[UninstallDelete]`**: o desinstalador remove só o que o
   instalador instalou (`.exe`, README, `config.example.json`,

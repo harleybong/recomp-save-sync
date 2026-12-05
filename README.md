@@ -18,10 +18,63 @@ A lógica de sync é a mesma para todos — só muda o perfil.
 ## Versão 1.0 (2026-12-05)
 
 - **Sync diário às 06:00** nos dois lados (interruptor "Sync diário às 06:00", padrão ligado; se o PC estiver desligado às 06:00, o sync perdido roda na próxima vez que ligar; nunca acorda você com erro — se o PC não responder, só registra e pula).
-- **Base de recomps** com 22 jogos com versão Android (de [quiverlauncher.com](https://quiverlauncher.com/) e [recomphaven.com](https://recomphaven.com/)): `android/app/src/main/assets/recomps.json` e `windows/wwhd_sync/recomps.json` (a mesma lista nos dois lados). No celular, os jogos instalados são detectados sozinhos e adicionados; "Ver jogos de recomp" lista todos com "Instalado"/"Não instalado".
+- **Base de recomps** com 22 jogos com versão Android (de [quiverlauncher.com](https://quiverlauncher.com/) e [recomphaven.com](https://recomphaven.com/)): `android/app/src/main/assets/recomps.json` e `windows/recomp_sync/recomps.json` (a mesma lista nos dois lados). No celular, os jogos instalados são detectados sozinhos e adicionados; "Ver jogos de recomp" lista todos com "Instalado"/"Não instalado".
 - **Indicador de compatibilidade do save** em cada cartão: "Save compatível PC ↔ Android" (só o Wind Waker, verificado no primeiro sync real), "Compatibilidade parcial" ou "Compatibilidade não verificada" (os outros 21 — o app avisa e não sincroniza sem você confirmar o formato do save).
 - **Atualizar sem perder nada:** o instalador do Windows preserva `config.json`, `store/`, `save-backups/` e os marcadores do sync inicial (e faz backup `config.json.bak.<data>` antes de instalar); botão "Exportar backup" gera um zip das configurações em Downloads.
+- **Publicar no GitHub:** veja [`GITHUB.md`](GITHUB.md) (tutorial passo a passo) e [`DESCRICAO-GITHUB.md`](DESCRICAO-GITHUB.md) (descrição completa do projeto, pronta para virar o README do GitHub). Licença MIT (`LICENSE`).
 
+## Versão 1.0.1 — mudança de nome (2026-12-05)
+
+O projeto deixou de se chamar `wwhd-sync` / `com.wwhdsync` (nome focado
+no Wind Waker) e passou a **Recomp Save Sync** em todo o lado:
+
+- Pasta do projeto: `wwhd-sync/` → `recomp-save-sync/`
+- Pacote Windows (Python): `wwhd_sync` → `recomp_sync`
+- Pacote Android: `com.wwhdsync` → `com.recompsavesync` (APK 1.0.1, versionCode 9)
+
+O jogo Wind Waker HD Recomp continua sendo um dos 22 jogos da base de
+recomps — só o **nome do app** ficou genérico. Nenhuma função mudou.
+
+> **Migração — leia antes de instalar a 1.0.1:**
+>
+> - **No celular, é um app NOVO:** como o pacote Android mudou, o
+>   Android trata a 1.0.1 como outro app — **desinstale o `com.wwhdsync`
+>   antigo e instale o APK novo**. As configurações do app antigo **não
+>   passam sozinhas**: volte a preencher o IP do PC e o token em
+>   "Ligação", confirme a pasta do save do jogo em "Editar jogo" e, se
+>   preciso, refaça a escolha da origem do primeiro sync. O Shizuku
+>   continua o mesmo (o fork thedjchi) e **não precisa reinstalar nem
+>   emparelhar de novo** — só conceda a permissão ao app novo quando ele
+>   pedir ("Pedir permissão ao Shizuku").
+> - **No PC, nada se perde:** a atualização é por cima da instalação
+>   antiga, como sempre — `config.json` (token, jogos, pastas),
+>   `store/`, `save-backups/` e os marcadores do sync inicial são
+>   preservados pelo instalador (e há backup `config.json.bak.<data>`
+>   antes de instalar).
+>
+> **Windows 1.0.1 — correção do crash "Permission denied" (2026-12-05):**
+> a 1.0.0 guardava `config.json`, `store/` e `save-backups/` em
+> `C:\Program Files\Recomp Save Sync`, que um utilizador normal não
+> pode escrever — o app fechava ao arrancar ("Failed to execute
+> script 'app'"). A 1.0.1 passa os dados para
+> `%APPDATA%\Recomp Save Sync` (ver `windows/recomp_sync/paths.py`)
+> e, na primeira execução, **migra sozinha** os dados antigos da
+> pasta de instalação para o AppData (os originais ficam lá,
+> intactos) — sem perder token, jogos, saves, backups nem marcadores
+> do sync inicial, e sem reconfigurar nada. Se a gravação falhar por
+> algum motivo, o app já não rebenta: regista o erro no Registro e
+> mostra a mensagem em vez de fechar. **Ainda por compilar:** o
+> Setup.exe 1.0.1 só é gerado na próxima semana, no PC do Harley
+> (`windows/build-installer.bat`).
+
+## Versão 1.0.2 (2026-12-05)
+
+- **Sync automático do Wind Waker corrigido:** o executável real do jogo no PC é `wwhd.exe`, que não estava na lista de processos do perfil — por isso o app nunca detectava o jogo a abrir/fechar e o sync automático não disparava. A 1.0.2 inclui o `wwhd.exe` no perfil (Windows e Android).
+- **Wi-Fi permitida:** dá para escolher em que rede(s) Wi-Fi o sync pode acontecer, nos dois lados. Fora da rede permitida, nada de descoberta, sync automático ou sync diário em segundo plano; o sync manual mostra um aviso e não roda. Sem nada marcado, continua como antes (qualquer rede). No Android, ler o nome da rede exige a permissão de localização, pedida na hora de escolher a rede.
+- **Sync diário perdido:** se as 06:00 passarem com PC ou celular desconectados, o sync fica pendente e dispara sozinho assim que os dois se reencontrarem na rede, com a regra normal (save mais recente vence, backup antes de sobrescrever).
+- **Campo do executável mais visível:** no "Adicionar/Editar jogo" do Windows, o campo dos nomes de processo explica que o nome tem de ser igual ao do Gerenciador de Tarefas (ex.: `wwhd.exe`); se nenhum nome for detectado, o app avisa no Registro e no cartão do jogo.
+- **Desempenho e bateria:** no celular, a verificação de jogo aberto e a descoberta do PC usam intervalos crescentes quando nada acontece, o hash só é recalculado nos arquivos que mudaram (tamanho/data), e o sync diário não roda com bateria baixa. No PC, a descoberta e o reconciler também espaçam os ciclos quando nada muda, e os logs repetidos foram reduzidos.
+- **AppData:** corrigido um caso em que `store_root`/`backup_root` relativos (ex.: `store`, `save-backups`) escapavam da migração e continuavam a resolver-se na pasta de instalação — agora qualquer caminho relativo vai para o AppData. O app também regista no Registro, a cada arranque, a pasta de dados que está a usar, para confirmar onde estão `config.json`, `store/` e `save-backups/`.
 
 ### Capturas de tela (Windows)
 
@@ -277,7 +330,7 @@ Ver `EVALUACAO-EXISTENTES.md` (nenhum app pronto resolve este caso).
 ### 1. No PC (Windows 10/11)
 1. **Recomendado — instalador:** copie a pasta `windows/` para o PC,
    clique duas vezes em `build-installer.bat` (ele gera o `.exe` e o
-   instalador) e rode o `Recomp-Save-Sync-Setup-1.0.0.exe` gerado em
+   instalador) e rode o `Recomp-Save-Sync-Setup-1.0.1.exe` gerado em
    `installer-output/`. Abre pelo Menu Iniciar. Detalhes em
    `windows/README.md` (“Instalador (recomendado)”).
    Alternativa: rode `python app.py` direto (precisa do Python 3.12+).
@@ -348,7 +401,7 @@ Detalhes e como compilar o APK em `android/README.md`.
   escolha não sincroniza; origem PC/celular forçada com backup do lado
   substituído; depois volta a mtime vence) e **instância única /
   arranque automático**.
-- Android: **APK 0.1.4** (`com.wwhdsync`, versionCode 5) compilado
+- Android: **APK 0.1.4** (`com.recompsavesync`, versionCode 5) compilado
   nesta VM — ver `android/README.md`. **Testado no S25+ do Harley:
   a 0.1.3 abriu normalmente** (o crash ao abrir foi o
   `ShizukuProvider`/`Sui` — corrigido com o `SafeShizukuProvider`).
