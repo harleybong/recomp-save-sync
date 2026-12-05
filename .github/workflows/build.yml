@@ -44,14 +44,21 @@ jobs:
 
       # Assinatura do APK final: se o Secret KEYSTORE_BASE64 existir,
       # decodifica o keystore para android/keystore.jks. Sem o Secret,
-      # este passo é pulado e o APK sai não assinado (o build.gradle.kts
+      # este passo não faz nada e o APK sai não assinado (o build.gradle.kts
       # trata isso com aviso, sem falhar o build). Nenhuma senha aparece
       # nos logs: os Secrets do GitHub são mascarados automaticamente.
+      # Nota: o `secrets` não pode ser usado direto no `if:` do passo,
+      # por isso a verificação é feita dentro do shell.
       - name: Restaurar keystore (se o Secret existir)
-        if: secrets.KEYSTORE_BASE64 != ''
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-        run: echo "$KEYSTORE_BASE64" | base64 -d > android/keystore.jks
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "Sem Secret KEYSTORE_BASE64 — APK sairá não assinado."
+          else
+            echo "$KEYSTORE_BASE64" | base64 -d > android/keystore.jks
+            echo "Keystore restaurado."
+          fi
 
       - name: Compilar APK final (release)
         env:
