@@ -1,0 +1,111 @@
+# Recomp Save Sync — compilação automática no GitHub (GitHub Actions)
+#
+# Como usar:
+#   1. Copie este arquivo para o repositório (ele já está em
+#      .github/workflows/build.yml) e faça commit + push.
+#   2. Abra no GitHub: Actions > "Build Recomp Save Sync" > Run workflow.
+#   3. Quando terminar, baixe os artefatos (APK Android + Setup.exe Windows)
+#      na página da execução.
+#   4. Para criar uma Release com os arquivos: crie uma tag, ex.:
+#        git tag v1.0.1
+#        git push origin v1.0.1
+#      A Action publica a Release automaticamente com o APK e o Setup.exe.
+#
+# O que cada job faz:
+#   - android: compila o APK com Gradle (JDK 17) e envia como artefato.
+#   - windows: compila o .exe com PyInstaller e o instalador com Inno Setup.
+name: Build Recomp Save Sync
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  android:
+    name: Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Dar permissão ao Gradle wrapper
+        run: chmod +x android/gradlew
+
+      - name: Compilar APK (debug)
+        run: cd android && ./gradlew assembleDebug
+
+      - name: Enviar APK como artefato
+        uses: actions/upload-artifact@v4
+        with:
+          name: Recomp-Save-Sync-Android
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+
+  windows:
+    name: Windows Setup
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar dependências
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyinstaller pystray pillow pytest
+
+      - name: Rodar testes
+        run: python -m pytest tests/ -q
+
+      - name: Compilar .exe com PyInstaller
+        run: pyinstaller Recomp-Save-Sync.spec
+
+      - name: Instalar Inno Setup
+        run: choco install innosetup -y
+
+      - name: Compilar instalador
+        run: '"C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\Recomp-Save-Sync.iss'
+
+      - name: Enviar Setup.exe como artefato
+        uses: actions/upload-artifact@v4
+        with:
+          name: Recomp-Save-Sync-Windows
+          path: windows/installer-output/*.exe
+
+  release:
+    name: Publicar Release
+    needs: [android, windows]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Baixar APK
+        uses: actions/download-artifact@v4
+        with:
+          name: Recomp-Save-Sync-Android
+          path: dist
+
+      - name: Baixar Setup.exe
+        uses: actions/download-artifact@v4
+        with:
+          name: Recomp-Save-Sync-Windows
+          path: dist
+
+      - name: Criar Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
