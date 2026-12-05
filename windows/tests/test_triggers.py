@@ -9,9 +9,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from wwhd_sync import watcher as watcher_mod  # noqa: E402
-from wwhd_sync.reconciler import Reconciler  # noqa: E402
-from wwhd_sync.watcher import GameWatcher  # noqa: E402
+from recomp_sync import watcher as watcher_mod  # noqa: E402
+from recomp_sync.reconciler import Reconciler  # noqa: E402
+from recomp_sync.watcher import GameWatcher  # noqa: E402
 
 
 def _write(folder: Path, rel: str, content: str):
@@ -60,11 +60,17 @@ def test_arquivo_alterado_dispara_sync_com_jogo_fechado(tmp_path):
     r = Reconciler("windwaker-hd", game, store, bk,
                    game_is_running=lambda: False,
                    debounce_s=0, reconcile_s=10 ** 9, log=lambda *_: None)
-    _write(game, "cking.sav", "v2")
+    # Conteúdo com TAMANHO diferente de "v1": o reconciler deteta a
+    # mudança por (tamanho, mtime) — se o novo conteúdo tivesse o
+    # mesmo tamanho e caísse no mesmo tick de mtime (acontece no
+    # Windows, onde a granularidade do mtime é maior), a impressão
+    # digital não mudava e o sync nunca disparava. O tamanho
+    # diferente garante a deteção em qualquer SO.
+    _write(game, "cking.sav", "v2-conteudo-novo")
     r.poll_once()  # detecta a mudança, inicia o debounce
     assert not (store / "cking.sav").exists()  # ainda não copiou
     r.poll_once()  # estável -> sincroniza
-    assert (store / "cking.sav").read_text() == "v2"
+    assert (store / "cking.sav").read_text() == "v2-conteudo-novo"
 
 
 def test_reconciler_adiado_com_jogo_aberto(tmp_path):

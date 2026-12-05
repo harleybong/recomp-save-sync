@@ -14,9 +14,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from wwhd_sync.autostart import get_autostart, is_windows, set_autostart  # noqa: E402
-from wwhd_sync.single_instance import SingleInstance  # noqa: E402
-from wwhd_sync.tray import tray_available  # noqa: E402
+from recomp_sync.autostart import get_autostart, is_windows, set_autostart  # noqa: E402
+from recomp_sync.single_instance import SingleInstance  # noqa: E402
+from recomp_sync.tray import tray_available  # noqa: E402
 
 
 def _free_port() -> int:
@@ -45,11 +45,16 @@ def test_instancia_libertada_volta_a_ser_principal():
     port = _free_port()
     first = SingleInstance(port=port)
     assert first.acquire() is True
-    first.release()
-    time.sleep(0.2)
-    again = SingleInstance(port=port)
-    assert again.acquire() is True
-    again.release()
+    try:
+        first.release()
+        time.sleep(0.2)
+        again = SingleInstance(port=port)
+        try:
+            assert again.acquire() is True
+        finally:
+            again.release()
+    finally:
+        first.release()
 
 
 def test_tray_available_devolve_bool_sem_rebentar():
@@ -57,6 +62,11 @@ def test_tray_available_devolve_bool_sem_rebentar():
     assert isinstance(tray_available(), bool)
 
 
+import pytest
+
+
+@pytest.mark.skipif(sys.platform.startswith("win"),
+                    reason="no Windows o arranque automático funciona de verdade")
 def test_autostart_no_linux_e_noop(tmp_path):
     """Fora do Windows, ler/escrever o arranque não faz nada."""
     assert is_windows() is False
@@ -65,9 +75,32 @@ def test_autostart_no_linux_e_noop(tmp_path):
     assert set_autostart(False, "") is False
 
 
+@pytest.mark.skipif(not sys.platform.startswith("win"),
+                    reason="só no Windows há chave Run no registo")
+def test_autostart_no_windows_usa_a_chave_run(tmp_path):
+    """No Windows, o arranque é a chave Run (HKCU) — escreve e apaga.
+
+    Escreve uma entrada de teste e repõe o estado anterior no fim,
+    para não deixar lixo no registo do runner.
+    """
+    assert is_windows() is True
+    antes = get_autostart()
+    try:
+        assert set_autostart(True, '"fake.exe" --tray') is True
+        assert get_autostart() is True
+        assert set_autostart(False, "") is True
+        assert get_autostart() is False
+    finally:
+        # Repõe o estado que estava antes do teste.
+        if antes:
+            set_autostart(True, '"fake.exe" --tray')
+        else:
+            set_autostart(False, "")
+
+
 def test_escolha_de_autostart_fica_guardada_em_config(tmp_path):
     """A checkbox "Iniciar com o Windows" persiste em config.json."""
-    from wwhd_sync.sync_core import load_config, save_config
+    from recomp_sync.sync_core import load_config, save_config
     cfg_path = tmp_path / "config.json"
     save_config(cfg_path, {"autostart": True})
     assert load_config(cfg_path)["autostart"] is True

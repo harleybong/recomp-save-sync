@@ -4,8 +4,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from wwhd_sync.profiles import GameProfile, all_games, get_game  # noqa: E402
-from wwhd_sync.sync_core import scan_folder  # noqa: E402
+from recomp_sync.profiles import GameProfile, all_games, get_game  # noqa: E402
+from recomp_sync.sync_core import scan_folder  # noqa: E402
 
 
 def test_windwaker_e_perfil_preconfigurado():
@@ -19,10 +19,12 @@ def test_windwaker_e_perfil_preconfigurado():
 def test_pc_save_folder_relativa_e_absoluta(tmp_path):
     g = GameProfile("x", "X", "data/save/user", "/android/save", "com.x")
     assert g.pc_save_folder(tmp_path / "Jogo") == tmp_path / "Jogo" / "data" / "save" / "user"
-    # Caminho absoluto: no Linux, "/jogos/..."; no Windows, "C:/Jogos/..."
-    # (Path.is_absolute() depende do SO — o comportamento é o mesmo.)
-    g2 = GameProfile("y", "Y", "/jogos/x/save", "/android/save", "com.y")
-    assert g2.pc_save_folder(tmp_path) == Path("/jogos/x/save")
+    # Caminho absoluto: POSIX no Linux, com unidade no Windows.
+    # (Um caminho enraizado "/jogos/..." é drive-relative no Windows,
+    # por isso o teste usa a forma absoluta de cada SO.)
+    abs_rel = "C:/jogos/x/save" if sys.platform.startswith("win") else "/jogos/x/save"
+    g2 = GameProfile("y", "Y", abs_rel, "/android/save", "com.y")
+    assert g2.pc_save_folder(tmp_path) == Path(abs_rel)
 
 
 def test_include_filtra_arquivos(tmp_path):
