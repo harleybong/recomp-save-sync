@@ -35,18 +35,26 @@ class DiscoveryResponder(threading.Thread):
     `on_discover`: chamado quando um celular descobre o PC — é o
     gatilho 3 (aparelhos se reconheceram na rede): o app chama o
     reconciler para comparar os saves, SÓ com o jogo fechado.
+
+    `wifi_ok`: opcional, callable -> bool (ver App.wifi_ok). Fora da
+    Wi-Fi permitida o PC NEM RESPONDE ao broadcast: o celular não
+    encontra o PC e nenhum sync de rede acontece. O bloqueio é
+    registado uma só vez por mudança de estado, não a cada broadcast
+    (um celular a transmitir em loop enchia o Registro).
     """
 
     def __init__(self, port: int = 8765, games: list[str] | None = None,
                  device: str | None = None, log=print,
-                 on_discover=None):
+                 on_discover=None, wifi_ok=None):
         super().__init__(daemon=True, name="recomp-discovery")
         self.port = port
         self.games = games or []
         self.device = device or socket.gethostname()
         self.log = log
         self.on_discover = on_discover
+        self.wifi_ok = wifi_ok
         self._stop = threading.Event()
+        self._wifi_blocked_logged = False
 
     def run(self):
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -63,6 +71,19 @@ class DiscoveryResponder(threading.Thread):
             except OSError:
                 break
             if data.strip() == DISCOVER_MSG:
+                if self.wifi_ok is not None and not self.wifi_ok():
+                    # Fora da Wi-Fi permitida: não responder (nem
+                    # chamar on_discover). Só se regista a mudança
+                    # de estado — ver docstring da classe.
+                    if not self._wifi_blocked_logged:
+                        self._wifi_blocked_logged = True
+                        self.log("[discovery] fora da Wi-Fi permitida — "
+                                 "a ignorar broadcasts até voltar à rede "
+                                 "permitida")
+                    continue
+                if self._wifi_blocked_logged:
+                    self._wifi_blocked_logged = False
+                    self.log("[discovery] de volta à Wi-Fi permitida")
                 payload = json.dumps({
                     "app": "recomp-save-sync", "host": local_ip(),
                     "port": self.port, "device": self.device,

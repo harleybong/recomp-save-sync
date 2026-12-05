@@ -20,6 +20,15 @@ enquanto o jogo está rodando.
 Detecção de processo:
   - Windows: `tasklist` (sem dependências) ou psutil, se instalado.
   - Linux/macOS (para testar nesta VM): leitura de /proc ou `pgrep`.
+
+Desempenho: o poll de 2 s só lê a tabela de processos (psutil, sem
+janela; tasklist só como fallback, sempre com CREATE_NO_WINDOW) e
+só AGE nas transições (abriu/fechou) — nunca a cada poll. Não há
+varredura de ficheiros aqui: quem vigia a pasta do save é o
+reconciler (fingerprint leve de tamanho+mtime a cada 5 s, sem hash
+— ver reconciler.py). Eventos de ficheiro a sério exigiriam o
+watchdog (dependência nova) ou ReadDirectoryChangesW por ctypes
+(só Windows, frágil); a varredura de stats é barata e chega.
 """
 from __future__ import annotations
 

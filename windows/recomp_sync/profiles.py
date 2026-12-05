@@ -114,7 +114,12 @@ DEFAULT_GAMES: list[GameProfile] = [
         # o segmento "data/": o save real está em "files/save/user"
         # (41 arquivos confirmados pelo Harley via USB).
         android_package="org.wwhdrecomp.app",
+        # wwhd.exe é o executável REAL no PC do Harley (2026-12-05) —
+        # tem de estar primeiro: é o nome que o watcher procura no
+        # Gerenciador de Tarefas. Os outros são palpites antigos
+        # (nomes prováveis do .exe) e ficam como alternativa.
         pc_process_names=[
+            "wwhd.exe",
             "Wind Waker HD.exe",
             "WindWakerHD.exe",
             "wind-waker-hd.exe",

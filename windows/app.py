@@ -4,7 +4,7 @@ Serve para qualquer jogo recompilado com versão de PC e de Android e
 save compatível entre as duas. O Wind Waker HD Recomp é só o primeiro
 perfil pré-configurado; outros jogos são adicionados pela UI ou pelo
 `config.json` (chave ``custom_games``). A lógica de sync é a mesma para
-todos os jogos — só muda o perfil (ver ``wwhd_sync/profiles.py``).
+todos os jogos — só muda o perfil (ver ``recomp_sync/profiles.py``).
 
 Gatilhos de sync (correção do Harley, 2026-12-05) — NUNCA sincronizar
 com o jogo aberto/rodando, e NUNCA sincronizar ao abrir o app ou o jogo:
@@ -18,11 +18,26 @@ com o jogo aberto/rodando, e NUNCA sincronizar ao abrir o app ou o jogo:
 
 Sync diário (1.0): todos os dias às 06:00, hora local do PC
 (America/Sao_Paulo no PC do Harley), um sync normal de todos os jogos
-ativados — ver `wwhd_sync/daily.py`. Se o PC estiver desligado às
+ativados — ver `recomp_sync/daily.py`. Se o PC estiver desligado às
 06:00, corre no próximo arranque. Checkbox "Sync diário às 06:00" no
-cabeçalho; sem popup às 6 da manhã, só fica no Registro.
+cabeçalho; sem popup às 6 da manhã, só fica no Registro. Se às 06:00
+o sync não puder correr (jogo aberto, Wi-Fi fora da permitida, ou o
+celular nunca visto), fica pendente e dispara sozinho na próxima
+descoberta do celular na rede (gatilho 3).
 
-Base de recomps (1.0): `wwhd_sync/recomps.json` — 22 jogos
+Wi-Fi permitida: em Ligação dá para limitar o sync a uma ou mais
+redes Wi-Fi (SSIDs em config.json, "allowed_wifis"; vazio = qualquer
+rede — ver `recomp_sync/wifi.py`). Fora da rede permitida, o PC nem
+responde à descoberta, o sync manual avisa e não corre, e o sync
+diário fica pendente. O sync local jogo <-> store não é bloqueado.
+
+Nome do processo: o campo "Processos no Windows" no diálogo do jogo
+tem de ser o nome EXATO do Gerenciador de Tarefas (ex.: wwhd.exe) —
+é o que diz ao app quando o jogo abre/fecha. Ao salvar, o app avisa
+no Registro se nenhum nome for detetado, e o cartão do jogo mostra
+o aviso até o jogo ser visto a rodar uma vez.
+
+Base de recomps (1.0): `recomp_sync/recomps.json` — 22 jogos
 recompilados (PC + Android) recolhidos em quiverlauncher.com e
 recomphaven.com; só o Wind Waker está verificado. Cada cartão mostra
 a compatibilidade do save (compatível / parcial / não verificada) e
@@ -53,9 +68,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from wwhd_sync.daily import DailySyncScheduler
-from wwhd_sync.discovery import DiscoveryResponder, discover, local_ip
-from wwhd_sync.initial import (
+from recomp_sync.daily import (
+    DailySyncScheduler,
+    is_daily_pending,
+    set_daily_pending,
+)
+from recomp_sync.discovery import DiscoveryResponder, discover, local_ip
+from recomp_sync.initial import (
     STATE_AWAITING,
     STATE_DONE,
     STATE_PENDING,
@@ -64,7 +83,13 @@ from wwhd_sync.initial import (
     status as initial_status_of,
     write_marker,
 )
-from wwhd_sync.profiles import (
+from recomp_sync.paths import (
+    CONFIG_FILENAME,
+    data_dir,
+    migrate_legacy_data,
+    remap_legacy_paths,
+)
+from recomp_sync.profiles import (
     COMPAT_COMPATIBLE,
     COMPAT_PARTIAL,
     COMPAT_UNKNOWN,
@@ -74,9 +99,9 @@ from wwhd_sync.profiles import (
     get_game,
     load_recomps,
 )
-from wwhd_sync.reconciler import Reconciler
-from wwhd_sync.server import PORT, SyncServer
-from wwhd_sync.sync_core import (
+from recomp_sync.reconciler import Reconciler
+from recomp_sync.server import PORT, SyncServer
+from recomp_sync.sync_core import (
     force_copy_folder,
     list_backups,
     load_config,
@@ -85,18 +110,24 @@ from wwhd_sync.sync_core import (
     restore_backup,
     save_config,
 )
-from wwhd_sync.watcher import GameWatcher, is_process_running
+from recomp_sync.watcher import GameWatcher, is_process_running
+from recomp_sync.wifi import current_ssid, normalize_allowed_wifis, wifi_allowed
 
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.0.2"
 
 
 def _app_dir() -> Path:
-    """Pasta base do app: pasta do .exe quando empacotado (PyInstaller),
-    pasta do app.py quando rodado como script.
+    """Pasta de INSTALAÇÃO do app: pasta do .exe quando empacotado
+    (PyInstaller), pasta do app.py quando rodado como script.
 
     Com --onefile o __file__ aponta para a pasta temporária _MEIPASS,
-    que é apagada ao sair — config.json, store/ e save-backups/ têm de
-    ficar ao lado do .exe, não lá.
+    que é apagada ao sair.
+
+    ATENÇÃO (1.0.1): esta pasta é SÓ DE LEITURA — em Program Files um
+    utilizador normal não pode escrever nela (foi o crash do Harley:
+    ``PermissionError: config.json`` em ``C:\\Program Files\\``).
+    Os dados graváveis (config.json, store/, save-backups/) vivem em
+    DATA_DIR (ver recomp_sync/paths.py), nunca aqui.
     """
     if getattr(sys, "frozen", False):
         return Path(sys.executable).resolve().parent
@@ -104,7 +135,10 @@ def _app_dir() -> Path:
 
 
 APP_DIR = _app_dir()
-CONFIG_PATH = APP_DIR / "config.json"
+# Dados graváveis do utilizador — %APPDATA%\\Recomp Save Sync no
+# Windows (ver recomp_sync/paths.py). Nunca em Program Files.
+DATA_DIR = data_dir()
+CONFIG_PATH = DATA_DIR / CONFIG_FILENAME
 DEFAULT_CONFIG = {
     # Um item por jogo: pasta do jogo no PC + sync ativado ou não.
     "games": [
@@ -114,12 +148,20 @@ DEFAULT_CONFIG = {
     "custom_games": [],
     "port": PORT,
     "token": "",         # gerado na primeira execução se ficar vazio
-    "store_root": str(APP_DIR / "store"),
-    "backup_root": str(APP_DIR / "save-backups"),
+    "store_root": str(DATA_DIR / "store"),
+    "backup_root": str(DATA_DIR / "save-backups"),
     "theme": "light",    # "light" ou "dark" — a UI lembra a escolha
-    # Sync diário das 06:00 (hora local do PC) — ver wwhd_sync/daily.py.
+    # Sync diário das 06:00 (hora local do PC) — ver recomp_sync/daily.py.
     "daily_sync_enabled": True,
     "last_daily_sync": "",   # ISO local da última execução do sync diário
+    # Sync diário por fazer (06:00 perdido — jogo aberto, Wi-Fi fora
+    # da permitida, celular nunca visto): dispara sozinho na próxima
+    # descoberta do celular na rede. Ver recomp_sync/daily.py.
+    "daily_sync_pending": False,
+    # Wi-Fi permitida (lista de SSIDs): vazia = qualquer rede. Com
+    # redes configuradas, fora delas o sync de rede pausa (ver
+    # recomp_sync/wifi.py). A rede atual pode ser adicionada na UI.
+    "allowed_wifis": [],
     # Jogos cuja compatibilidade de save (não verificada) o utilizador
     # já confirmou uma vez — o aviso do primeiro sync não volta a
     # aparecer para eles. Ver compatibility_for() em profiles.py.
@@ -151,17 +193,43 @@ def _migrate_config(cfg: dict) -> dict:
         }]
     cfg.setdefault("games", list(DEFAULT_CONFIG["games"]))
     cfg.setdefault("custom_games", [])
+    cfg.setdefault("allowed_wifis", [])
+    cfg.setdefault("daily_sync_pending", False)
     return cfg
 
 
 class App:
     def __init__(self, config_path: Path = CONFIG_PATH):
         self.config_path = config_path
+        self.log_q: queue.Queue[str] = queue.Queue()
+        self.save_error: str = ""
+        # Migração 1.0.1: dados antigos na pasta de instalação (Program
+        # Files) são copiados para %APPDATA% antes de ler a config —
+        # o token, os jogos e os marcadores do sync inicial do Harley
+        # têm de sobreviver à atualização (ver recomp_sync/paths.py).
+        # O log_q já existe, por isso a migração pode registar-se.
+        try:
+            migrated = migrate_legacy_data(APP_DIR, DATA_DIR,
+                                           log=self.log)
+        except Exception as exc:  # noqa: BLE001 — nunca travar o arranque
+            self.log(f"[migração] não foi possível migrar os dados "
+                     f"antigos: {exc}")
+            migrated = []
+        if migrated:
+            self.log("[migração] dados antigos copiados para "
+                     f"{DATA_DIR} (originais mantidos em {APP_DIR}).")
+        # Onde vivem os dados, sempre no Registro ao arrancar — é a
+        # forma de confirmar que a config/store/backups estão em
+        # %APPDATA% e não na pasta de instalação (ver paths.py).
+        self.log(f"[app] dados em {DATA_DIR} (config, store, backups)")
         self.cfg = _migrate_config({**DEFAULT_CONFIG, **load_config(config_path)})
+        # Uma config migrada ainda pode apontar store/backup para a
+        # pasta de instalação antiga (Program Files, sem escrita) —
+        # reescreve esses caminhos para o novo diretório de dados.
+        remap_legacy_paths(self.cfg, APP_DIR, DATA_DIR)
         if not self.cfg.get("token"):
             self.cfg["token"] = secrets.token_hex(16)
             self.save()
-        self.log_q: queue.Queue[str] = queue.Queue()
         self.server: SyncServer | None = None
         self.watchers: dict[str, GameWatcher] = {}
         self.reconcilers: dict[str, Reconciler] = {}
@@ -175,6 +243,16 @@ class App:
         self._ui_version = 0  # incrementado a cada mudança de estado
         # Último celular visto na rede (ip, epoch) — gatilho 3.
         self.phone_last_seen: tuple[str, float] | None = None
+        # Wi-Fi permitida (ver recomp_sync/wifi.py): cache do SSID
+        # atual (ssid, epoch) — ler o netsh a cada verificação era
+        # ~100 ms por chamada; o SSID muda pouco, 60 s chegam.
+        self._wifi_cache: tuple[str | None, float] | None = None
+        self._wifi_was_blocked = False  # para só registar transições
+        # Sincronizações (manual, diária, diária pendente) correm em
+        # threads diferentes (UI, scheduler, descoberta) — o cadeado
+        # impede duas ao mesmo tempo. RLock porque run_daily_sync()
+        # chama sync_now() na mesma thread.
+        self._sync_lock = threading.RLock()
         for e in self.game_entries():
             self._init_state(e["game_id"])
 
@@ -189,6 +267,10 @@ class App:
             "last_sync": _parse_dt(last),
             "direction": entry.get("last_direction"),
             "message": "",
+            # Já se viu um dos processos do jogo a rodar? Enquanto
+            # não, o cartão avisa que o nome pode estar errado (ver
+            # check_process_names / process_warning_text).
+            "process_seen": bool(entry.get("process_verified")),
         }
 
     def on_game_event(self, game_id: str, event: str, detail: dict):
@@ -200,6 +282,15 @@ class App:
         if event == "game_opened":
             st["status"] = "open"
             st["message"] = "O jogo está aberto — o sync espera ele fechar."
+            # Um dos processos configurados foi mesmo detetado a
+            # rodar: o nome está certo. Guarda-se na config (não se
+            # volta a avisar) e no estado do cartão.
+            if not st.get("process_seen"):
+                st["process_seen"] = True
+                for g in self.cfg.get("games", []):
+                    if g["game_id"] == game_id:
+                        g["process_verified"] = True
+                self.save()
         elif event == "syncing_started":
             st["status"] = "syncing"
             st["message"] = "A sincronizar…"
@@ -245,11 +336,140 @@ class App:
                 g["last_direction"] = direction
         self.save()
 
+    # -- Wi-Fi permitida (ver recomp_sync/wifi.py) ----------------------
+    def current_ssid_cached(self, max_age_s: float = 60.0) -> str | None:
+        """SSID da Wi-Fi atual, com cache de 60 s (o netsh demora
+        ~100 ms; o SSID não muda a cada segundo)."""
+        now = time.time()
+        if self._wifi_cache is not None:
+            ssid, when = self._wifi_cache
+            if now - when < max_age_s:
+                return ssid
+        ssid = current_ssid()
+        self._wifi_cache = (ssid, now)
+        return ssid
+
+    def wifi_ok(self) -> bool:
+        """True se o sync de rede pode correr nesta Wi-Fi.
+
+        Gate central: lista vazia = qualquer rede; SSID desconhecido
+        (cabo) = permite (ver wifi.py). Só regista as transições
+        (entrar/sair da rede permitida), não cada verificação — esta
+        função é chamada a cada broadcast de descoberta.
+        """
+        allowed = normalize_allowed_wifis(self.cfg.get("allowed_wifis"))
+        if not allowed:
+            return True
+        ssid = self.current_ssid_cached()
+        ok = wifi_allowed(allowed, ssid)
+        if ok:
+            if self._wifi_was_blocked:
+                self._wifi_was_blocked = False
+                self.log("[wifi] de volta à Wi-Fi permitida "
+                         f"({ssid or 'desconhecida'}) — sync retomado")
+                self._ui_version += 1
+        else:
+            if not self._wifi_was_blocked:
+                self._wifi_was_blocked = True
+                self.log("[wifi] fora da Wi-Fi permitida "
+                         f"(atual: {ssid or 'desconhecida'}; "
+                         f"permitida: {', '.join(allowed)}) — sync em pausa")
+                self._ui_version += 1
+        return ok
+
+    def set_allowed_wifis(self, wifis) -> list[str]:
+        """Guarda a lista de Wi-Fi permitidas (vazia = qualquer rede)."""
+        allowed = normalize_allowed_wifis(wifis)
+        self.cfg["allowed_wifis"] = allowed
+        self.save()
+        self._wifi_was_blocked = False  # reavaliar na próxima verificação
+        self._ui_version += 1
+        if allowed:
+            self.log(f"[wifi] sync só na(s) Wi-Fi: {', '.join(allowed)}")
+        else:
+            self.log("[wifi] sync em qualquer rede")
+        return allowed
+
+    # -- nome do processo do jogo (ver profiles.py) ---------------------
+    def check_process_names(self, game_id: str) -> bool:
+        """Confirma os nomes de processo de um jogo no arranque dos
+        serviços (ao salvar na UI) e regista o resultado.
+
+        True se um dos nomes está a rodar agora (nome confirmado —
+        marca o jogo como verificado); False se nenhum foi detetado
+        (aviso no Registro + aviso no cartão até o jogo ser visto a
+        rodar uma vez — ver process_warning_text). Não correr com o
+        jogo fechado NÃO é um erro: o aviso só diz que o nome ainda
+        não foi confirmado — confira-o no Gerenciador de Tarefas.
+        """
+        entry = next((e for e in self.game_entries()
+                      if e["game_id"] == game_id), None)
+        if entry is None:
+            return False
+        profile = entry["profile"]
+        names = list(profile.pc_process_names or [])
+        if not names:
+            self.log(f"[app] AVISO ({profile.name}): sem nomes de "
+                     f"processo configurados — o app não sabe quando o "
+                     f"jogo abre/fecha. Preencha o nome exato do "
+                     f"Gerenciador de Tarefas (ex.: wwhd.exe).")
+            return False
+        if is_process_running(names):
+            st = self.game_state.setdefault(
+                game_id, {"status": "never", "last_sync": None,
+                          "direction": None, "message": "",
+                          "process_seen": False})
+            if not st.get("process_seen"):
+                st["process_seen"] = True
+                for g in self.cfg.get("games", []):
+                    if g["game_id"] == game_id:
+                        g["process_verified"] = True
+                self.save()
+            self.log(f"[app] processo detetado ({profile.name}): "
+                     f"{', '.join(names)} — nome confirmado")
+            return True
+        self.log(f"[app] AVISO ({profile.name}): nenhum processo de "
+                 f"{', '.join(names)} está a rodar agora — não consegui "
+                 f"confirmar o nome. Se o jogo estiver aberto, confira "
+                 f"o nome exato no Gerenciador de Tarefas; sem o nome "
+                 f"certo, o sync ao fechar não dispara.")
+        return False
+
+    # -- sync diário pendente (ver recomp_sync/daily.py) -----------------
+    def run_pending_daily_sync(self) -> bool:
+        """Corre o sync diário pendente, se houver e a rede permitir.
+
+        Chamado quando o celular é descoberto na rede (gatilho 3).
+        Devolve True se correu (e limpou o pendente) ou se não havia
+        nada pendente; False se continua pendente (rede/jogo).
+        """
+        if not is_daily_pending(self.cfg):
+            return True
+        if not self.wifi_ok():
+            self.log("[sync diário] pendente, mas fora da Wi-Fi "
+                     "permitida — continua pendente")
+            return False
+        self.log("[sync diário] pendente — o celular voltou à rede, "
+                 "a sincronizar agora")
+        self.run_daily_sync()
+        return not is_daily_pending(self.cfg)
+
     def _on_discover(self, ip: str):
+        # Fora da Wi-Fi permitida, o DiscoveryResponder já nem
+        # responde ao broadcast — esta é a segunda barreira (ex.: se
+        # o responder foi criado sem o gate): nada de reconciler nem
+        # de sync diário pendente.
+        if not self.wifi_ok():
+            return
         self.phone_last_seen = (ip, time.time())
         self._ui_version += 1
         for r in self.reconcilers.values():
             r.trigger_discovery()
+        # Sync diário das 06:00 perdido (PC/celular desligados, jogo
+        # aberto, Wi-Fi errada): dispara agora que os dois se
+        # reencontraram na rede — ver run_pending_daily_sync.
+        if is_daily_pending(self.cfg):
+            self.run_pending_daily_sync()
 
     def compatibility_of(self, game_id: str) -> tuple[str, str]:
         """(estado, nota) da compatibilidade do save — ver profiles.py."""
@@ -267,12 +487,27 @@ class App:
         self.save()
 
     def save(self):
-        save_config(self.config_path, self.cfg)
+        """Grava a config. NUNCA rebenta com o app por falha de
+        escrita (1.0.1): se a pasta não for gravável (ex.: Program
+        Files numa instalação antiga), regista o erro no Registro e
+        guarda-o em ``save_error`` em vez de lançar PermissionError
+        — o crash do Harley era exatamente este ``save()`` sem rede.
+        """
+        try:
+            save_config(self.config_path, self.cfg)
+        except OSError as exc:
+            self.save_error = (
+                f"Não consegui gravar a configuração em "
+                f"{self.config_path} — verifique as permissões: {exc}")
+            try:
+                self.log(f"[config] {self.save_error}")
+            except Exception:  # noqa: BLE001 — o log também pode falhar
+                pass
 
     # -- sync inicial (escolha da origem do primeiro sync) ------------
     def initial_status(self, game_id: str) -> tuple[str, str | None]:
         """(estado, origem) do sync inicial: "pending" | "awaiting" |
-        "done", origem "pc" | "android" | None. Ver wwhd_sync/initial.py."""
+        "done", origem "pc" | "android" | None. Ver recomp_sync/initial.py."""
         entry = next((g for g in self.cfg.get("games", [])
                       if g["game_id"] == game_id), {})
         marker = read_marker(Path(self.cfg["store_root"]), game_id)
@@ -452,6 +687,9 @@ class App:
         if entry is None or self.server is None:
             return
         self._start_game_services(entry)
+        # Ao salvar na UI, confirmar o nome do processo (aviso no
+        # Registro se nenhum estiver a rodar — ver check_process_names).
+        self.check_process_names(game_id)
 
     def restart_all_game_services(self):
         """Aplica a config de TODOS os jogos (chamado ao salvar na UI)."""
@@ -474,10 +712,12 @@ class App:
             self.log("[app] AVISO: nenhum jogo com pasta configurada — "
                      "só o servidor está ativo. Adicione a pasta na UI.")
         # Gatilho 3: quando o celular descobre o PC, reconcilia os saves
-        # (só com o jogo fechado — o reconciler verifica isso).
+        # (só com o jogo fechado — o reconciler verifica isso). Fora da
+        # Wi-Fi permitida o PC nem responde ao broadcast (ver wifi_ok).
         self.discovery = DiscoveryResponder(
             port=int(self.cfg["port"]), games=game_ids,
-            log=self.log, on_discover=self._on_discover)
+            log=self.log, on_discover=self._on_discover,
+            wifi_ok=self.wifi_ok)
         self.discovery.start()
         # Sync diário das 06:00 (hora local do PC): thread própria que
         # verifica a cada minuto; se as 06:00 de hoje já passaram e o
@@ -497,15 +737,32 @@ class App:
         else:
             self.on_game_event(game_id, "awaiting_initial", {})
 
-    def sync_now(self, game_id: str | None = None):
+    def sync_now(self, game_id: str | None = None) -> bool:
         """Sync manual — recusado (por jogo) se o jogo estiver aberto,
         e recusado sem sincronizar se o sync inicial ainda não foi
-        escolhido (a UI abre o seletor de origem nesses casos)."""
+        escolhido (a UI abre o seletor de origem nesses casos).
+        Fora da Wi-Fi permitida, mostra o aviso e não corre nada.
+
+        Devolve True se todos os jogos pedidos sincronizaram (ou
+        tentaram) sem recusa; False se algum foi recusado — é assim
+        que o sync diário pendente sabe se um sync manual já o
+        resolveu. Corre sob _sync_lock (ver __init__).
+        """
+        with self._sync_lock:
+            return self._sync_now_locked(game_id)
+
+    def _sync_now_locked(self, game_id: str | None = None) -> bool:
+        if not self.wifi_ok():
+            self.log("[sync] RECUSADO: fora da Wi-Fi permitida — o "
+                     "sync manual não corre nesta rede. Volte à Wi-Fi "
+                     "permitida ou limpe a lista em Ligação.")
+            return False
         targets = [e for e in self.enabled_entries()
                    if game_id is None or e["game_id"] == game_id]
         if not targets:
             self.log("[app] sem jogo configurado — não há nada para sincronizar")
-            return
+            return False
+        refused = False
         for entry in targets:
             profile = entry["profile"]
             gid = entry["game_id"]
@@ -514,12 +771,14 @@ class App:
                 self.log(f"[sync] RECUSADO ({profile.name}): escolha "
                          f"primeiro a origem do sync inicial")
                 self.on_game_event(gid, "awaiting_initial", {})
+                refused = True
                 continue
             if is_process_running(profile.pc_process_names):
                 self.log(f"[sync] RECUSADO ({profile.name}): o jogo está "
                          f"aberto — feche o jogo e a sincronização acontece "
                          f"sozinha, ou tente de novo depois de fechar")
                 self.on_game_event(gid, "game_opened", {})
+                refused = True
                 continue
             compat, _note = self.compatibility_of(gid)
             if compat == COMPAT_UNKNOWN and not self.is_compat_confirmed(gid):
@@ -549,6 +808,14 @@ class App:
                 watcher.sync_game_to_store("manual")
             except Exception as exc:  # noqa: BLE001 — mostrar o erro no cartão
                 self.on_game_event(gid, "sync_error", {"message": str(exc)})
+                refused = True
+        # Um sync manual completo (todos os jogos) resolve um sync
+        # diário pendente: já não há nada por fazer às 06:00.
+        if game_id is None and not refused and is_daily_pending(self.cfg):
+            set_daily_pending(self.cfg, False)
+            self.save()
+            self.log("[sync diário] pendente resolvido pelo sync manual")
+        return not refused
 
     def stop(self):
         if self.daily_scheduler is not None:
@@ -573,8 +840,30 @@ class App:
         por isso o celular fora de alcance não bloqueia nada — o save
         dele chega ao store quando ele voltar à rede e o reconciler
         trata do resto. No fim, regista "Último sync diário: ...".
+
+        Sync perdido: se algum jogo for saltado por motivo
+        TRANSITÓRIO (jogo aberto, Wi-Fi fora da permitida) ou se o
+        celular nunca foi visto na rede desde o arranque, o dia NÃO
+        se perde — fica "daily_sync_pending" e dispara sozinho na
+        próxima descoberta do celular (ver run_pending_daily_sync).
+        Saltos permanentes (sync inicial por fazer, compatibilidade
+        por confirmar) NÃO marcam pendente: não se resolvem sozinhos.
+        Fora da Wi-Fi permitida, nem se tenta: fica tudo pendente.
         """
+        with self._sync_lock:
+            self._run_daily_sync_locked()
+
+    def _run_daily_sync_locked(self):
+        if not self.wifi_ok():
+            self.log("[sync diário] 06:00 — fora da Wi-Fi permitida, "
+                     "fica pendente para a próxima descoberta do celular")
+            set_daily_pending(self.cfg, True)
+            self.cfg["last_daily_sync"] = datetime.now().strftime(
+                "%Y-%m-%dT%H:%M:%S")
+            self.save()
+            return
         self.log("[sync diário] 06:00 — a sincronizar os jogos ativados")
+        transient_skip = False
         for entry in self.enabled_entries():
             profile = entry["profile"]
             gid = entry["game_id"]
@@ -586,13 +875,34 @@ class App:
             if is_process_running(profile.pc_process_names):
                 self.log(f"[sync diário] a saltar ({profile.name}): "
                          f"o jogo está aberto")
+                transient_skip = True
                 continue
             compat, _note = self.compatibility_of(gid)
             if compat == COMPAT_UNKNOWN and not self.is_compat_confirmed(gid):
                 self.log(f"[sync diário] a saltar ({profile.name}): "
                          f"compatibilidade do save não verificada")
                 continue
-            self.sync_now(gid)
+            if not self.sync_now(gid):
+                # Recusado à última hora (ex.: o jogo abriu entre a
+                # verificação e o sync): motivo transitório, fica
+                # pendente para a próxima descoberta.
+                transient_skip = True
+        # O celular nunca foi visto desde o arranque: o save dele
+        # ainda não está no store — o sync local correu, mas o dia
+        # só fica completo quando ele aparecer (a descoberta dispara
+        # o resto). Com o celular já visto, o store já tem o save
+        # dele e não há nada pendente.
+        phone_never_seen = self.phone_last_seen is None
+        pending = transient_skip or (
+            phone_never_seen and bool(self.enabled_entries()))
+        if pending:
+            set_daily_pending(self.cfg, True)
+            self.log("[sync diário] ficou pendente — dispara sozinho "
+                     "quando o celular for descoberto na rede")
+        else:
+            if is_daily_pending(self.cfg):
+                self.log("[sync diário] pendente resolvido")
+            set_daily_pending(self.cfg, False)
         now = datetime.now()
         self.cfg["last_daily_sync"] = now.strftime("%Y-%m-%dT%H:%M:%S")
         self.save()
@@ -688,6 +998,27 @@ def initial_button(enabled: bool, configured: bool, status: str,
         return ("A sincronizar…", False)
     return ("Sincronizar agora",
             bool(enabled and configured and status not in ("open",)))
+
+
+def process_warning_text(profile: GameProfile,
+                         process_seen: bool) -> str | None:
+    """Aviso do cartão quando o nome do processo ainda não foi
+    confirmado (função pura, testável sem GUI).
+
+    Enquanto nenhum dos nomes de processo configurados foi visto a
+    rodar, o app não sabe se o nome está certo — e com o nome errado
+    o sync ao fechar nunca dispara. Devolve o texto do aviso ou None
+    (nome já confirmado, ou jogo sem processos configurados — nesse
+    caso o aviso é outro, ver check_process_names).
+    """
+    names = list(profile.pc_process_names or [])
+    if not names or process_seen:
+        return None
+    shown = ", ".join(names)
+    return ("⚠ Processo do jogo ainda não detetado "
+            f"({shown}) — confira o nome exato no Gerenciador de "
+            "Tarefas (ex.: wwhd.exe). Sem o nome certo, o sync ao "
+            "fechar o jogo não dispara.")
 
 
 def compatibility_label(status: str, note: str = "") -> tuple[str, str]:
@@ -972,6 +1303,14 @@ def _game_dialog(parent, title: str, profile: GameProfile | None,
         ttk.Entry(body, textvariable=var).pack(fill="x")
         fields[key] = var
 
+    def add_hint(text: str):
+        # Explicação pequena por baixo de um campo (ex.: o nome do
+        # processo tem de ser EXATO — é o que decide se o sync ao
+        # fechar dispara ou não).
+        ttk.Label(body, text=text, font=("Segoe UI", 9),
+                  foreground="#71717A", wraplength=460,
+                  justify="left").pack(anchor="w", pady=(1, 2))
+
     p = profile
     section("Jogo")
     add_row("Nome do jogo", "name", p.name if p else "")
@@ -982,9 +1321,17 @@ def _game_dialog(parent, title: str, profile: GameProfile | None,
     add_row("Pasta do jogo", "game_folder", game_folder)
     add_row("Save no PC (relativo à pasta do jogo, ou absoluto)",
             "pc_save_rel", p.pc_save_rel if p else "data/save/user")
-    add_row("Processos no Windows (separados por vírgula)",
+    add_row("Processos no Windows — nome EXATO do Gerenciador de "
+            "Tarefas (separados por vírgula)",
             "pc_process_names",
             ", ".join(p.pc_process_names) if p else "")
+    add_hint("Tem de ser igual ao nome que aparece no Gerenciador de "
+             "Tarefas (ex.: wwhd.exe). É por este nome que o app sabe "
+             "quando o jogo abre e quando fecha — com o nome errado, "
+             "o sync ao fechar nunca dispara. Ao salvar, o app avisa "
+             "no Registro se nenhum dos nomes for detetado, e o "
+             "cartão do jogo mostra o aviso até o jogo ser visto a "
+             "rodar uma vez.")
     add_row("Arquivos a sincronizar (* = pasta inteira; ex.: *.sav)",
             "include", ", ".join(p.include) if p else "*")
 
@@ -1036,7 +1383,7 @@ def _open_log_window(parent, app: App, palette: dict):
 
 # -------------------------------------------------------- janela de backups
 def _open_recomps_window(parent, palette: dict):
-    """Base de recomps — só leitura (wwhd_sync/recomps.json).
+    """Base de recomps — só leitura (recomp_sync/recomps.json).
 
     Lista todos os jogos recompilados conhecidos (PC + Android),
     com o estado de verificação e a compatibilidade do save. Só o
@@ -1056,7 +1403,7 @@ def _open_recomps_window(parent, palette: dict):
     entries = load_recomps()
     if not entries:
         box.insert("end", "Base de recomps indisponível "
-                          "(wwhd_sync/recomps.json em falta).")
+                          "(recomp_sync/recomps.json em falta).")
     else:
         verified = [e for e in entries if e.get("verified")]
         pending = [e for e in entries if not e.get("verified")]
@@ -1142,7 +1489,7 @@ def _export_backup_gui(parent, app: App, palette: dict):
     from tkinter import messagebox
 
     downloads = Path.home() / "Downloads"
-    dest = downloads if downloads.is_dir() else APP_DIR
+    dest = downloads if downloads.is_dir() else DATA_DIR
     try:
         zip_path, index = build_backup_zip(
             app.config_path, Path(app.cfg["store_root"]), dest)
@@ -1227,6 +1574,105 @@ def _open_backups_window(parent, app: App, entry: dict, palette: dict):
     refresh()
 
 
+# ------------------------------------------------------- diálogo da Wi-Fi
+def _wifi_dialog(parent, app: App, palette: dict):
+    """Escolher a(s) Wi-Fi permitida(s) para sincronizar.
+
+    Lista vazia = qualquer rede (comportamento atual). Com redes
+    configuradas, fora delas o sync de rede pausa (descoberta, sync
+    manual e sync diário — ver recomp_sync/wifi.py). O botão "Usar a
+    Wi-Fi atual" preenche com o SSID a que o PC está ligado agora.
+    """
+    import tkinter as tk
+    from tkinter import ttk
+
+    from recomp_sync.wifi import normalize_allowed_wifis
+
+    dlg = tk.Toplevel(parent)
+    dlg.title("Wi-Fi permitida")
+    dlg.geometry("480x360")
+    dlg.minsize(440, 300)
+    try:
+        dlg.grab_set()
+    except tk.TclError:
+        pass
+    try:
+        dlg.attributes("-topmost", True)
+        dlg.after(400, lambda: dlg.attributes("-topmost", False)
+                  if dlg.winfo_exists() else None)
+    except tk.TclError:
+        pass
+    dlg.deiconify()
+    dlg.lift()
+    dlg.focus_force()
+    try:
+        parent._open_dialog = dlg  # noqa: SLF001
+    except Exception:  # noqa: BLE001
+        pass
+
+    def _close():
+        try:
+            dlg.grab_release()
+        except tk.TclError:
+            pass
+        try:
+            parent._open_dialog = None  # noqa: SLF001
+        except Exception:  # noqa: BLE001
+            pass
+        dlg.destroy()
+
+    dlg.protocol("WM_DELETE_WINDOW", _close)
+    dlg.bind("<Escape>", lambda _e: _close())
+
+    body = ttk.Frame(dlg, padding=20)
+    body.pack(fill="both", expand=True)
+    ttk.Label(body, text="Em que Wi-Fi o sync pode correr?",
+              font=("Segoe UI", 14, "bold"), wraplength=420,
+              justify="left").pack(anchor="w")
+    ttk.Label(body,
+              text="Fora da(s) rede(s) escolhida(s), a descoberta na "
+                   "rede, o sync manual e o sync diário ficam em pausa "
+                   "(o sync diário fica pendente e dispara quando o "
+                   "celular voltar à rede). Vazio = qualquer rede.",
+              font=("Segoe UI", 11), wraplength=420,
+              justify="left").pack(anchor="w", pady=(8, 12))
+    current = app.current_ssid_cached()
+    ttk.Label(body,
+              text=(f"Wi-Fi atual: {current}" if current else
+                    "Wi-Fi atual: desconhecida (cabo, ou sem Wi-Fi)"),
+              font=("Segoe UI", 11), wraplength=420,
+              justify="left").pack(anchor="w", pady=(0, 8))
+    ttk.Label(body, text="Redes permitidas (SSIDs separados por vírgula):",
+              font=("Segoe UI", 11)).pack(anchor="w")
+    var = tk.StringVar(value=", ".join(
+        normalize_allowed_wifis(app.cfg.get("allowed_wifis"))))
+    ttk.Entry(body, textvariable=var).pack(fill="x", pady=(4, 10))
+
+    def _use_current():
+        if current:
+            var.set(current)
+        else:
+            var.set(var.get())
+
+    ttk.Button(body, text="Usar a Wi-Fi atual",
+               command=_use_current).pack(fill="x", pady=(0, 10))
+
+    footer = ttk.Frame(body)
+    footer.pack(fill="x", pady=(6, 0))
+
+    def _save():
+        allowed = app.set_allowed_wifis(var.get())
+        app.log("[wifi] redes permitidas guardadas: "
+                f"{', '.join(allowed) if allowed else 'qualquer rede'}")
+        _close()
+
+    ttk.Button(footer, text="Cancelar",
+               command=_close).pack(side="right", padx=(8, 0))
+    ttk.Button(footer, text="Salvar", command=_save,
+               style="Accent.TButton").pack(side="right")
+    dlg.wait_window()
+
+
 # ------------------------------------------------------------------ a UI
 def run_gui(app: App, single=None, start_hidden: bool = False):
     """Janela principal. Com start_hidden=True (arranque automático /
@@ -1237,12 +1683,12 @@ def run_gui(app: App, single=None, start_hidden: bool = False):
     import tkinter as tk
     from tkinter import messagebox, ttk
 
-    from wwhd_sync.autostart import (
+    from recomp_sync.autostart import (
         get_autostart,
         is_windows,
         set_autostart,
     )
-    from wwhd_sync.tray import TrayController, tray_available
+    from recomp_sync.tray import TrayController, tray_available
 
     def _autostart_command() -> str:
         if getattr(sys, "frozen", False):
@@ -1481,6 +1927,59 @@ def run_gui(app: App, single=None, start_hidden: bool = False):
     lbl_daily = ttk.Label(conn_frame, text="", style="Sub.TLabel",
                           wraplength=500)
     lbl_daily.pack(anchor="w", pady=(2, 0))
+    # Wi-Fi permitida (ver recomp_sync/wifi.py): estado atual + atalhos.
+    lbl_wifi = ttk.Label(conn_frame, text="", style="Sub.TLabel",
+                         wraplength=500)
+    lbl_wifi.pack(anchor="w", pady=(2, 0))
+    wifi_row = ttk.Frame(conn_frame)
+    wifi_row.pack(anchor="w", pady=(4, 0))
+
+    def _refresh_wifi_label():
+        allowed = normalize_allowed_wifis(app.cfg.get("allowed_wifis"))
+        ssid = app.current_ssid_cached()
+        if not allowed:
+            lbl_wifi.configure(
+                text=f"Wi-Fi: {ssid or 'desconhecida'} · sync em qualquer rede",
+                foreground=palette["secondary"])
+        elif ssid and ssid in allowed:
+            lbl_wifi.configure(
+                text=f"Wi-Fi: {ssid} · rede permitida ✓",
+                foreground=palette["ok"])
+        elif ssid:
+            lbl_wifi.configure(
+                text=f"Wi-Fi: {ssid} · fora da Wi-Fi permitida — sync em pausa",
+                foreground=palette["warn"])
+        else:
+            lbl_wifi.configure(
+                text="Wi-Fi: desconhecida (cabo?) · sync liberado",
+                foreground=palette["secondary"])
+
+    def _wifi_only_here():
+        ssid = app.current_ssid_cached()
+        if not ssid:
+            flash_status("Não consegui ler a Wi-Fi atual — ligue o "
+                         "Wi-Fi e tente de novo.")
+            app.log("[wifi] não consegui ler o SSID atual")
+            return
+        app.set_allowed_wifis([ssid])
+        flash_status(f"✓ Sync só na Wi-Fi {ssid}.")
+        render_all()
+
+    def _wifi_any():
+        app.set_allowed_wifis([])
+        flash_status("✓ Sync em qualquer rede.")
+        render_all()
+
+    def _wifi_edit():
+        _wifi_dialog(root, app, palette)
+        render_all()
+
+    ttk.Button(wifi_row, text="Só nesta Wi-Fi",
+               command=_wifi_only_here).pack(side="left", padx=(0, 6))
+    ttk.Button(wifi_row, text="Qualquer rede",
+               command=_wifi_any).pack(side="left", padx=(0, 6))
+    ttk.Button(wifi_row, text="Editar Wi-Fi…",
+               command=_wifi_edit).pack(side="left")
     # Confirmação curta após salvar (some sozinha ao fim de 4 s).
     lbl_status = ttk.Label(conn_frame, text="", style="Sub.TLabel",
                            wraplength=500)
@@ -1581,6 +2080,14 @@ def run_gui(app: App, single=None, start_hidden: bool = False):
                                      "ainda não correu hoje")
         else:
             lbl_daily.configure(text="Sync diário às 06:00 desligado")
+        if is_daily_pending(app.cfg):
+            lbl_daily.configure(
+                text=lbl_daily.cget("text") +
+                     "  ·  ⏳ pendente — dispara quando o celular for "
+                     "descoberto na rede")
+        # Wi-Fi permitida: o estado atual fica sempre visível na
+        # linha de ligação (ver _refresh_wifi_label).
+        _refresh_wifi_label()
         entries = app.game_entries()
         if not entries:
             card = tk.Frame(cards_frame, bg=p["surface"],
@@ -1677,6 +2184,12 @@ def run_gui(app: App, single=None, start_hidden: bool = False):
             def do_sync(gid=gid):
                 # Registar o toque PRIMEIRO (ver open_initial_chooser).
                 app.log(f"[ui] botão tocado ({profile.name}): sincronizar")
+                if not app.wifi_ok():
+                    app.log("[ui] sincronização recusada: fora da Wi-Fi "
+                            "permitida")
+                    flash_status("Fora da Wi-Fi permitida — o sync está "
+                                 "em pausa nesta rede.")
+                    return
                 try:
                     st2, src2 = app.initial_status(gid)
                 except Exception as exc:  # noqa: BLE001
@@ -1783,6 +2296,15 @@ def run_gui(app: App, single=None, start_hidden: bool = False):
                 tk.Label(inner, text=compat_note, bg=p["surface"],
                          fg=p["warn"], font=("Segoe UI", 10), wraplength=400,
                          justify="left").pack(anchor="w", pady=(2, 0))
+            # Nome do processo ainda por confirmar (ver
+            # check_process_names / process_warning_text): sem o nome
+            # certo, o sync ao fechar nunca dispara.
+            proc_warn = process_warning_text(
+                profile, bool(st.get("process_seen")))
+            if proc_warn:
+                tk.Label(inner, text=proc_warn, bg=p["surface"],
+                         fg=p["warn"], font=("Segoe UI", 11), wraplength=400,
+                         justify="left").pack(anchor="w", pady=(2, 0))
             if st.get("message"):
                 tk.Label(inner, text=st["message"], bg=p["surface"],
                          fg=p["warn"] if status in ("open", "pending") else p["error"],
@@ -1887,6 +2409,9 @@ def run_gui(app: App, single=None, start_hidden: bool = False):
         if getattr(root, "_last_ui_version", -1) != app._ui_version:
             root._last_ui_version = app._ui_version
             render_all()
+        # A linha da Wi-Fi atualiza sempre (o SSID pode mudar sem
+        # nenhum evento de jogo); a leitura usa cache de 60 s.
+        _refresh_wifi_label()
         root.after(500, poll_ui)
 
     root._last_ui_version = -1
@@ -1933,13 +2458,31 @@ def main():
     if args.discover:
         print(discover())
         return
-    app = App()
+    try:
+        app = App()
+    except Exception as exc:  # noqa: BLE001 — nunca o diálogo "Failed
+        # to execute script 'app'" do PyInstaller: mostra o erro em
+        # linguagem clara e sai sem rebentar (1.0.1).
+        msg = (f"Não consegui arrancar o Recomp Save Sync: {exc}\n\n"
+               f"Os seus dados vivem em {DATA_DIR} — verifique as "
+               f"permissões dessa pasta.")
+        print(msg, file=sys.stderr, flush=True)
+        try:
+            import tkinter as tk
+            from tkinter import messagebox
+            root = tk.Tk()
+            root.withdraw()
+            messagebox.showerror("Recomp Save Sync — erro ao arrancar", msg)
+            root.destroy()
+        except Exception:  # noqa: BLE001 — sem UI, fica só a consola
+            pass
+        return
     if args.cli:
         run_cli(app, sync_now=args.sync_now)
         return
     # Instância única: se o app já estiver a correr (em segundo plano),
     # lançar de novo só traz a janela existente para a frente.
-    from wwhd_sync.single_instance import SingleInstance
+    from recomp_sync.single_instance import SingleInstance
     single = SingleInstance()
     if not single.acquire():
         print("O Recomp Save Sync já está a correr — a janela foi "

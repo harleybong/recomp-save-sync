@@ -12,6 +12,15 @@ America/Sao_Paulo, por isso as 06:00 são as 06:00 dele. Não há
 conversão de fuso horário: se o relógio do PC mudar de fuso, a hora
 do sync muda com ele. Ver README.md.
 
+Sync diário perdido: se às 06:00 o sync não puder correr
+para todos os jogos (jogo aberto, Wi-Fi fora da permitida, ou o
+celular nunca visto na rede), o dia NÃO se perde: fica marcado
+"daily_sync_pending" e o sync dispara sozinho na próxima descoberta
+bem-sucedida do celular (gatilho 3) — ver is_daily_pending() /
+set_daily_pending() e App._on_discover em app.py. Antes, o
+run_daily_sync() marcava "last_daily_sync" mesmo sem sincronizar
+nada, e um 06:00 com o jogo aberto perdia-se o dia inteiro.
+
 Regras do sync diário (o mesmo sync normal, sem exceções novas):
 - só jogos ativados e com pasta configurada;
 - salta jogos com o sync inicial por fazer (nunca sincroniza sem a
@@ -43,6 +52,32 @@ def _parse_dt(value):
         return datetime.fromisoformat(value)
     except (ValueError, TypeError):
         return None
+
+
+# -- sync diário pendente --------------------------------------------------
+# Se o sync das 06:00 não correu (jogo aberto, Wi-Fi fora da permitida,
+# ou o celular nunca foi visto na rede desde o arranque), fica
+# "pendente" em config.json ("daily_sync_pending": true) e dispara
+# sozinho na próxima descoberta bem-sucedida do celular (gatilho 3 —
+# ver App._on_discover em app.py), com a regra normal (mais recente
+# por mtime, backup antes de sobrescrever). Sem isto, um 06:00 perdido
+# por jogo aberto perdia-se o dia inteiro: run_daily_sync() marcava
+# "last_daily_sync" mesmo sem sincronizar nada.
+#
+# O pendente NÃO é um segundo sync diário: quando dispara, corre o
+# mesmo run_daily_sync() e limpa o marcador se já não houver nada
+# por fazer. Se voltar a falhar (jogo ainda aberto), continua pendente
+# para a próxima descoberta.
+
+def is_daily_pending(cfg: dict) -> bool:
+    """True se há um sync diário por fazer (ver acima)."""
+    return bool(cfg.get("daily_sync_pending"))
+
+
+def set_daily_pending(cfg: dict, pending: bool) -> None:
+    """Marca/desmarca o sync diário pendente na config (em memória;
+    quem chama grava com App.save())."""
+    cfg["daily_sync_pending"] = bool(pending)
 
 
 def should_run_daily(last_run, now: datetime) -> bool:

@@ -76,9 +76,24 @@ def _is_under(path: Path, parent: Path) -> bool:
 
 def remap_legacy_paths(cfg: dict, app_dir: Path, new_dir: Path) -> dict:
     """Reescreve ``store_root``/``backup_root`` de uma config antiga
-    que apontava para dentro da pasta de instalação (ex.: o config.json
-    do Harley, com ``store_root`` em ``C:\\Program Files\\...``) para
-    o novo diretório de dados. Devolve a config (o mesmo dict)."""
+    para o novo diretório de dados. Devolve a config (o mesmo dict).
+
+    Três casos, todos para ``DATA_DIR/<sub>``:
+    1. em falta/vazio — fica o default do novo local;
+    2. RELATIVO (ex.: "store" / "save-backups", como no
+       config.example.json que o instalador deixa em Program Files):
+       um caminho relativo resolve-se contra o diretório de trabalho
+       do processo — lançado pelo atalho do Menu Iniciar, é a pasta
+       de instalação (Program Files, sem escrita) — por isso NÃO
+       pode ficar relativo: aponta para o novo local. Era o buraco
+       que faltava: só caminhos ABSOLUTOS debaixo de ``app_dir``
+       eram reescritos, e um relativo escapava e punha o store fora
+       do AppData;
+    3. absoluto debaixo da pasta de instalação (ex.: o config.json
+       do Harley, com ``store_root`` em ``C:\\Program Files\\...``)
+       — a migração 1.0.0 -> 1.0.1.
+    Caminhos absolutos fora da instalação ficam como estão.
+    """
     for key, sub in (("store_root", "store"),
                      ("backup_root", "save-backups")):
         value = cfg.get(key)
@@ -90,7 +105,11 @@ def remap_legacy_paths(cfg: dict, app_dir: Path, new_dir: Path) -> dict:
         except (TypeError, ValueError):
             cfg[key] = str(new_dir / sub)
             continue
-        if _is_under(p, Path(app_dir)):
+        if not p.is_absolute():
+            # Relativo: nunca resolver contra o CWD (que é a pasta de
+            # instalação quando o app arranca pelo atalho).
+            cfg[key] = str(new_dir / sub)
+        elif _is_under(p, Path(app_dir)):
             cfg[key] = str(new_dir / sub)
     return cfg
 

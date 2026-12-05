@@ -2,7 +2,7 @@
 
 Regras (lista recolhida em 2026-12-05 em quiverlauncher.com e
 recomphaven.com — NÃO inventar dados):
-- wwhd_sync/recomps.json tem 22 entradas; a primeira é o Wind Waker,
+- recomp_sync/recomps.json tem 22 entradas; a primeira é o Wind Waker,
   verificado, com pacote/caminhos reais e save "compatible".
 - Todas as outras têm pacote/caminhos/processos a null, verified false,
   save_compatibility "unknown" e a nota de compatibilidade por verificar.
@@ -18,7 +18,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app import compatibility_label  # noqa: E402
-from wwhd_sync.profiles import (  # noqa: E402
+from recomp_sync.profiles import (  # noqa: E402
     COMPAT_UNKNOWN_NOTE,
     compatibility_for,
     get_game,
@@ -42,7 +42,8 @@ def test_windwaker_verificado_com_dados_reais():
     assert w["android_save_path"] == (
         "/storage/emulated/0/Android/data/org.wwhdrecomp.app/files/save/user")
     assert w["pc_save_rel"] == "data/save/user"
-    assert w["pc_process_names"] == ["Wind Waker HD.exe", "WindWakerHD.exe"]
+    assert w["pc_process_names"] == ["wwhd.exe", "Wind Waker HD.exe",
+                                     "WindWakerHD.exe"]
     assert w["source"] == "quiverlauncher.com"
     assert w["url"] == (
         "https://quiverlauncher.com/apps/the-legend-of-zelda-the-wind-waker"

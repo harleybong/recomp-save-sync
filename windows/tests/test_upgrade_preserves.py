@@ -1,4 +1,4 @@
-"""Testes da preservação de dados na atualização (versão 1.0).
+"""Testes da preservação de dados na atualização (versões 1.0 / 1.0.1).
 
 Regra (pedido do Harley): atualizar o app NÃO pode apagar nada dele —
 config.json (token, jogos, pastas, sync diário, arranque automático),
@@ -8,8 +8,8 @@ por cima e à desinstalação. O instalador (installer/Recomp-Save-Sync.iss):
 - [Files] só instala .exe, README e config.example.json (nunca o
   config.json real);
 - [InstallDelete] só remove o .exe antigo — nunca config/store/backups;
-- [Code] faz backup do config.json para config.json.bak.<data-hora>
-  antes de instalar;
+- [Code] faz backup do config.json (no AppData, 1.0.1) para
+  config.json.bak.<data-hora> antes de instalar;
 - NÃO há [UninstallDelete]: o desinstalador só remove o que instalou.
 Os testes simulam a atualização e a desinstalação ao nível dos
 ficheiros (o Inno Setup não corre nesta VM Linux) e verificam o .iss
@@ -103,16 +103,25 @@ def test_iss_sem_uninstalldelete_e_com_backup_da_config():
     assert "config.json.bak." in code
     assert "ssInstall" in code
     assert "FileCopy" in code
+    # 1.0.1: o backup é do config do AppData, não da pasta de instalação.
+    assert "userappdata" in code
+    assert "{app}\\config.json" not in code
 
 
 # -- simulação da atualização ----------------------------------------------
 
-def _fake_install(tmp_path: Path) -> Path:
-    """Pasta de instalação existente (versão antiga já instalada)."""
+def _fake_install(tmp_path: Path) -> tuple[Path, Path]:
+    r"""Instalação existente (versão antiga já instalada).
+
+    1.0.1: os dados vivem em %APPDATA%\Recomp Save Sync (``data_dir``)
+    e a pasta de instalação só tem o .exe e o README — é esse o modelo
+    que o instalador tem de preservar."""
     app_dir = tmp_path / "Recomp Save Sync"
-    (app_dir / "store" / "windwaker-hd").mkdir(parents=True)
-    (app_dir / "store" / ".initial").mkdir(parents=True)
-    (app_dir / "save-backups" / "windwaker-hd" / "2026-12-05_060000").mkdir(parents=True)
+    app_dir.mkdir(parents=True)
+    data_dir = tmp_path / "AppData" / "Recomp Save Sync"
+    (data_dir / "store" / "windwaker-hd").mkdir(parents=True)
+    (data_dir / "store" / ".initial").mkdir(parents=True)
+    (data_dir / "save-backups" / "windwaker-hd" / "2026-12-05_060000").mkdir(parents=True)
     (app_dir / "Recomp-Save-Sync.exe").write_bytes(b"EXE-ANTIGO-0.1.6")
     (app_dir / "README.md").write_text("readme antigo", encoding="utf-8")
     config = {"token": "segredo-do-harley", "daily_sync_enabled": True,
@@ -120,74 +129,78 @@ def _fake_install(tmp_path: Path) -> Path:
               "games": [{"game_id": "windwaker-hd", "enabled": True,
                          "game_folder": "C:/Jogos/WindWakerHD"}],
               "port": 8765}
-    (app_dir / "config.json").write_text(
+    (data_dir / "config.json").write_text(
         json.dumps(config, ensure_ascii=False), encoding="utf-8")
-    (app_dir / "store" / "windwaker-hd" / "cking.sav").write_bytes(b"SAVE-PC")
-    (app_dir / "store" / ".initial" / "windwaker-hd.json").write_text(
+    (data_dir / "store" / "windwaker-hd" / "cking.sav").write_bytes(b"SAVE-PC")
+    (data_dir / "store" / ".initial" / "windwaker-hd.json").write_text(
         json.dumps({"done": True, "source": "android"}), encoding="utf-8")
-    (app_dir / "save-backups" / "windwaker-hd" / "2026-12-05_060000"
+    (data_dir / "save-backups" / "windwaker-hd" / "2026-12-05_060000"
      / "cking.sav").write_bytes(b"SAVE-ANTIGO")
-    return app_dir
+    return app_dir, data_dir
 
 
-def _simulate_installer(app_dir: Path):
-    """Os passos do .iss, por ordem: backup da config, apagar só o
-    .exe antigo, instalar os ficheiros novos ([Files])."""
-    config = app_dir / "config.json"
+def _simulate_installer(app_dir: Path, data_dir: Path):
+    """Os passos do .iss, por ordem: backup da config (no AppData,
+    1.0.1), apagar só o .exe antigo, instalar os ficheiros novos
+    ([Files]). O instalador nunca toca no AppData."""
+    config = data_dir / "config.json"
     if config.is_file():
         stamp = "2026-12-05_180000"  # GetDateTimeString('yyyy-mm-dd_hhnnss')
-        backup = app_dir / f"config.json.bak.{stamp}"
+        backup = data_dir / f"config.json.bak.{stamp}"
         backup.write_bytes(config.read_bytes())
     (app_dir / "Recomp-Save-Sync.exe").unlink()
-    (app_dir / "Recomp-Save-Sync.exe").write_bytes(b"EXE-NOVO-1.0.0")
-    (app_dir / "README.md").write_text("readme novo 1.0.0", encoding="utf-8")
+    (app_dir / "Recomp-Save-Sync.exe").write_bytes(b"EXE-NOVO-1.0.1")
+    (app_dir / "README.md").write_text("readme novo 1.0.1", encoding="utf-8")
     (app_dir / "config.example.json").write_text("{}", encoding="utf-8")
 
 
 def test_atualizacao_por_cima_preserva_tudo(tmp_path):
-    app_dir = _fake_install(tmp_path)
-    before = _snapshot(app_dir)
-    _simulate_installer(app_dir)
-    after = _snapshot(app_dir)
-    # Tudo o que existia continua byte a byte igual (o .exe e o README
-    # são os únicos que mudam — são ficheiros do instalador).
-    for rel, digest in before.items():
+    app_dir, data_dir = _fake_install(tmp_path)
+    before_app = _snapshot(app_dir)
+    before_data = _snapshot(data_dir)
+    _simulate_installer(app_dir, data_dir)
+    after_app = _snapshot(app_dir)
+    after_data = _snapshot(data_dir)
+    # Na instalação, só o .exe e o README mudam (ficheiros do instalador).
+    for rel, digest in before_app.items():
         if rel in ("Recomp-Save-Sync.exe", "README.md"):
             continue
-        assert after.get(rel) == digest, f"{rel} mudou na atualização"
+        assert after_app.get(rel) == digest, f"{rel} mudou na atualização"
+    # No AppData, NADA do que existia muda byte a byte — o instalador
+    # nem sequer lá mexe (só acrescenta o .bak de precaução).
+    for rel, digest in before_data.items():
+        assert after_data.get(rel) == digest, f"{rel} mudou na atualização"
     # O .exe novo ficou e o exemplo foi instalado; a config real não.
-    assert (app_dir / "Recomp-Save-Sync.exe").read_bytes() == b"EXE-NOVO-1.0.0"
+    assert (app_dir / "Recomp-Save-Sync.exe").read_bytes() == b"EXE-NOVO-1.0.1"
     assert (app_dir / "config.example.json").read_text() == "{}"
-    assert json.loads((app_dir / "config.json").read_text())["token"] == \
+    assert json.loads((data_dir / "config.json").read_text())["token"] == \
         "segredo-do-harley"
     # Marcador do sync inicial e backups intactos.
-    assert json.loads((app_dir / "store" / ".initial"
+    assert json.loads((data_dir / "store" / ".initial"
                        / "windwaker-hd.json").read_text())["done"] is True
-    assert (app_dir / "save-backups" / "windwaker-hd" / "2026-12-05_060000"
+    assert (data_dir / "save-backups" / "windwaker-hd" / "2026-12-05_060000"
             / "cking.sav").read_bytes() == b"SAVE-ANTIGO"
-    # Backup de precaução da config, com o conteúdo antigo.
-    bak = list(app_dir.glob("config.json.bak.*"))
+    # Backup de precaução da config (no AppData), com o conteúdo antigo.
+    bak = list(data_dir.glob("config.json.bak.*"))
     assert len(bak) == 1
-    assert bak[0].read_bytes() == (app_dir / "config.json").read_bytes()
+    assert bak[0].read_bytes() == (data_dir / "config.json").read_bytes()
 
 
 def test_desinstalacao_preserva_tudo(tmp_path):
-    app_dir = _fake_install(tmp_path)
-    _simulate_installer(app_dir)  # primeiro atualiza (gera o .bak)
-    before = _snapshot(app_dir)
-    # O desinstalador remove SÓ o que o instalador instalou.
+    app_dir, data_dir = _fake_install(tmp_path)
+    _simulate_installer(app_dir, data_dir)  # primeiro atualiza (gera o .bak)
+    before = _snapshot(data_dir)
+    # O desinstalador remove SÓ o que o instalador instalou (na pasta
+    # de instalação); os dados no AppData ficam todos.
     installed = ["Recomp-Save-Sync.exe", "README.md",
                  "config.example.json", "unins000.exe", "unins000.dat"]
     for name in installed:
         (app_dir / name).unlink(missing_ok=True)
-    after = _snapshot(app_dir)
-    for rel, digest in before.items():
-        if rel in installed:
-            continue
-        assert after.get(rel) == digest, f"{rel} apagado na desinstalação"
-    assert (app_dir / "config.json").exists()
-    assert (app_dir / "store" / "windwaker-hd" / "cking.sav").exists()
-    assert list(app_dir.glob("config.json.bak.*"))
+    after = _snapshot(data_dir)
+    assert after == before, "o desinstalador apagou dados do AppData"
+    assert (data_dir / "config.json").exists()
+    assert (data_dir / "store" / "windwaker-hd" / "cking.sav").exists()
+    assert list(data_dir.glob("config.json.bak.*"))
 
 
 # -- os scripts de build não apagam nada ------------------------------------
@@ -239,7 +252,7 @@ def test_exportar_backup_zip(tmp_path):
         assert "store/.initial/windwaker-hd.json" in names
         assert json.loads(zf.read("config.json")) == config
         idx = json.loads(zf.read("store-index.json"))
-        assert idx["version"] == "1.0.0"
+        assert idx["version"] == "1.0.2"
         files = idx["games"]["windwaker-hd"]["files"]
         assert [f["rel"] for f in files] == ["cking.sav"]
         assert files[0]["sha256"] == hashlib.sha256(b"SAVE-PC").hexdigest()
