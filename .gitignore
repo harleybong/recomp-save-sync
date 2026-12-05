@@ -9,6 +9,7 @@ dist/
 installer-output/
 .gradle/
 .gradle-home/
+android/.kotlin/
 local.properties
 # Dados do usuário — nunca subir (o config.json tem o token do sync)
 windows/config.json
