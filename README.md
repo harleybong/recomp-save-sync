@@ -21,7 +21,7 @@ A lógica de sync é a mesma para todos — só muda o perfil.
 - **Base de recomps** com 22 jogos com versão Android (de [quiverlauncher.com](https://quiverlauncher.com/) e [recomphaven.com](https://recomphaven.com/)): `android/app/src/main/assets/recomps.json` e `windows/wwhd_sync/recomps.json` (a mesma lista nos dois lados). No celular, os jogos instalados são detectados sozinhos e adicionados; "Ver jogos de recomp" lista todos com "Instalado"/"Não instalado".
 - **Indicador de compatibilidade do save** em cada cartão: "Save compatível PC ↔ Android" (só o Wind Waker, verificado no primeiro sync real), "Compatibilidade parcial" ou "Compatibilidade não verificada" (os outros 21 — o app avisa e não sincroniza sem você confirmar o formato do save).
 - **Atualizar sem perder nada:** o instalador do Windows preserva `config.json`, `store/`, `save-backups/` e os marcadores do sync inicial (e faz backup `config.json.bak.<data>` antes de instalar); botão "Exportar backup" gera um zip das configurações em Downloads.
-- **Publicar no GitHub:** veja [`GITHUB.md`](GITHUB.md) (tutorial passo a passo) e [`DESCRICAO-GITHUB.md`](DESCRICAO-GITHUB.md) (descrição completa do projeto, pronta para virar o README do GitHub). Licença MIT (`LICENSE`).
+
 
 ### Capturas de tela (Windows)
 
