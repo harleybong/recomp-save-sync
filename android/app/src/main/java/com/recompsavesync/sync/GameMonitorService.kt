@@ -1,0 +1,503 @@
+package com.recompsavesync.sync
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.app.usage.UsageStatsManager
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import androidx.core.app.NotificationCompat
+import com.recompsavesync.shizuku.ShizukuShell
+import com.recompsavesync.ui.MainActivity
+
+/** Serviço em primeiro plano — os 3 gatilhos de sync (correção do Harley,
+ *  2026-12-05), para TODOS os jogos ativados. Regra de ouro: NUNCA
+ *  sincronizar enquanto o jogo estiver aberto/rodando, e NUNCA
+ *  sincronizar ao abrir o nosso app.
+ *
+ *  Gatilho 1 — jogo FECHOU (principal):
+ *    Usa UsageStats (o usuário concede "Acesso de uso" uma vez). Quando
+ *    um jogo sai do primeiro plano, espera 5 s (o jogo pode ainda estar
+ *    escrevendo o save) e sincroniza esse jogo.
+ *    Quando o jogo ABRE, NÃO faz nada — o save certo já está na pasta,
+ *    porque a última sincronização aconteceu no fecho anterior ou
+ *    quando os aparelhos se encontraram na rede.
+ *
+ *  Gatilho 2 — arquivo novo/alterado na pasta do save:
+ *    A cada poll verifica a pasta de cada jogo ativado via Shizuku
+ *    (`stat`: nome/tamanho/mtime). Se algo mudou e o jogo NÃO está em
+ *    primeiro plano, espera a mudança ficar estável por 2 polls seguidos
+ *    (~60 s, debounce — não copia um save no meio da escrita) e então
+ *    sincroniza esse jogo.
+ *
+ *  Gatilho 3 — aparelhos se reconheceram na rede:
+ *    Descoberta UDP na LAN, com backoff (1.0.1): a cada 5 min até
+ *    encontrar o PC; sem PC, o intervalo dobra até 30 min; com o
+ *    PC encontrado, volta a procurar só daqui a 30 min. Se o PC
+ *    aparecer e nenhum jogo ativado estiver em primeiro plano,
+ *    sincroniza todos os jogos ativados — é assim que o save mais
+ *    novo chega antes de abrir o jogo. Se o sync diário das 06:00
+ *    ficou pendente, este sync cobre-o (sem um segundo sync).
+ *
+ *  Limitação conhecida: o UsageStats só registra o app em primeiro plano;
+ *  se o Android matar este serviço, o sync automático para até o nosso
+ *  app voltar a abrir. Nesse caso o botão manual "Sincronizar agora"
+ *  continua funcionando (ele também recusa se o jogo estiver aberto).
+ */
+class GameMonitorService : Service() {
+
+    private val handler = Handler(Looper.getMainLooper())
+    private var lastSyncMs = 0L
+    private var lastDiscoverySyncMs = 0L
+    /** Backoff da descoberta (1.0.1): intervalo atual entre
+     *  broadcasts UDP — começa nos 5 min, dobra sem PC e fica nos
+     *  30 min com o PC encontrado. Escrito na thread de descoberta,
+     *  lido na thread principal. */
+    @Volatile
+    private var discoveryIntervalMs = DISCOVERY_MS
+    /** Backoff do poll (1.0.1): polls seguidos sem nada acontecer. */
+    private var quietPolls = 0
+    /** O último poll viu atividade (jogo aberto/fechou, save a
+     *  mudar, sync disparado)? Sem atividade, o intervalo dobra. */
+    private var checkActive = false
+    /** Transição do portão de Wi-Fi já registada? (uma linha ao
+     *  bloquear e uma ao retomar, não uma por poll.) */
+    private var wifiBlockedLogged = false
+
+    /** Estado por jogo: estava em primeiro plano? snapshot? mudança desde? */
+    private val foregroundByGame = mutableMapOf<String, Boolean>()
+    private val snapshotByGame = mutableMapOf<String, Map<String, Pair<Long, Long>>>()
+    private val changedSinceByGame = mutableMapOf<String, Long?>()
+    /** Última tentativa de envio automático do sync inicial (por jogo):
+     *  o auto-envio não corre a cada poll de 30 s — no máximo de 2 em 2 min. */
+    private val lastAutoInitialMs = mutableMapOf<String, Long>()
+    /** Última leitura do marcador do servidor para jogos por escolher. */
+    private val lastMarkerRefreshMs = mutableMapOf<String, Long>()
+
+    private val poll = object : Runnable {
+        override fun run() {
+            try {
+                checkAll()
+            } catch (_: Exception) {
+            }
+            // Backoff do poll (1.0.1): quando nada acontece — nenhum
+            // jogo aberto, nenhum save a mudar, nenhum sync a correr
+            // — o intervalo dobra (30 s → 60 s → 120 s, teto) para
+            // poupar bateria e chamadas ao Shizuku. Qualquer
+            // atividade repõe os 30 s. Teto de 120 s: a janela de
+            // eventos do UsageStats é de 5 min, por isso o fecho do
+            // jogo continua a ser detetado no poll seguinte.
+            val delay = if (checkActive) {
+                quietPolls = 0
+                POLL_MS
+            } else {
+                quietPolls++
+                minOf(POLL_MS * (1L shl minOf(quietPolls, 2)), MAX_POLL_MS)
+            }
+            handler.postDelayed(this, delay)
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        // Se o foreground service não arrancar (Android 14+/One UI
+        // pode recusar, ou a notificação falhar), o serviço morre
+        // sozinho em vez de derrubar o processo inteiro do app —
+        // na 0.1.0, um erro aqui matava o app antes da UI aparecer.
+        try {
+            createChannel()
+            startForeground(NOTIF_ID, notification("Vigiando seus jogos…"))
+        } catch (e: Exception) {
+            try {
+                LogStore.log("Serviço em 2º plano falhou ao iniciar: ${e.message}")
+            } catch (_: Exception) {
+            }
+            stopSelf()
+            return
+        }
+        try {
+            ShizukuShell.bindAsync() // liga o UserService cedo
+        } catch (_: Exception) {
+        }
+        // Migração 0.1.6 (ver MainActivity.onCreate): o serviço
+        // também pode ser o primeiro a correr depois da atualização.
+        try {
+            GameProfiles.migrateWrongAndroidPaths(MainActivity.prefs(this))
+        } catch (_: Exception) {
+        }
+        // O bind do Shizuku regista cada passo no Registro (ver
+        // ShizukuShell.logger) — tal como na MainActivity.
+        ShizukuShell.logger = { LogStore.log(it) }
+        handler.post(poll)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        return START_STICKY
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onDestroy() {
+        handler.removeCallbacks(poll)
+        ShizukuShell.shutdown()
+        super.onDestroy()
+    }
+
+    private fun createChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val ch = NotificationChannel(
+                CHANNEL, "Save Sync", NotificationManager.IMPORTANCE_LOW,
+            )
+            getSystemService(NotificationManager::class.java)
+                ?.createNotificationChannel(ch)
+        }
+    }
+
+    private fun notification(text: String): Notification =
+        NotificationCompat.Builder(this, CHANNEL)
+            .setContentTitle("Save Sync — Jogos Recompilados")
+            .setContentText(text)
+            .setSmallIcon(android.R.drawable.ic_menu_save)
+            .setOngoing(true)
+            .build()
+
+    private fun games(): List<GameProfile> =
+        GameProfiles.enabled(MainActivity.prefs(this))
+
+    private fun foregroundPackage(): String? {
+        // Pacote em primeiro plano AGORA: último evento
+        // MOVE_TO_FOREGROUND / MOVE_TO_BACKGROUND nos últimos 5 min.
+        // (Antes: maior lastTimeUsed em 60 s — o jogo continuava
+        // "em primeiro plano" até 60 s depois de fechado, e o sync
+        // ficava adiado sem motivo. Ver MainActivity.isGameForeground.)
+        return try {
+            val usm = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+            val now = System.currentTimeMillis()
+            val events = usm.queryEvents(now - 5 * 60_000, now) ?: return null
+            val ev = android.app.usage.UsageEvents.Event()
+            val foreground = mutableSetOf<String>()
+            while (events.hasNextEvent()) {
+                events.getNextEvent(ev)
+                when (ev.eventType) {
+                    android.app.usage.UsageEvents.Event.MOVE_TO_FOREGROUND,
+                    android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED ->
+                        foreground.add(ev.packageName)
+                    android.app.usage.UsageEvents.Event.MOVE_TO_BACKGROUND,
+                    android.app.usage.UsageEvents.Event.ACTIVITY_STOPPED ->
+                        foreground.remove(ev.packageName)
+                }
+            }
+            foreground.firstOrNull()
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** Wi-Fi permitida? Regista a transição (uma linha ao bloquear
+     *  e uma ao retomar), não uma linha a cada poll. UNKNOWN (não se
+     *  conseguiu ler a rede) bloqueia como fora da rede permitida. */
+    private fun wifiAllowed(): Boolean {
+        val status = WifiGate.status(this)
+        val allowed = status == WifiGate.Status.ALLOWED
+        if (!allowed && !wifiBlockedLogged) {
+            wifiBlockedLogged = true
+            LogStore.log(
+                if (status == WifiGate.Status.NOT_ALLOWED)
+                    "Fora da Wi-Fi permitida — sync automático e "
+                    + "descoberta pausados."
+                else
+                    "Não foi possível ler a rede Wi-Fi (falta a "
+                    + "permissão de localização?) — sync automático "
+                    + "pausado.",
+            )
+        } else if (allowed && wifiBlockedLogged) {
+            wifiBlockedLogged = false
+            LogStore.log("Wi-Fi permitida — sync automático retomado.")
+        }
+        return allowed
+    }
+
+    private fun checkAll() {
+        checkActive = false
+        val enabled = games()
+        if (enabled.isEmpty()) return
+        val now = System.currentTimeMillis()
+        val top = try { foregroundPackage() } catch (_: Exception) { null }
+
+        for (game in enabled) {
+            // Sync inicial por fazer: os gatilhos automáticos não
+            // sincronizam este jogo — esperam a escolha da origem.
+            // (Só o estado local aqui: a rede é lida no triggerSync,
+            // que já corre numa thread, e na MainActivity ao abrir.)
+            // Exceção: a escolha pode ter sido feita no PC — o
+            // marcador do servidor é lido (numa thread, no máximo
+            // de 1 em 1 min) para este lado aprender a escolha sem
+            // o utilizador abrir o app. Fora da Wi-Fi permitida nem
+            // essa leitura sai (é tráfego de rede).
+            val initial = InitialSync.localStatus(this, game.gameId)
+            if (initial.state == InitialSync.PENDING) {
+                if (now - (lastMarkerRefreshMs[game.gameId] ?: 0L) > 60_000L
+                    && wifiAllowed()
+                ) {
+                    lastMarkerRefreshMs[game.gameId] = now
+                    Thread {
+                        try {
+                            val remote = InitialSync.refreshFromServer(
+                                this, game.gameId)
+                            if (remote?.state == InitialSync.AWAITING &&
+                                remote.source == InitialSync.SOURCE_ANDROID
+                            ) {
+                                triggerSync(game,
+                                    "sync inicial — origem celular")
+                            }
+                        } catch (_: Exception) {
+                        }
+                    }.start()
+                }
+                continue
+            }
+            // Origem celular: este lado TEM de enviar o save — não
+            // espera pelo fecho do jogo nem pela descoberta na rede
+            // (que só corre de 5 em 5 min). O envio arranca sozinho
+            // no primeiro poll, com o jogo fechado e o Shizuku ativo.
+            if (initial.state == InitialSync.AWAITING &&
+                initial.source == InitialSync.SOURCE_ANDROID &&
+                now - (lastAutoInitialMs[game.gameId] ?: 0L) > 120_000L
+            ) {
+                // Fora da Wi-Fi permitida, nem o envio inicial sai
+                // (o triggerSync também recusa, mas sem esta guarda
+                // o Registro dizia "a enviar" sem enviar nada).
+                if (!wifiAllowed()) continue
+                // Trava partilhada (0.1.6): se o sync manual já está
+                // a correr, o serviço não arranca outro por cima nem
+                // repõe o estado "syncing".
+                if (SyncInProgress.isRunning(game.gameId)) continue
+                lastAutoInitialMs[game.gameId] = now
+                checkActive = true
+                LogStore.log("${game.name}: origem celular — a enviar "
+                    + "o save automaticamente (sync inicial).")
+                triggerSync(game, "sync inicial — origem celular")
+                continue
+            }
+            val isForeground = top == game.androidPackage
+            val wasForeground = foregroundByGame[game.gameId] == true
+            if (isForeground) {
+                checkActive = true
+                foregroundByGame[game.gameId] = true
+                changedSinceByGame[game.gameId] = null // jogo aberto: sem sync
+            } else if (wasForeground) {
+                // Gatilho 1 — jogo FECHOU.
+                checkActive = true
+                foregroundByGame[game.gameId] = false
+                handler.postDelayed({ triggerSync(game, "jogo fechou") }, 5_000)
+            } else if (!isForeground) {
+                // Gatilho 2 — arquivo novo/alterado na pasta do save.
+                checkSaveChanged(game, now)
+            }
+        }
+
+        // Gatilho 3 — descoberta na rede, com backoff (1.0.1): sem
+        // broadcast contínuo. PC encontrado → volta a procurar só
+        // daqui a 30 min (o IP já está guardado); sem PC, o
+        // intervalo dobra (5 → 10 → 20 → 30 min, teto). Fora da
+        // Wi-Fi permitida nem o broadcast sai.
+        if (now - lastDiscoverySyncMs > discoveryIntervalMs) {
+            lastDiscoverySyncMs = now
+            if (!wifiAllowed()) return
+            checkActive = true
+            Thread {
+                try {
+                    val found = SyncClient.discover()
+                    if (found.isEmpty()) {
+                        discoveryIntervalMs =
+                            minOf(discoveryIntervalMs * 2, MAX_DISCOVERY_MS)
+                        return@Thread
+                    }
+                    discoveryIntervalMs = MAX_DISCOVERY_MS
+                    val topNow = try { foregroundPackage() } catch (_: Exception) { null }
+                    if (enabled.any { it.androidPackage == topNow }) return@Thread
+                    val host = found[0].getString("host")
+                    MainActivity.prefs(this).edit().putString("pc_ip", host).apply()
+                    // Sync diário perdido (1.0.1): se as 06:00
+                    // passaram sem sync, este sync normal de
+                    // descoberta É a recuperação — não há um segundo
+                    // sync; a pendência só limpa se ao menos um
+                    // sync arrancar de facto.
+                    val hadPendingDaily = DailySyncScheduler.isDailyPending(this)
+                    var started = false
+                    for (game in games()) {
+                        if (triggerSync(game, "PC descoberto na rede ($host)")) {
+                            started = true
+                        }
+                    }
+                    if (hadPendingDaily && started) {
+                        DailySyncScheduler.clearDailyPending(this)
+                        LogStore.log("Sync diário perdido recuperado: "
+                            + "PC descoberto na rede — o sync desta "
+                            + "descoberta cobre o das 06:00 (save mais "
+                            + "recente, com backup).")
+                    }
+                } catch (_: Exception) {
+                }
+            }.start()
+        }
+    }
+
+    private fun checkSaveChanged(game: GameProfile, now: Long) {
+        // Sync inicial por fazer (ou à espera do PC): não vigiar
+        // mudanças para sincronizar — o primeiro sync tem origem
+        // escolhida e é feito pelo triggerSync, não por aqui.
+        val initial = InitialSync.localStatus(this, game.gameId)
+        if (initial.state != InitialSync.DONE &&
+            initial.source != InitialSync.SOURCE_ANDROID
+        ) return
+        if (!ShizukuShell.isRunning() || !ShizukuShell.hasPermission()) return
+        val snapshot = try {
+            ShizukuShell.listFiles(game.androidSavePath)
+                .associate { it.first to (it.second to it.third) }
+        } catch (_: Exception) {
+            return
+        }
+        val last = snapshotByGame[game.gameId]
+        if (last == null) {
+            snapshotByGame[game.gameId] = snapshot
+            return
+        }
+        if (snapshot != last) {
+            // Mudou de novo: recomeça o debounce (não copia arquivo
+            // que ainda está sendo escrito).
+            checkActive = true
+            snapshotByGame[game.gameId] = snapshot
+            changedSinceByGame[game.gameId] = now
+            return
+        }
+        // Snapshot igual ao do poll anterior: arquivo parou de mudar.
+        val since = changedSinceByGame[game.gameId] ?: return
+        if (now - since >= SAVE_DEBOUNCE_MS) {
+            changedSinceByGame[game.gameId] = null
+            checkActive = true
+            triggerSync(game, "arquivo novo/alterado no save")
+        }
+    }
+
+    /** Sincroniza um jogo, mas NUNCA com ele (ou outro jogo) em primeiro plano.
+     *
+     *  Trava partilhada (0.1.6, ver SyncInProgress): se o sync manual
+     *  já está a correr, este método volta sem tocar no estado — em
+     *  0.1.5 os early-returns daqui repunham "syncing" para "never" /
+     *  "open" / "error" ENQUANTO o manual corria, e o toque seguinte
+     *  recomeçava o sync do zero, em loop.
+     *
+     *  Devolve true se o sync arrancou de facto (a thread começou);
+     *  false se foi recusado — a descoberta usa isto para saber se
+     *  o sync diário pendente foi mesmo recuperado. */
+    fun triggerSync(game: GameProfile, why: String): Boolean {
+        // Wi-Fi permitida (1.0.1): fora da rede permitida, nenhum
+        // sync automático — nem ao fechar o jogo, nem por mudança
+        // no save, nem por descoberta. É o ponto único de bloqueio:
+        // os gatilhos continuam a detetar (fecho, mudança no save)
+        // e disparam de novo quando a rede voltar a ser permitida.
+        if (!wifiAllowed()) return false
+        val prefs = MainActivity.prefs(this)
+        val host = prefs.getString("pc_ip", "")?.takeIf { it.isNotBlank() } ?: return false
+        val token = prefs.getString("token", "") ?: ""
+        if (SyncInProgress.isRunning(game.gameId)) {
+            LogStore.log("${game.name}: sync automático adiado — "
+                + "já há um sync deste jogo em curso ($why).")
+            return false
+        }
+        val lockToken = SyncInProgress.tryAcquire(game.gameId) ?: return false
+        lastSyncMs = System.currentTimeMillis()
+        GameSyncState.setStatus(this, game.gameId, "syncing")
+        Thread {
+            try {
+                // Sync inicial: a escolha pode ter sido feita no PC —
+                // o marcador do servidor é lido aqui (numa thread).
+                val initial = InitialSync.refreshFromServer(this, game.gameId)
+                    ?: InitialSync.localStatus(this, game.gameId)
+                if (initial.state == InitialSync.PENDING) {
+                    GameSyncState.setStatus(this, game.gameId, "never",
+                        "Escolha a origem do primeiro sync.")
+                    LogStore.log("${game.name}: sync automático adiado — "
+                        + "falta escolher a origem do primeiro sync.")
+                    return@Thread
+                }
+                if (initial.state == InitialSync.AWAITING &&
+                    initial.source == InitialSync.SOURCE_PC
+                ) {
+                    // A origem é o PC: este lado espera o PC fazer o
+                    // primeiro sync (o marcador fica "done" depois).
+                    GameSyncState.setStatus(this, game.gameId, "never",
+                        "Aguardando o PC fazer o primeiro sync.")
+                    return@Thread
+                }
+                val top = try { foregroundPackage() } catch (_: Exception) { null }
+                if (games().any { it.androidPackage == top }) {
+                    GameSyncState.setStatus(this, game.gameId, "open",
+                        "O jogo está aberto — o sync espera ele fechar.")
+                    return@Thread
+                }
+                val client = SyncClient(host, 8765, token)
+                if (!client.ping()) {
+                    GameSyncState.setStatus(this, game.gameId, "error",
+                        "PC sem resposta.")
+                    return@Thread
+                }
+                val top2 = try { foregroundPackage() } catch (_: Exception) { null }
+                if (games().any { it.androidPackage == top2 }) {
+                    GameSyncState.setStatus(this, game.gameId, "open",
+                        "O jogo está aberto — o sync espera ele fechar.")
+                    return@Thread
+                }
+                val engine = SyncEngine(game, client) { LogStore.log(it) }
+                if (initial.state == InitialSync.AWAITING &&
+                    initial.source == InitialSync.SOURCE_ANDROID
+                ) {
+                    // Sync inicial forçado, origem celular.
+                    engine.syncForced(InitialSync.SOURCE_ANDROID)
+                    InitialSync.markDone(this, game.gameId, InitialSync.SOURCE_ANDROID)
+                    Thread {
+                        InitialSync.publishToServer(this, game.gameId, true,
+                            InitialSync.SOURCE_ANDROID)
+                    }.start()
+                } else {
+                    engine.sync()
+                }
+                GameSyncState.setSynced(this, game.gameId, engine.lastDirection)
+                LogStore.log("${game.name}: sync automático ($why) concluído.")
+                try {
+                    val nm = getSystemService(NotificationManager::class.java)
+                    nm?.notify(NOTIF_ID, notification("${game.name} sincronizado."))
+                } catch (_: Exception) {
+                }
+            } catch (e: Exception) {
+                GameSyncState.setStatus(this, game.gameId, "error",
+                    "Não foi possível sincronizar.")
+                LogStore.log("${game.name}: erro no sync automático: ${e.message}")
+            } finally {
+                // Sem isto a trava ficava presa para sempre se o sync
+                // falhasse a meio — e nenhum sync seguinte arrancava.
+                SyncInProgress.release(game.gameId, lockToken)
+            }
+        }.start()
+        return true
+    }
+
+    companion object {
+        const val CHANNEL = "recomp-save-sync"
+        const val NOTIF_ID = 1
+        const val POLL_MS = 30_000L
+        const val DISCOVERY_MS = 5 * 60_000L
+        /** Teto do backoff do poll (1.0.1): 120 s — ver o Runnable. */
+        const val MAX_POLL_MS = 120_000L
+        /** Teto do backoff da descoberta (1.0.1): 30 min. */
+        const val MAX_DISCOVERY_MS = 30 * 60_000L
+        /** Arquivo tem de ficar sem mudar por 2 polls (~60 s). */
+        const val SAVE_DEBOUNCE_MS = 60_000L
+    }
+}

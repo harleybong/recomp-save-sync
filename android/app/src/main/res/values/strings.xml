@@ -56,6 +56,22 @@
     <string name="pc_found">PC encontrado: %1$s</string>
     <string name="pc_not_found">Nenhum PC encontrado — verifique se estão na mesma Wi-Fi e digite o IP.</string>
 
+    <!-- Wi-Fi permitida (1.0.1) -->
+    <string name="wifi_section">Wi-Fi permitida</string>
+    <string name="wifi_hint">Só sincronizar nesta(s) rede(s) Wi-Fi. Vazio = qualquer rede. Fora da rede permitida, o sync automático e a descoberta param, e o sync manual avisa e não roda.</string>
+    <string name="wifi_current">Rede atual: %1$s</string>
+    <string name="wifi_current_unknown">Rede atual: não foi possível ler — ligue a Wi-Fi e permita a localização.</string>
+    <string name="wifi_allowed_label">Redes permitidas (SSID, separadas por vírgula)</string>
+    <string name="wifi_allowed_hint">Ex.: Casa, Escritorio</string>
+    <string name="wifi_use_current">Usar a rede Wi-Fi atual</string>
+    <string name="wifi_added_current">Rede %1$s adicionada às permitidas.</string>
+    <string name="wifi_location_why_title">Ler o nome da rede Wi-Fi?</string>
+    <string name="wifi_location_why">O Android só mostra o nome da rede Wi-Fi (SSID) a apps com permissão de localização. A localização não é usada para mais nada, nem é guardada — só o nome da rede que você escolher.</string>
+    <string name="wifi_location_denied">Sem a permissão de localização não consigo ler o nome da rede — digite o SSID à mão.</string>
+    <string name="wifi_outside">Fora da Wi-Fi permitida — sync pausado</string>
+    <string name="wifi_allowed_now">Wi-Fi permitida: %1$s</string>
+    <string name="wifi_unknown">Wi-Fi permitida: não foi possível ler a rede — sync pausado</string>
+
     <!-- Adicionar/editar jogo -->
     <string name="add_game_title">Adicionar jogo</string>
     <string name="edit_game_title">Editar jogo</string>
@@ -89,6 +105,7 @@
     <string name="sync_pc_token">PC recusou a ligação (HTTP 401) — o token no celular e no PC é o mesmo?</string>
     <string name="sync_timeout">O sync demorou mais de 60 s e foi interrompido. Veja o Registro: a última etapa diz onde parou.</string>
     <string name="sync_in_progress">Já há um sync deste jogo em curso — aguarde terminar.</string>
+    <string name="sync_wifi_not_allowed">Você está fora da Wi-Fi permitida — o sync não vai rodar nesta rede.</string>
 
     <!-- Backups -->
     <string name="backups_title">Backups</string>

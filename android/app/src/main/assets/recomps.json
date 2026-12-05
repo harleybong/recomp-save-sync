@@ -10,7 +10,8 @@
    "note": null,
    "pc_process_names": [
     "Wind Waker HD.exe",
-    "WindWakerHD.exe"
+    "WindWakerHD.exe",
+    "wwhd.exe"
    ],
    "pc_save_rel": "data/save/user",
    "save_compatibility": "compatible",

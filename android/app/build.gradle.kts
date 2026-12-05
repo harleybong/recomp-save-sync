@@ -4,15 +4,55 @@ plugins {
 }
 
 android {
-    namespace = "com.wwhdsync"
+    namespace = "com.recompsavesync"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.wwhdsync"
+        applicationId = "com.recompsavesync"
         minSdk = 26
         targetSdk = 34
-        versionCode = 8
-        versionName = "1.0"
+        versionCode = 10
+        versionName = "1.0.2"
+    }
+
+    // Assinatura do APK final (release) — lida de propriedades do Gradle
+    // (-Pkeystore.path=... ou gradle.properties) ou de variáveis de
+    // ambiente (KEYSTORE_PATH, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD).
+    // No GitHub Actions essas variáveis vêm dos Secrets do repositório
+    // (ver GITHUB.md, "APK final (release) — como assinar"). NENHUM
+    // keystore ou senha vai para o Git — veja o .gitignore (*.jks).
+    // Sem os dados de assinatura, o release sai NÃO ASSINADO (e o build
+    // continua, com aviso) — nunca falha a compilação por causa disso.
+    val keystorePath = (findProperty("keystore.path") as String?)
+        ?: System.getenv("KEYSTORE_PATH")
+    val keystorePassword = (findProperty("keystore.password") as String?)
+        ?: System.getenv("KEYSTORE_PASSWORD")
+    val keyAlias = (findProperty("key.alias") as String?)
+        ?: System.getenv("KEY_ALIAS")
+    val keyPassword = (findProperty("key.password") as String?)
+        ?: System.getenv("KEY_PASSWORD")
+    val keystoreFile = keystorePath?.let { file(it) }
+    val hasSigning = keystoreFile != null && keystoreFile.exists()
+        && !keystorePassword.isNullOrBlank()
+        && !keyAlias.isNullOrBlank()
+        && !keyPassword.isNullOrBlank()
+    if (!hasSigning) {
+        logger.warn(
+            "Assinatura do release ausente: o APK vai sair NÃO ASSINADO. " +
+                "Para assinar, defina keystore.path/password, key.alias e " +
+                "key.password (ou as variáveis KEYSTORE_*) — ver GITHUB.md."
+        )
+    }
+
+    signingConfigs {
+        if (hasSigning) {
+            create("release") {
+                storeFile = keystoreFile
+                storePassword = keystorePassword
+                keyAlias = keyAlias
+                keyPassword = keyPassword
+            }
+        }
     }
 
     buildFeatures {
@@ -23,6 +63,9 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+            if (hasSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
