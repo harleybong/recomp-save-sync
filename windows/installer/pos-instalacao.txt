@@ -1,0 +1,27 @@
+Recomp Save Sync — depois de instalar
+========================================
+
+1. Abra o Recomp Save Sync no Menu Iniciar (ou no atalho da área de
+   trabalho, se marcou essa opção).
+2. Na primeira vez, escolha a pasta do jogo (onde está o executável,
+   ex.: Wind Waker HD.exe). O Wind Waker HD Recomp já vem pré-configurado.
+3. Anote o IP e o token que aparecem na janela e use o mesmo token no
+   app Android.
+
+FIREWALL (importante para o celular achar o PC)
+-----------------------------------------------
+O instalador NÃO abre portas no firewall sozinho. Quando o Windows
+perguntar, na primeira vez que o app rodar, libere o acesso na rede
+PRIVADA (casa). O app usa:
+  - porta 8765 TCP (servidor HTTP dos saves)
+  - porta 8766 UDP (descoberta na rede local)
+
+Se o celular não encontrar o PC, confira: mesma Wi-Fi nos dois lados,
+rede do PC como "Privada" (não "Pública") e essas portas liberadas no
+Firewall do Windows para a rede privada.
+
+SEUS SAVES NÃO SÃO APAGADOS NA DESINSTALAÇÃO
+---------------------------------------------
+Ao desinstalar, só o programa e os atalhos são removidos. O config.json,
+a pasta store/ (cofre dos saves) e a pasta save-backups/ ficam na pasta
+de instalação — apague manualmente se quiser remover tudo.

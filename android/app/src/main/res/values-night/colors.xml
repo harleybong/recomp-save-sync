@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Paleta escura — mesmos papéis do tema claro (values/colors.xml). -->
+<resources>
+    <color name="bg">#101012</color>
+    <color name="surface">#1C1C1F</color>
+    <color name="text">#F4F4F5</color>
+    <color name="secondary">#A1A1AA</color>
+    <color name="border">#2C2C31</color>
+    <color name="accent">#60A5FA</color>
+    <color name="accent_fg">#101012</color>
+    <color name="ok">#4ADE80</color>
+    <color name="warn">#FBBF24</color>
+    <color name="error">#F87171</color>
+    <color name="muted">#71717A</color>
+</resources>

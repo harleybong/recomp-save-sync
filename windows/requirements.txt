@@ -1,0 +1,11 @@
+# só dependências opcionais — o núcleo usa só a biblioteca padrão do Python
+# psutil: deteção de processo mais fiável no Windows/Linux (opcional;
+# sem ele, o watcher usa `tasklist` no Windows e /proc no Linux)
+psutil>=5.9
+# pystray + pillow: ícone da bandeja do sistema (opcional; sem eles o
+# app funciona na mesma, só sem ícone na bandeja — fechar esconde a
+# janela e o atalho volta a abri-la)
+pystray>=0.19
+pillow>=10.0
+# pytest: para correr os testes (opcional)
+pytest>=8.0

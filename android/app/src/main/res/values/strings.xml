@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Recomp Save Sync</string>
+    <string name="subtitle">Saves de jogos recompilados · PC ↔ Android · só na rede local</string>
+    <string name="games_title">Jogos</string>
+    <string name="connection_hint">Toque para ver a ligação com o PC e o Shizuku.</string>
+    <string name="triggers_short">O sync é automático: ao fechar o jogo, quando um arquivo muda no save e quando o PC é descoberto na rede. Nunca sincroniza com o jogo aberto — nem ao abrir este app.</string>
+
+    <!-- Estados do cartão -->
+    <string name="status_synced">Sincronizado</string>
+    <string name="status_syncing">A sincronizar…</string>
+    <string name="status_open">Jogo aberto</string>
+    <string name="status_pending">Pendente</string>
+    <string name="status_never">Nunca sincronizado</string>
+    <string name="status_error">Erro ao sincronizar</string>
+    <string name="status_disabled">Sync desativado</string>
+    <string name="last_sync_never">Ainda não sincronizado</string>
+    <string name="last_sync_today">Último sync: hoje, %1$s</string>
+    <string name="last_sync_yesterday">Último sync: ontem, %1$s</string>
+    <string name="last_sync_date">Último sync: %1$s, %2$s</string>
+    <string name="newer_pc">Mais recente: PC</string>
+    <string name="newer_phone">Mais recente: celular</string>
+    <string name="newer_both">Novidades nos dois lados</string>
+    <string name="newer_equal">Saves iguais</string>
+    <string name="note_game_open">O jogo está aberto — o sync espera ele fechar.</string>
+    <string name="menu_game">Opções do jogo</string>
+    <string name="menu_backups">Backups</string>
+    <string name="menu_edit">Editar</string>
+    <string name="menu_enable">Ativar sync</string>
+    <string name="menu_disable">Desativar sync</string>
+    <string name="menu_remove">Remover</string>
+    <string name="empty_games_title">Nenhum jogo ainda</string>
+    <string name="empty_games_text">Adicione o primeiro jogo recompilado — por exemplo, o Wind Waker HD Recomp.</string>
+    <string name="btn_add_first_game">Adicionar o primeiro jogo</string>
+
+    <!-- Ligação -->
+    <string name="status_pc">PC: %1$s</string>
+    <string name="status_pc_none">PC: não encontrado na rede</string>
+    <string name="status_shizuku_ok">Shizuku: ativo e com permissão</string>
+    <string name="status_shizuku_no_perm">Shizuku: sem permissão</string>
+    <string name="status_shizuku_off">Shizuku: não está rodando</string>
+    <string name="btn_connection">Ligação</string>
+    <string name="connection_title">Ligação</string>
+    <string name="connection_subtitle">O app encontra o PC sozinho na mesma Wi-Fi. Se falhar, digite o IP.</string>
+    <string name="label_pc_ip">IP do PC</string>
+    <string name="label_token">Token (igual ao do PC)</string>
+    <string name="hint_pc_ip">192.168.1.10</string>
+    <string name="btn_find_pc">Procurar PC na rede</string>
+    <string name="btn_shizuku">Pedir permissão ao Shizuku</string>
+    <string name="btn_usage">Permitir acesso de uso (detectar o jogo)</string>
+    <string name="shizuku_title">Shizuku</string>
+    <string name="usage_title">Acesso de uso</string>
+    <string name="usage_hint">Serve para o app saber quando o jogo abre e fecha, e sincronizar ao fechar.</string>
+    <string name="btn_save">Salvar</string>
+    <string name="btn_cancel">Cancelar</string>
+    <string name="pc_found">PC encontrado: %1$s</string>
+    <string name="pc_not_found">Nenhum PC encontrado — verifique se estão na mesma Wi-Fi e digite o IP.</string>
+
+    <!-- Adicionar/editar jogo -->
+    <string name="add_game_title">Adicionar jogo</string>
+    <string name="edit_game_title">Editar jogo</string>
+    <string name="section_game">Jogo</string>
+    <string name="section_android">No Android</string>
+    <string name="section_pc">No PC</string>
+    <string name="field_name">Nome do jogo</string>
+    <string name="field_android_path">Save no Android (caminho absoluto)</string>
+    <string name="field_package">Pacote Android (ex.: org.wwhdrecomp.app)</string>
+    <string name="field_pc_save">Save no PC (ex.: data/save/user)</string>
+    <string name="field_pc_proc">Processos no Windows (separados por vírgula)</string>
+    <string name="field_include">Arquivos (* = pasta inteira; ex.: *.sav)</string>
+    <string name="btn_test_folder">Testar pasta (Shizuku)</string>
+    <string name="btn_add_game">Adicionar jogo</string>
+    <string name="folder_ok">Pasta OK: %1$d arquivo(s).</string>
+    <string name="folder_fail">Não consegui ler a pasta. Verifique o Shizuku e o caminho.</string>
+    <string name="folder_missing">Pasta não existe: %1$s — confira o caminho.</string>
+    <string name="need_name">Preencha ao menos o nome do jogo.</string>
+
+    <!-- Sync -->
+    <string name="btn_sync_now">Sincronizar agora</string>
+    <string name="sync_running">Sincronizando…</string>
+    <string name="sync_done">Sincronização concluída.</string>
+    <string name="sync_nothing">Saves já iguais — nada a fazer.</string>
+    <string name="sync_failed">Não foi possível sincronizar. Tente de novo.</string>
+    <string name="sync_refused_game_open">O jogo está aberto — feche o jogo para sincronizar.</string>
+    <string name="sync_no_pc">Procure o PC ou digite o IP primeiro.</string>
+    <string name="sync_no_shizuku">Falta a permissão do Shizuku.</string>
+    <string name="sync_no_game">Adicione um jogo primeiro.</string>
+    <string name="sync_pc_no_answer">PC sem resposta — ele está ligado e na mesma rede Wi-Fi?</string>
+    <string name="sync_pc_token">PC recusou a ligação (HTTP 401) — o token no celular e no PC é o mesmo?</string>
+    <string name="sync_timeout">O sync demorou mais de 60 s e foi interrompido. Veja o Registro: a última etapa diz onde parou.</string>
+    <string name="sync_in_progress">Já há um sync deste jogo em curso — aguarde terminar.</string>
+
+    <!-- Backups -->
+    <string name="backups_title">Backups</string>
+    <string name="backups_hint">Cada sync faz backup antes de sobrescrever. Restaurar faz backup do save atual antes de trocar.</string>
+    <string name="backups_empty">Nenhum backup ainda — o primeiro aparece no primeiro sync com mudanças.</string>
+    <string name="btn_restore">Restaurar</string>
+    <string name="restore_confirm">Restaurar este backup? O save atual fica guardado num backup.</string>
+    <string name="restore_done">Backup restaurado.</string>
+    <string name="restore_failed">Não foi possível restaurar.</string>
+
+    <!-- Registro -->
+    <string name="log_title">Registro</string>
+    <string name="log_empty">Nada por aqui ainda.</string>
+    <string name="share_log">Compartilhar registro</string>
+    <string name="clear_crash">Apagar registro de erro</string>
+
+    <!-- Remover -->
+    <string name="remove_title">Remover jogo</string>
+    <string name="remove_message">Remover %1$s da lista?</string>
+    <string name="remove_confirm">Remover</string>
+
+    <!-- Sync inicial — escolha da origem do primeiro sync -->
+    <string name="status_awaiting_initial">Escolha a origem</string>    <string name="note_choose_initial">Escolha de qual aparelho vem o save do primeiro sync.</string>
+    <string name="note_awaiting_pc">Aguardando o PC fazer o primeiro sync.</string>
+    <string name="note_awaiting_phone">Aguardando o envio do save deste celular.</string>
+    <string name="btn_choose_initial">Escolher origem</string>
+    <string name="btn_send_phone">ENVIAR SAVE DO CELULAR</string>
+    <string name="initial_sending">A enviar o save deste celular…</string>
+    <string name="initial_title">De onde vem o save do primeiro sync?</string>
+    <string name="initial_message">Escolha o aparelho onde está o save que vale — o seu progresso atual. O save do outro lado fica guardado num backup antes de ser substituído: nada é apagado sem backup. Depois desta escolha, os próximos syncs decidem sozinhos pelo save mais recente.</string>
+    <string name="initial_from_pc">Começar pelo PC</string>
+    <string name="initial_from_phone">Começar pelo celular</string>
+    <string name="initial_chosen_pc">Origem guardada: PC. Faça o primeiro sync no PC.</string>
+    <string name="initial_chosen_phone">Primeiro sync feito — a origem foi o celular.</string>
+    <string name="initial_waiting_pc">Aguardando o PC — o primeiro sync é feito lá.</string>
+    <string name="menu_reset_initial">Refazer sync inicial</string>
+    <string name="reset_initial_title">Refazer sync inicial</string>
+    <string name="reset_initial_message">Apagar a escolha do primeiro sync de %1$s? O próximo sync volta a pedir a origem. Nenhum save é apagado.</string>
+
+    <!-- Sync diário das 06:00 (1.0) -->
+    <string name="daily_sync_label">Sync diário às 06:00</string>
+    <string name="daily_sync_hint">Sincroniza todos os jogos ativados de manhã, com o jogo fechado. Salta em silêncio se o PC não responder.</string>
+    <string name="last_daily_sync">Último sync diário: %1$s</string>
+    <string name="last_daily_sync_never">Último sync diário: ainda nenhum</string>
+
+    <!-- Jogos de recomp detetados (1.0) -->
+    <string name="btn_detected_games">Ver jogos de recomp</string>
+    <string name="detected_title">Jogos de recomp</string>
+    <string name="detected_installed">Instalado</string>
+    <string name="detected_not_installed">Não instalado</string>
+    <string name="detected_unverified">a confirmar</string>
+    <string name="detected_empty">Nenhum jogo de recomp conhecido — veja o arquivo recomps.json.</string>
+
+    <!-- Compatibilidade do save PC ↔ Android (1.0) -->
+    <string name="compat_ok">Save compatível PC ↔ Android</string>
+    <string name="compat_partial">Compatibilidade parcial: %1$s</string>
+    <string name="compat_unknown">Compatibilidade não verificada</string>
+    <string name="compat_warn_title">Save pode não ser compatível</string>
+    <string name="compat_warn_message">A compatibilidade do save de %1$s entre PC e Android não foi verificada — o formato do save pode ser diferente e o sync pode não funcionar ou estragar o save. Confirme o formato do save antes de ativar. Quer ativar mesmo assim?</string>
+    <string name="compat_warn_confirm">Entendo, ativar mesmo assim</string>
+    <string name="compat_warn_sync_message">A compatibilidade do save de %1$s entre PC e Android não foi verificada — o formato do save pode ser diferente e o sync pode não funcionar ou estragar o save. Confirme o formato do save antes de sincronizar. Quer sincronizar mesmo assim?</string>
+    <string name="compat_warn_sync_confirm">Entendo, sincronizar mesmo assim</string>
+    <string name="note_path_to_confirm">Caminho do save a confirmar — este jogo não sincroniza até o caminho ser confirmado.</string>
+</resources>

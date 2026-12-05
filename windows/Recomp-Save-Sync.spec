@@ -1,0 +1,81 @@
+# -*- mode: python ; coding: utf-8 -*-
+"""PyInstaller spec — Recomp Save Sync (Windows, --onefile --windowed).
+
+Gerar no PC do Harley (não dá para compilar um .exe Windows nesta VM Linux):
+    pip install pyinstaller
+    pyinstaller Recomp-Save-Sync.spec
+O .exe fica em dist/Recomp-Save-Sync.exe.
+Ou rode build-installer.bat, que faz tudo (PyInstaller + Inno Setup).
+
+Notas:
+- --onefile --windowed: um só .exe, sem janela de consola.
+- O app usa APP_DIR = pasta do .exe quando empacotado (ver app.py,
+  _app_dir()), por isso config.json, store/ e save-backups/ ficam ao
+  lado do .exe instalado, não na pasta temporária _MEIPASS.
+- O pacote wwhd_sync é incluído explicitamente (hiddenimports) para o
+  PyInstaller não deixar nenhum módulo de fora.
+- Não há dados a embutir (datas vazio): config.json de exemplo e README
+  vão junto no instalador Inno Setup, não dentro do .exe. Exceção: a
+  base de recomps (wwhd_sync/recomps.json) vai dentro do .exe, porque
+  a janela "Base de recomps" lê-na em tempo de execução.
+"""
+
+block_cipher = None
+
+a = Analysis(
+    ["app.py"],
+    pathex=["."],
+    binaries=[],
+    datas=[("wwhd_sync/recomps.json", "wwhd_sync")],
+    hiddenimports=[
+        "wwhd_sync",
+        "wwhd_sync.autostart",
+        "wwhd_sync.daily",
+        "wwhd_sync.discovery",
+        "wwhd_sync.initial",
+        "wwhd_sync.profiles",
+        "wwhd_sync.reconciler",
+        "wwhd_sync.server",
+        "wwhd_sync.single_instance",
+        "wwhd_sync.sync_core",
+        "wwhd_sync.tray",
+        "wwhd_sync.watcher",
+        "pystray",
+        "PIL",
+        "PIL.Image",
+        "PIL.ImageDraw",
+    ],
+    hookspath=[],
+    hooksconfig={},
+    runtime_hooks=[],
+    excludes=[],
+    win_no_prefer_redirects=False,
+    win_private_assemblies=False,
+    cipher=block_cipher,
+    noarchive=False,
+)
+
+pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
+
+exe = EXE(
+    pyz,
+    a.scripts,
+    a.binaries,
+    a.zipfiles,
+    a.datas,
+    [],
+    name="Recomp-Save-Sync",
+    debug=False,
+    bootloader_ignore_signals=False,
+    strip=False,
+    upx=True,
+    upx_exclude=[],
+    runtime_tmpdir=None,
+    console=False,
+    disable_windowed_traceback=False,
+    argv_emulation=False,
+    target_arch=None,
+    codesign_identity=None,
+    entitlements_file=None,
+    icon=None,
+)

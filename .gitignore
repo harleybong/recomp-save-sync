@@ -1,0 +1,19 @@
+# Build / entrega — nunca vai para o Git
+*.apk
+*.exe
+__pycache__/
+*.pyc
+.venv/
+build/
+dist/
+installer-output/
+.gradle/
+.gradle-home/
+local.properties
+# Dados do usuário — nunca subir (o config.json tem o token do sync)
+windows/config.json
+windows/store/
+windows/save-backups/
+android/app/build/
+# Ferramentas baixadas na VM (podem ser baixadas de novo)
+android/build-tools/
