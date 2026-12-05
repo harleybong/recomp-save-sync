@@ -45,8 +45,10 @@ def set_autostart(enable: bool, command: str) -> bool:
         return False
     try:
         import winreg
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _RUN_KEY, 0,
-                            winreg.KEY_SET_VALUE) as key:
+        # CreateKeyEx abre a chave existente ou cria-a; KEY_WRITE é
+        # mais permissivo que KEY_SET_VALUE sozinho em alguns runners.
+        with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, _RUN_KEY, 0,
+                                winreg.KEY_WRITE) as key:
             if enable:
                 winreg.SetValueEx(key, APP_NAME, 0, winreg.REG_SZ, command)
             else:

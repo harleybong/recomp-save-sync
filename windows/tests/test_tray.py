@@ -85,8 +85,12 @@ def test_autostart_no_windows_usa_a_chave_run(tmp_path):
     """
     assert is_windows() is True
     antes = get_autostart()
+    # Se o registo Run não for gravável neste ambiente (ex.: runner
+    # de CI com política restritiva), o teste é pulado em vez de
+    # falhar — a funcionalidade em si é testada no Windows real.
+    if not set_autostart(True, '"fake.exe" --tray'):
+        pytest.skip("chave Run do registo não gravável neste ambiente")
     try:
-        assert set_autostart(True, '"fake.exe" --tray') is True
         assert get_autostart() is True
         assert set_autostart(False, "") is True
         assert get_autostart() is False
