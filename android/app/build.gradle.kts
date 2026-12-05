@@ -27,15 +27,15 @@ android {
         ?: System.getenv("KEYSTORE_PATH")
     val keystorePassword = (findProperty("keystore.password") as String?)
         ?: System.getenv("KEYSTORE_PASSWORD")
-    val keyAlias = (findProperty("key.alias") as String?)
+    val keyAliasValue = (findProperty("key.alias") as String?)
         ?: System.getenv("KEY_ALIAS")
-    val keyPassword = (findProperty("key.password") as String?)
+    val keyPasswordValue = (findProperty("key.password") as String?)
         ?: System.getenv("KEY_PASSWORD")
     val keystoreFile = keystorePath?.let { file(it) }
     val hasSigning = keystoreFile != null && keystoreFile.exists()
         && !keystorePassword.isNullOrBlank()
-        && !keyAlias.isNullOrBlank()
-        && !keyPassword.isNullOrBlank()
+        && !keyAliasValue.isNullOrBlank()
+        && !keyPasswordValue.isNullOrBlank()
     if (!hasSigning) {
         logger.warn(
             "Assinatura do release ausente: o APK vai sair NÃO ASSINADO. " +
@@ -49,8 +49,8 @@ android {
             create("release") {
                 storeFile = keystoreFile
                 storePassword = keystorePassword
-                keyAlias = keyAlias
-                keyPassword = keyPassword
+                keyAlias = keyAliasValue
+                keyPassword = keyPasswordValue
             }
         }
     }
