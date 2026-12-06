@@ -12,21 +12,37 @@ from __future__ import annotations
 import json
 import socket
 import threading
+import time
 
 DISCOVERY_PORT = 8766
 DISCOVER_MSG = b"RECOMP-SAVE-SYNC-DISCOVER"
 
+# Cache do IP local (1.1, leveza): local_ip() abria um socket UDP a
+# CADA chamada — e é chamada a cada resposta de descoberta e a cada
+# render da UI. O IP local muda pouco; 60 s chegam (uma mudança de
+# rede é apanhada na próxima descoberta/render).
+_LOCAL_IP_TTL_S = 60.0
+_local_ip_cache: tuple[str, float] | None = None
+
 
 def local_ip() -> str:
     """IP da interface usada para sair à rede local (sem enviar nada)."""
+    global _local_ip_cache
+    now = time.monotonic()
+    if _local_ip_cache is not None:
+        ip, when = _local_ip_cache
+        if now - when < _LOCAL_IP_TTL_S:
+            return ip
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
         s.connect(("8.8.8.8", 80))
-        return s.getsockname()[0]
+        ip = s.getsockname()[0]
     except OSError:
-        return "127.0.0.1"
+        ip = "127.0.0.1"
     finally:
         s.close()
+    _local_ip_cache = (ip, now)
+    return ip
 
 
 class DiscoveryResponder(threading.Thread):

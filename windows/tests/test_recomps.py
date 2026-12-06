@@ -2,10 +2,14 @@
 
 Regras (lista recolhida em 2026-12-05 em quiverlauncher.com e
 recomphaven.com — NÃO inventar dados):
-- recomp_sync/recomps.json tem 22 entradas; a primeira é o Wind Waker,
+- recomp_sync/recomps.json tem 23 entradas; a primeira é o Wind Waker,
   verificado, com pacote/caminhos reais e save "compatible".
 - Todas as outras têm pacote/caminhos/processos a null, verified false,
-  save_compatibility "unknown" e a nota de compatibilidade por verificar.
+  save_compatibility "unknown" e a nota de compatibilidade por verificar,
+  EXCETO o Breath of the Wild (1.1.0): pacote, processo do PC e pasta
+  de save do PC conhecidos (Savage Wind Recomp / BOTWRecompAndroid),
+  mas com o subdiretório exato do save no Android ainda por confirmar
+  e save "unknown" — por isso verified continua false.
 - compatibility_for(): Wind Waker -> ("compatible", nota); jogos da
   base sem verificar -> ("unknown", nota padrão); jogo desconhecido
   (nem base, nem perfil) -> ("unknown", nota padrão).
@@ -26,12 +30,12 @@ from recomp_sync.profiles import (  # noqa: E402
 )
 
 
-def test_recomps_tem_22_entradas_e_windwaker_primeiro():
+def test_recomps_tem_23_entradas_e_windwaker_primeiro():
     entries = load_recomps()
-    assert len(entries) == 22
+    assert len(entries) == 23
     assert entries[0]["id"] == "windwaker-hd"
     assert entries[0]["verified"] is True
-    assert len({e["id"] for e in entries}) == 22  # ids únicos
+    assert len({e["id"] for e in entries}) == 23  # ids únicos
 
 
 def test_windwaker_verificado_com_dados_reais():
@@ -54,18 +58,49 @@ def test_windwaker_verificado_com_dados_reais():
 def test_outros_por_confirmar_sem_dados_inventados():
     for e in load_recomps()[1:]:
         assert e["verified"] is False, e["id"]
+        assert e["save_compatibility"] == "unknown", e["id"]
+        if e["id"] == "breath-of-the-wild":
+            # Exceção (1.1.0): pacote, processo e pasta de save do PC
+            # conhecidos, mas o subdiretório exato do save no Android
+            # ainda está por confirmar — verified continua false.
+            assert e["android_package"] == "com.botwrecomp.android"
+            assert e["pc_save_rel"] == "save"
+            assert e["pc_process_names"] == ["savagewind.exe"]
+            assert e["note"].startswith("a confirmar"), e["id"]
+            assert "por confirmar" in e["compatibility_note"], e["id"]
+            continue
         assert e["android_package"] is None, e["id"]
         assert e["android_save_path"] is None, e["id"]
         assert e["pc_save_rel"] is None, e["id"]
         assert e["pc_process_names"] is None, e["id"]
         assert e["note"].startswith("a confirmar"), e["id"]
-        assert e["save_compatibility"] == "unknown", e["id"]
         assert e["compatibility_note"] == COMPAT_UNKNOWN_NOTE, e["id"]
+
+
+def test_botw_por_confirmar_com_dados_conhecidos():
+    """Breath of the Wild (1.1.0): dados conhecidos sem inventar o
+    subdiretório do save — o perfil nasce desativado até confirmar."""
+    botw = next(e for e in load_recomps()
+                if e["id"] == "breath-of-the-wild")
+    assert botw["verified"] is False
+    assert botw["save_compatibility"] == "unknown"
+    assert botw["android_save_path"] == (
+        "/storage/emulated/0/Android/data/com.botwrecomp.android/files")
+    assert botw["url"] == "https://github.com/mamcjr/BOTWRecompAndroid"
+    g = get_game("breath-of-the-wild")
+    assert g is not None
+    assert g.enabled is False  # desativado até confirmar o subdiretório
+    assert g.pc_process_names == ["savagewind.exe"]
+    assert g.pc_save_rel == "save"
+    assert g.save_compatibility == "unknown"
+    status, _ = compatibility_for("breath-of-the-wild")
+    assert status == "unknown"
 
 
 def test_recomps_tem_os_jogos_esperados():
     ids = {e["id"] for e in load_recomps()}
     for expected in (
+            "breath-of-the-wild",
             "windwaker-hd-android-enhanced", "windwaker-hd-plus-android",
             "zelda64-recompiled-android", "banjo-recompiled-android",
             "goemon64recomp-android", "2ship2harkinian-android",

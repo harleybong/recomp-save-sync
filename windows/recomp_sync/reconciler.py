@@ -36,27 +36,44 @@ sentido. O reconcile é adiado para a próxima verificação.
 from __future__ import annotations
 
 import fnmatch
+import stat
 import threading
 import time
 from pathlib import Path
 
-from .sync_core import apply_plan_local, plan_sync, prune_backups, scan_folder
+from .sync_core import (
+    apply_plan_local,
+    dir_non_empty,
+    plan_sync,
+    prune_backups,
+    scan_folder,
+)
 
 
 def _fingerprint(folder: Path, include: list[str] | None = None) -> dict[str, tuple[int, float]]:
-    """{rel: (tamanho, mtime)} — barato, sem hash; basta para detectar mudança."""
+    """{rel: (tamanho, mtime)} — barato, sem hash; basta para detectar mudança.
+
+    Leveza (1.1): um só stat() por arquivo (antes eram dois:
+    is_file() + stat()) e atalho quando include é ["*"] (o padrão de
+    quase todos os jogos) — sem fnmatch por arquivo nesse caso.
+    """
     out: dict[str, tuple[int, float]] = {}
     if not folder.is_dir():
         return out
+    match_all = not include or include == ["*"]
     for p in sorted(folder.rglob("*")):
-        if p.is_file():
-            rel = p.relative_to(folder).as_posix()
-            if include and not any(
-                    fnmatch.fnmatch(rel, pat) or fnmatch.fnmatch(p.name, pat)
-                    for pat in include):
-                continue
+        try:
             st = p.stat()
-            out[rel] = (st.st_size, st.st_mtime)
+        except OSError:
+            continue
+        if not stat.S_ISREG(st.st_mode):
+            continue
+        rel = p.relative_to(folder).as_posix()
+        if not match_all and not any(
+                fnmatch.fnmatch(rel, pat) or fnmatch.fnmatch(p.name, pat)
+                for pat in include):
+            continue
+        out[rel] = (st.st_size, st.st_mtime)
     return out
 
 
@@ -146,7 +163,7 @@ class Reconciler(threading.Thread):
             if source == "pc":
                 self._sync_initial("pc", why)
             elif source == "android":
-                if any(self.store_dir.rglob("*")):
+                if dir_non_empty(self.store_dir):
                     self._sync_initial("android", why)
                 else:
                     self._log_once(

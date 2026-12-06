@@ -135,6 +135,38 @@ DEFAULT_GAMES: list[GameProfile] = [
             "no Android e em data/save/user no PC."
         ),
     ),
+    GameProfile(
+        game_id="breath-of-the-wild",
+        name="The Legend of Zelda: Breath of the Wild "
+             "(Savage Wind Recomp)",
+        # PC: Savage Wind Recomp (Revivedx/SavageWindRecomp) —
+        # savagewind.exe, saves na pasta "save/" ao lado do exe.
+        pc_save_rel="save",
+        # Android: BOTWRecompAndroid (mamcjr/BOTWRecompAndroid).
+        # ATENÇÃO: o subdiretório exato do save dentro de files/
+        # ainda NÃO foi confirmado no aparelho — por isso o perfil
+        # nasce DESATIVADO (enabled=False). Não ative sem confirmar
+        # o subdiretório: sincronizar files/ inteiro copiaria os
+        # dados do jogo (~16 GB). Jogo na versão 1.9.0 nos dois
+        # lados; compatibilidade do save PC <-> Android ainda não
+        # testada — primeiro teste com backup.
+        android_save_path=(
+            "/storage/emulated/0/Android/data/com.botwrecomp.android/"
+            "files"
+        ),
+        android_package="com.botwrecomp.android",
+        pc_process_names=[
+            "savagewind.exe",
+        ],
+        include=["*"],
+        enabled=False,
+        save_compatibility="unknown",
+        compatibility_note=(
+            "Compatibilidade do save não verificada — primeiro teste "
+            "com backup. Subdiretório exato do save dentro de files/ "
+            "a confirmar no aparelho."
+        ),
+    ),
     # EXEMPLO de segundo jogo — NÃO ative sem preencher os caminhos reais.
     # (Modelo genérico: outro port recompilado com save compatível PC/Android.
     #  Preencha pc_save_rel, android_save_path, android_package e

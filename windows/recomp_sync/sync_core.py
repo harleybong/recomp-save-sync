@@ -20,12 +20,13 @@ import json
 import os
 import re
 import shutil
+import stat
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-VERSION = "1.0.2"
+VERSION = "1.1.0"
 
 
 @dataclass
@@ -52,9 +53,54 @@ def sha256_of(path: Path) -> str:
     return h.hexdigest()
 
 
+# Cache de hashes (1.1, leveza): scan_folder() era chamado a cada
+# reconciliação, a cada sync manual e a cada /api/manifest — e relia
+# e recalculava o SHA-256 de TODOS os arquivos de cada vez, mesmo
+# sem nada ter mudado. A chave é (caminho, tamanho, mtime_ns): se
+# nenhum mudou, o conteúdo não mudou — é a mesma hipótese que o
+# sync por mtime já faz (plan_sync decide a direção pelo mtime).
+# Limite de 2048 entradas (FIFO): o cache não cresce sem fim em
+# pastas com muitos arquivos. O caso-limite teórico (reescrita com
+# o mesmo tamanho E o mesmo mtime_ns) exigiria duas escritas no
+# mesmo tick de relógio do sistema de ficheiros — um save de jogo
+# nunca faz isso; um arquivo assim seria detetado na próxima
+# mudança de mtime, como qualquer sync por mtime.
+_HASH_CACHE_MAX = 2048
+_hash_cache: dict[tuple[str, int, int], str] = {}
+
+
+def _cached_sha256(path: Path, size: int, mtime_ns: int) -> str:
+    key = (str(path), size, mtime_ns)
+    cached = _hash_cache.get(key)
+    if cached is not None:
+        return cached
+    digest = sha256_of(path)
+    if len(_hash_cache) >= _HASH_CACHE_MAX:
+        _hash_cache.pop(next(iter(_hash_cache)))
+    _hash_cache[key] = digest
+    return digest
+
+
+def clear_hash_cache() -> None:
+    """Limpa o cache de hashes (testes; em execução normal o limite
+    de 2048 entradas trata do crescimento)."""
+    _hash_cache.clear()
+
+
+def dir_non_empty(folder: Path) -> bool:
+    """True se a pasta existir e tiver pelo menos um item.
+
+    Só olha o primeiro nível — chega para "tem alguma coisa?" sem
+    varrer a árvore toda (o `any(pasta.rglob("*"))` antigo percorria
+    tudo só para responder isto, a cada verificação de sync inicial
+    e antes de cada backup do lado substituído)."""
+    folder = Path(folder)
+    return folder.is_dir() and any(folder.iterdir())
+
+
 def _matches(rel: str, include: list[str] | None) -> bool:
     """Padrões glob do perfil: "*" = tudo; "*.sav" = só .sav, etc."""
-    if not include:
+    if not include or include == ["*"]:
         return True
     return any(fnmatch.fnmatch(rel, pat) or fnmatch.fnmatch(rel, pat.lstrip("/"))
                or fnmatch.fnmatch(Path(rel).name, pat)
@@ -63,18 +109,30 @@ def _matches(rel: str, include: list[str] | None) -> bool:
 
 def scan_folder(folder: Path, include: list[str] | None = None) -> dict[str, FileEntry]:
     """Devolve {rel: FileEntry} de todos os arquivos sob `folder`,
-    filtrados pelos padrões `include` do perfil do jogo."""
+    filtrados pelos padrões `include` do perfil do jogo.
+
+    Leveza (1.1): um só stat() por arquivo (antes eram dois:
+    is_file() + stat()) e hash em cache por (tamanho, mtime_ns) —
+    um scan sem mudanças não volta a ler nenhum arquivo.
+    """
     out: dict[str, FileEntry] = {}
     if not folder.is_dir():
         return out
+    match_all = not include or include == ["*"]
     for p in sorted(folder.rglob("*")):
-        if p.is_file() and not p.name.startswith("."):
-            rel = p.relative_to(folder).as_posix()
-            if not _matches(rel, include):
-                continue
+        if p.name.startswith("."):
+            continue
+        try:
             st = p.stat()
-            out[rel] = FileEntry(rel, st.st_size, st.st_mtime,
-                                 sha256_of(p))
+        except OSError:
+            continue
+        if not stat.S_ISREG(st.st_mode):
+            continue
+        rel = p.relative_to(folder).as_posix()
+        if not match_all and not _matches(rel, include):
+            continue
+        out[rel] = FileEntry(rel, st.st_size, st.st_mtime,
+                             _cached_sha256(p, st.st_size, st.st_mtime_ns))
     return out
 
 
@@ -140,7 +198,7 @@ def force_copy_folder(src_folder: Path, dst_folder: Path,
     entries = scan_folder(src_folder, include)
     if not entries:
         return []
-    if dst_folder.is_dir() and any(dst_folder.rglob("*")):
+    if dir_non_empty(dst_folder):
         b = backup_folder(dst_folder, backup_root, game_id, include)
         if b:
             log(f"  backup do lado substituído em {b}")
@@ -287,7 +345,7 @@ def restore_backup(backup_dir: Path, dest_folder: Path,
     if not backup_dir.is_dir():
         raise FileNotFoundError(f"backup não encontrado: {backup_dir}")
     # Backup do estado atual antes de restaurar.
-    if dest_folder.is_dir() and any(dest_folder.rglob("*")):
+    if dir_non_empty(dest_folder):
         backup_folder(dest_folder, backup_root, game_id, include)
     restored: list[str] = []
     for src in sorted(backup_dir.rglob("*")):

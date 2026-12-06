@@ -74,6 +74,14 @@ from recomp_sync.daily import (
     set_daily_pending,
 )
 from recomp_sync.discovery import DiscoveryResponder, discover, local_ip
+from recomp_sync.i18n import AUTO, Translator, get_translator
+from recomp_sync.updater import (
+    UpdateError,
+    UpdateInfo,
+    check_for_update,
+    download_update,
+    launch_installer,
+)
 from recomp_sync.initial import (
     STATE_AWAITING,
     STATE_DONE,
@@ -102,6 +110,7 @@ from recomp_sync.profiles import (
 from recomp_sync.reconciler import Reconciler
 from recomp_sync.server import PORT, SyncServer
 from recomp_sync.sync_core import (
+    dir_non_empty,
     force_copy_folder,
     list_backups,
     load_config,
@@ -113,7 +122,7 @@ from recomp_sync.sync_core import (
 from recomp_sync.watcher import GameWatcher, is_process_running
 from recomp_sync.wifi import current_ssid, normalize_allowed_wifis, wifi_allowed
 
-APP_VERSION = "1.0.2"
+APP_VERSION = "1.1.0"
 
 
 def _app_dir() -> Path:
@@ -150,7 +159,13 @@ DEFAULT_CONFIG = {
     "token": "",         # gerado na primeira execução se ficar vazio
     "store_root": str(DATA_DIR / "store"),
     "backup_root": str(DATA_DIR / "save-backups"),
-    "theme": "light",    # "light" ou "dark" — a UI lembra a escolha
+    # Tema escuro por omissão (1.1, painel inspirado no OpenStreamMS);
+    # "light" ou "dark" — a UI lembra a escolha.
+    "theme": "dark",
+    # Idioma da UI (1.1, ver recomp_sync/i18n.py): "auto" = seguir o
+    # idioma do sistema (português se o sistema não for pt/en),
+    # "pt" ou "en" para escolha manual.
+    "language": AUTO,
     # Sync diário das 06:00 (hora local do PC) — ver recomp_sync/daily.py.
     "daily_sync_enabled": True,
     "last_daily_sync": "",   # ISO local da última execução do sync diário
@@ -195,6 +210,8 @@ def _migrate_config(cfg: dict) -> dict:
     cfg.setdefault("custom_games", [])
     cfg.setdefault("allowed_wifis", [])
     cfg.setdefault("daily_sync_pending", False)
+    cfg.setdefault("theme", "dark")
+    cfg.setdefault("language", AUTO)
     return cfg
 
 
@@ -230,6 +247,11 @@ class App:
         if not self.cfg.get("token"):
             self.cfg["token"] = secrets.token_hex(16)
             self.save()
+        # Idioma da UI (1.1, ver recomp_sync/i18n.py): "auto" na config
+        # = seguir o idioma do sistema; português se o sistema não
+        # for pt/en. O Translator muda in-place (ver set_language).
+        self.tr: Translator = get_translator(
+            self.cfg.get("language", AUTO))
         self.server: SyncServer | None = None
         self.watchers: dict[str, GameWatcher] = {}
         self.reconcilers: dict[str, Reconciler] = {}
@@ -486,6 +508,17 @@ class App:
             confirmed.append(game_id)
         self.save()
 
+    def set_language(self, code) -> str:
+        """Guarda a escolha de idioma ("auto" | "pt" | "en") e aplica-a.
+
+        A língua efetiva fica em ``self.tr.lang`` — a UI re-renderiza
+        com ela (ver run_gui). Devolve a língua efetiva.
+        """
+        self.cfg["language"] = code if code is not None else AUTO
+        effective = self.tr.set_language(self.cfg["language"])
+        self.save()
+        return effective
+
     def save(self):
         """Grava a config. NUNCA rebenta com o app por falha de
         escrita (1.0.1): se a pasta não for gravável (ex.: Program
@@ -570,7 +603,7 @@ class App:
             return True
         # Origem celular.
         self.log(f"[sync inicial] origem: celular — {profile.name}")
-        if store_dir.is_dir() and any(store_dir.rglob("*")):
+        if dir_non_empty(store_dir):
             changed = force_copy_folder(
                 store_dir, save_folder, backup_root, game_id,
                 include=profile.include, log=self.log)
@@ -606,6 +639,16 @@ class App:
     def log(self, msg: str):
         print(msg, flush=True)
         self.log_q.put(msg)
+        # Teto do Registro em memória (1.1, leveza): a janela de
+        # Registro só é lida quando está aberta; sem teto, semanas de
+        # execução enchiam a memória com linhas que ninguém lê (a
+        # fila crescia sem fim). Descarta as mais antigas; a janela
+        # mostra sempre as últimas 500 linhas.
+        while self.log_q.qsize() > 500:
+            try:
+                self.log_q.get_nowait()
+            except queue.Empty:
+                break
 
     # -- perfis / jogos -------------------------------------------------
     def profiles(self) -> list[GameProfile]:
@@ -932,6 +975,13 @@ Identidade visual partilhada com o Android (ver `android/.../colors.xml`):
   vermelho #DC2626 (só erro). Tema escuro com os mesmos papéis.
 Só o essencial em cada cartão: nome, estado, último sync, Sync Now.
 O registro técnico vive numa janela secundária ("Registro").
+
+1.1 — painel estilo dashboard (inspirado no OpenStreamMS v2.3.2):
+o tema escuro passou a ser o padrão; cada cartão tem uma barra
+lateral colorida pelo estado (verde/âmbar/vermelho) e uma pílula de
+estado bem visível; a ligação (servidor, celular, Wi-Fi, sync diário)
+vive num painel próprio no topo. As strings principais passam pelo
+i18n (ver recomp_sync/i18n.py) — português por omissão.
 """
 
 # ---------------------------------------------------------------- paleta
@@ -943,24 +993,56 @@ THEMES = {
         "error": "#DC2626", "muted": "#9C9C9E",
     },
     "dark": {
-        "bg": "#101012", "surface": "#1C1C1F", "text": "#F4F4F5",
+        # Dashboard escuro: fundo quase preto, cartões um tom acima,
+        # acento azul vivo e indicadores com contraste alto.
+        "bg": "#0F0F11", "surface": "#1B1B1F", "text": "#F4F4F5",
         "secondary": "#A1A1AA", "border": "#2C2C31", "accent": "#60A5FA",
-        "accent_fg": "#101012", "ok": "#4ADE80", "warn": "#FBBF24",
+        "accent_fg": "#0F0F11", "ok": "#4ADE80", "warn": "#FBBF24",
         "error": "#F87171", "muted": "#71717A",
     },
 }
 
-# status -> (texto, cor)
+# status -> (chave i18n do texto, cor). O texto traduzido vem de
+# status_text(); a chave "wifi_blocked" é o estado efetivo do cartão
+# quando o sync de rede está em pausa (ver effective_card_status).
 STATUS_META = {
-    "synced": ("Sincronizado", "ok"),
-    "syncing": ("A sincronizar…", "warn"),
-    "open": ("Jogo aberto", "warn"),
-    "pending": ("Pendente", "warn"),
-    "never": ("Nunca sincronizado", "muted"),
-    "awaiting_initial": ("Escolha a origem", "warn"),
-    "error": ("Erro ao sincronizar", "error"),
-    "disabled": ("Sync desativado", "muted"),
+    "synced": ("status.synced", "ok"),
+    "syncing": ("status.syncing", "warn"),
+    "open": ("status.open", "warn"),
+    "pending": ("status.pending", "warn"),
+    "never": ("status.never", "muted"),
+    "awaiting_initial": ("status.awaiting_initial", "warn"),
+    "error": ("status.error", "error"),
+    "disabled": ("status.disabled", "muted"),
+    "wifi_blocked": ("status.wifi_blocked", "warn"),
 }
+
+
+def status_text(status: str, lang: str = "pt") -> str:
+    """Texto traduzido do estado de um cartão (função pura)."""
+    key, _color = STATUS_META.get(status, STATUS_META["never"])
+    return Translator(lang).t(key)
+
+
+def status_color_key(status: str) -> str:
+    """Chave de cor (em THEMES) do estado de um cartão (função pura)."""
+    _key, color = STATUS_META.get(status, STATUS_META["never"])
+    return color
+
+
+def effective_card_status(status: str, wifi_blocked: bool) -> str:
+    """Estado que o cartão MOSTRA (função pura, testável sem GUI).
+
+    Fora da Wi-Fi permitida o sync de rede está em pausa seja qual
+    for o estado do jogo — o cartão mostra "Fora da Wi-Fi" em vez do
+    estado do jogo, exceto quando o jogo está aberto, a sincronizar
+    ou em erro (aí a informação do jogo é mais urgente e o aviso da
+    Wi-Fi aparece na linha própria do cartão).
+    """
+    if wifi_blocked and status not in ("open", "syncing", "error"):
+        return "wifi_blocked"
+    return status
+
 
 DIRECTION_TEXT = {
     "PC": "Mais recente: PC",
@@ -970,9 +1052,19 @@ DIRECTION_TEXT = {
 }
 
 
+def direction_text(direction: str | None, lang: str = "pt") -> str:
+    """Texto traduzido da direção do último sync (função pura)."""
+    key = {"PC": "dir.pc", "Celular": "dir.phone",
+           "ambos": "dir.both", "iguais": "dir.same"}.get(direction or "")
+    if key is None:
+        return ""
+    return Translator(lang).t(key)
+
+
 def initial_button(enabled: bool, configured: bool, status: str,
                    initial_state: str,
-                   initial_source: str | None) -> tuple[str, bool]:
+                   initial_source: str | None,
+                   lang: str = "pt") -> tuple[str, bool]:
     """Texto e estado do botão do cartão por estado do sync inicial.
 
     Função pura (testável sem GUI) — a regra que o Harley viu falhar:
@@ -984,24 +1076,28 @@ def initial_button(enabled: bool, configured: bool, status: str,
     - feito: o botão normal "Sincronizar agora" / "A sincronizar…".
     Um botão desativado sem explicação é, por si só, um bug: o motivo
     fica sempre no cartão (ver render_all).
+    `lang` traduz o texto (1.1); por omissão, português — é o que os
+    testes existentes verificam.
     """
+    tr = Translator(lang)
     if initial_state != STATE_DONE:
         if initial_state == STATE_PENDING:
-            return ("Escolher origem do primeiro sync",
+            return (tr.t("card.choose_initial"),
                     bool(enabled and configured))
         if initial_source == "pc":
-            return ("Sincronizar agora (origem: PC)",
+            return (tr.t("card.sync_initial_pc"),
                     bool(enabled and configured
                          and status not in ("syncing", "open")))
-        return ("Aguardando o celular enviar o save…", False)
+        return (tr.t("card.waiting_phone"), False)
     if status == "syncing":
-        return ("A sincronizar…", False)
-    return ("Sincronizar agora",
+        return (tr.t("card.syncing"), False)
+    return (tr.t("card.sync_now"),
             bool(enabled and configured and status not in ("open",)))
 
 
 def process_warning_text(profile: GameProfile,
-                         process_seen: bool) -> str | None:
+                         process_seen: bool,
+                         lang: str = "pt") -> str | None:
     """Aviso do cartão quando o nome do processo ainda não foi
     confirmado (função pura, testável sem GUI).
 
@@ -1015,13 +1111,11 @@ def process_warning_text(profile: GameProfile,
     if not names or process_seen:
         return None
     shown = ", ".join(names)
-    return ("⚠ Processo do jogo ainda não detetado "
-            f"({shown}) — confira o nome exato no Gerenciador de "
-            "Tarefas (ex.: wwhd.exe). Sem o nome certo, o sync ao "
-            "fechar o jogo não dispara.")
+    return Translator(lang).t("proc.warn", names=shown)
 
 
-def compatibility_label(status: str, note: str = "") -> tuple[str, str]:
+def compatibility_label(status: str, note: str = "",
+                        lang: str = "pt") -> tuple[str, str]:
     """Texto e cor do indicador de compatibilidade do save.
 
     Função pura (testável sem GUI):
@@ -1032,25 +1126,28 @@ def compatibility_label(status: str, note: str = "") -> tuple[str, str]:
       seguinte do cartão, não no rótulo.
     Devolve (texto, chave de cor em THEMES: "ok" | "warn").
     """
+    tr = Translator(lang)
     if status == COMPAT_COMPATIBLE:
-        return ("✓ Save compatível PC ↔ Android", "ok")
+        return (tr.t("compat.ok"), "ok")
     if status == COMPAT_PARTIAL:
-        return (f"Compatibilidade parcial: {note}" if note else
-                "Compatibilidade parcial", "warn")
-    return ("⚠ Compatibilidade não verificada", "warn")
+        return (tr.t("compat.partial", note=note) if note else
+                tr.t("compat.partial_short"), "warn")
+    return (tr.t("compat.unknown"), "warn")
 
 
-def _fmt_last_sync(when: datetime | None) -> str:
+def _fmt_last_sync(when: datetime | None, lang: str = "pt") -> str:
+    tr = Translator(lang)
     if when is None:
-        return "Ainda não sincronizado"
+        return tr.t("card.last_sync_never")
     today = datetime.now().date()
     day = when.date()
     hour = when.strftime("%H:%M")
     if day == today:
-        return f"Último sync: hoje, {hour}"
+        return tr.t("card.last_sync_today", hour=hour)
     if (today - day).days == 1:
-        return f"Último sync: ontem, {hour}"
-    return f"Último sync: {when.strftime('%d/%m')}, {hour}"
+        return tr.t("card.last_sync_yesterday", hour=hour)
+    return tr.t("card.last_sync_date", date=when.strftime("%d/%m"),
+                hour=hour)
 
 
 def _fmt_size(n: int) -> str:
@@ -1063,7 +1160,7 @@ def _fmt_size(n: int) -> str:
 
 # ------------------------------------------- diálogo do sync inicial
 def _initial_sync_dialog(parent, profile_name: str,
-                         log=print) -> str | None:
+                         log=print, lang: str = "pt") -> str | None:
     """Escolha da origem do primeiro sync — devolve "pc" | "android" | None.
 
     Pergunta explícita, antes de qualquer sync: de qual aparelho vem o
@@ -1082,9 +1179,10 @@ def _initial_sync_dialog(parent, profile_name: str,
     import tkinter as tk
     from tkinter import ttk
 
+    tr = Translator(lang)
     result: dict[str, str | None] = {"choice": None}
     dlg = tk.Toplevel(parent)
-    dlg.title(f"Sync inicial — {profile_name}")
+    dlg.title(tr.t("initial.title", name=profile_name))
     dlg.geometry("480x470")
     dlg.minsize(440, 420)
     try:
@@ -1127,14 +1225,11 @@ def _initial_sync_dialog(parent, profile_name: str,
 
     body = ttk.Frame(dlg, padding=20)
     body.pack(fill="both", expand=True)
-    ttk.Label(body, text="De onde vem o save do primeiro sync?",
+    ttk.Label(body, text=tr.t("initial.heading"),
               font=("Segoe UI", 14, "bold"), wraplength=420,
               justify="left").pack(anchor="w")
     ttk.Label(body,
-              text="Escolha o aparelho onde está o save que vale — o "
-                   "seu progresso atual. O save do outro lado fica "
-                   "guardado num backup antes de ser substituído: "
-                   "nada é apagado sem backup.",
+              text=tr.t("initial.body"),
               font=("Segoe UI", 11), wraplength=420,
               justify="left").pack(anchor="w", pady=(8, 16))
 
@@ -1142,18 +1237,15 @@ def _initial_sync_dialog(parent, profile_name: str,
         result["choice"] = source
         _close()
 
-    ttk.Button(body, text="Começar pelo PC (Windows)\n"
-                          "O save do PC vai para o celular",
+    ttk.Button(body, text=tr.t("initial.from_pc"),
                command=lambda: _choose("pc"),
                style="Accent.TButton").pack(fill="x", pady=(0, 10))
-    ttk.Button(body, text="Começar pelo celular (Android)\n"
-                          "O save do celular vai para o PC",
+    ttk.Button(body, text=tr.t("initial.from_android"),
                command=lambda: _choose("android")).pack(fill="x", pady=(0, 10))
-    ttk.Button(body, text="Cancelar",
+    ttk.Button(body, text=tr.t("initial.cancel"),
                command=_close).pack(fill="x", pady=(6, 0))
     ttk.Label(body,
-              text="Depois desta escolha, os próximos syncs decidem "
-                   "sozinhos pelo save mais recente.",
+              text=tr.t("initial.footer"),
               font=("Segoe UI", 10), wraplength=420,
               justify="left").pack(anchor="w", pady=(14, 0))
     dlg.wait_window()
@@ -1162,7 +1254,7 @@ def _initial_sync_dialog(parent, profile_name: str,
 
 # ------------------------------------------------------- diálogo do jogo
 def _game_dialog(parent, title: str, profile: GameProfile | None,
-                game_folder: str = "") -> dict | None:
+                game_folder: str = "", lang: str = "pt") -> dict | None:
     """Adicionar/editar um perfil — secções Jogo / PC / Android.
 
     Correções (2026-12-05, bugs reportados pelo Harley):
@@ -1184,6 +1276,7 @@ def _game_dialog(parent, title: str, profile: GameProfile | None,
     import tkinter as tk
     from tkinter import filedialog, ttk
 
+    tr = Translator(lang)
     result: dict | None = None
     dlg = tk.Toplevel(parent)
     dlg.title(title)
@@ -1239,7 +1332,7 @@ def _game_dialog(parent, title: str, profile: GameProfile | None,
         nonlocal result
         name = fields["name"].get().strip()
         if not name:
-            err_var.set("Dê um nome ao jogo para salvar.")
+            err_var.set(tr.t("game.name_required"))
             return
         gid = fields["game_id"].get().strip() or _slug(name)
         result = {
@@ -1258,9 +1351,9 @@ def _game_dialog(parent, title: str, profile: GameProfile | None,
         }
         _close()
 
-    ttk.Button(footer, text="Cancelar",
+    ttk.Button(footer, text=tr.t("game.cancel"),
                command=_close).pack(side="right", padx=(8, 0))
-    btn_save = ttk.Button(footer, text="Salvar", command=on_ok,
+    btn_save = ttk.Button(footer, text=tr.t("game.save"), command=on_ok,
                           style="Accent.TButton")
     btn_save.pack(side="right")
     dlg.bind("<Control-Return>", lambda _e: on_ok())
@@ -1312,41 +1405,34 @@ def _game_dialog(parent, title: str, profile: GameProfile | None,
                   justify="left").pack(anchor="w", pady=(1, 2))
 
     p = profile
-    section("Jogo")
-    add_row("Nome do jogo", "name", p.name if p else "")
-    add_row("ID (letras minúsculas, sem espaços)", "game_id",
+    section(tr.t("game.section_game"))
+    add_row(tr.t("game.name"), "name", p.name if p else "")
+    add_row(tr.t("game.id"), "game_id",
             p.game_id if p else "")
 
-    section("No PC")
-    add_row("Pasta do jogo", "game_folder", game_folder)
-    add_row("Save no PC (relativo à pasta do jogo, ou absoluto)",
+    section(tr.t("game.section_pc"))
+    add_row(tr.t("game.folder"), "game_folder", game_folder)
+    add_row(tr.t("game.pc_save_rel"),
             "pc_save_rel", p.pc_save_rel if p else "data/save/user")
-    add_row("Processos no Windows — nome EXATO do Gerenciador de "
-            "Tarefas (separados por vírgula)",
+    add_row(tr.t("game.pc_process_names"),
             "pc_process_names",
             ", ".join(p.pc_process_names) if p else "")
-    add_hint("Tem de ser igual ao nome que aparece no Gerenciador de "
-             "Tarefas (ex.: wwhd.exe). É por este nome que o app sabe "
-             "quando o jogo abre e quando fecha — com o nome errado, "
-             "o sync ao fechar nunca dispara. Ao salvar, o app avisa "
-             "no Registro se nenhum dos nomes for detetado, e o "
-             "cartão do jogo mostra o aviso até o jogo ser visto a "
-             "rodar uma vez.")
-    add_row("Arquivos a sincronizar (* = pasta inteira; ex.: *.sav)",
+    add_hint(tr.t("game.pc_process_hint"))
+    add_row(tr.t("game.include"),
             "include", ", ".join(p.include) if p else "*")
 
     def choose_folder():
-        d = filedialog.askdirectory(title="Escolha a pasta do jogo")
+        d = filedialog.askdirectory(title=tr.t("game.choose_folder"))
         if d:
             fields["game_folder"].set(d)
 
-    ttk.Button(body, text="Escolher pasta do jogo…",
+    ttk.Button(body, text=tr.t("game.choose_folder"),
                command=choose_folder).pack(anchor="w", pady=(6, 0))
 
-    section("No Android")
-    add_row("Save no Android (caminho absoluto, via Shizuku)",
+    section(tr.t("game.section_android"))
+    add_row(tr.t("game.android_save_path"),
             "android_save_path", p.android_save_path if p else "")
-    add_row("Pacote Android (ex.: org.wwhdrecomp.app)", "android_package",
+    add_row(tr.t("game.android_package"), "android_package",
             p.android_package if p else "")
 
     dlg.wait_window()
@@ -1357,12 +1443,12 @@ def _game_dialog(parent, title: str, profile: GameProfile | None,
 
 
 # ------------------------------------------------------------ janela de log
-def _open_log_window(parent, app: App, palette: dict):
+def _open_log_window(parent, app: App, palette: dict, lang: str = "pt"):
     import tkinter as tk
     from tkinter import scrolledtext
 
     win = tk.Toplevel(parent)
-    win.title("Registro — últimas ações")
+    win.title(Translator(lang).t("log.title"))
     win.geometry("620x420")
     box = scrolledtext.ScrolledText(win, font=("Consolas", 10))
     box.pack(fill="both", expand=True, padx=12, pady=12)
@@ -1382,7 +1468,7 @@ def _open_log_window(parent, app: App, palette: dict):
 
 
 # -------------------------------------------------------- janela de backups
-def _open_recomps_window(parent, palette: dict):
+def _open_recomps_window(parent, palette: dict, lang: str = "pt"):
     """Base de recomps — só leitura (recomp_sync/recomps.json).
 
     Lista todos os jogos recompilados conhecidos (PC + Android),
@@ -1395,35 +1481,36 @@ def _open_recomps_window(parent, palette: dict):
     import tkinter as tk
     from tkinter import scrolledtext
 
+    tr = Translator(lang)
     win = tk.Toplevel(parent)
-    win.title("Base de recomps")
+    win.title(tr.t("recomps.title"))
     win.geometry("620x460")
     box = scrolledtext.ScrolledText(win, font=("Segoe UI", 11), wrap="word")
     box.pack(fill="both", expand=True, padx=12, pady=12)
     entries = load_recomps()
     if not entries:
-        box.insert("end", "Base de recomps indisponível "
-                          "(recomp_sync/recomps.json em falta).")
+        box.insert("end", tr.t("recomps.unavailable"))
     else:
         verified = [e for e in entries if e.get("verified")]
         pending = [e for e in entries if not e.get("verified")]
-        box.insert("end", f"Base de recomps — {len(verified)} verificado(s), "
-                          f"{len(pending)} por confirmar.\n\n")
+        box.insert("end", tr.t("recomps.header", verified=len(verified),
+                               pending=len(pending)))
         for e in entries:
-            status = "✓ Verificado" if e.get("verified") else "a confirmar"
+            status = (tr.t("recomps.verified") if e.get("verified")
+                      else tr.t("recomps.pending"))
             compat, _note = (e.get("save_compatibility") or COMPAT_UNKNOWN,
                              e.get("compatibility_note") or "")
-            compat_text, _color = compatibility_label(compat, _note)
+            compat_text, _color = compatibility_label(compat, _note, lang)
             box.insert("end", f"• {e.get('name', e.get('id'))}\n")
             box.insert("end", f"  {status} · {compat_text}\n")
             if e.get("verified"):
                 box.insert("end",
-                           f"  Pacote Android: {e.get('android_package')}\n"
-                           f"  Save Android: {e.get('android_save_path')}\n"
-                           f"  Save PC: {e.get('pc_save_rel')}\n")
+                           f"  {tr.t('recomps.android_package', value=e.get('android_package'))}\n"
+                           f"  {tr.t('recomps.android_save', value=e.get('android_save_path'))}\n"
+                           f"  {tr.t('recomps.pc_save', value=e.get('pc_save_rel'))}\n")
             if _note:
                 box.insert("end", f"  {_note}\n")
-            box.insert("end", f"  Fonte: {e.get('source')} — {e.get('url')}\n\n")
+            box.insert("end", f"  {tr.t('recomps.source', source=e.get('source'), url=e.get('url'))}\n\n")
     box.configure(state="disabled")
 
 
@@ -1481,13 +1568,14 @@ def build_backup_zip(config_path, store_root, dest_dir,
     return zip_path, index
 
 
-def _export_backup_gui(parent, app: App, palette: dict):
+def _export_backup_gui(parent, app: App, palette: dict, lang: str = "pt"):
     """"Exportar backup": um clique (ver build_backup_zip). Mostra o
     caminho do zip e regista no Registro; nunca altera a config nem
     o store. O Downloads é a pasta de Downloads do utilizador; se não
     existir, cai para a pasta do app."""
     from tkinter import messagebox
 
+    tr = Translator(lang)
     downloads = Path.home() / "Downloads"
     dest = downloads if downloads.is_dir() else DATA_DIR
     try:
@@ -1495,37 +1583,35 @@ def _export_backup_gui(parent, app: App, palette: dict):
             app.config_path, Path(app.cfg["store_root"]), dest)
     except Exception as exc:  # noqa: BLE001 — mostrar o erro
         app.log(f"[backup] ERRO ao exportar: {exc}")
-        messagebox.showerror("Não foi possível exportar",
-                             f"Não consegui criar o backup:\n{exc}")
+        messagebox.showerror(tr.t("export.failed_title"),
+                             tr.t("confirm.export_failed_body", error=str(exc)))
         return
     n_files = sum(len(g["files"]) for g in index["games"].values())
     app.log(f"[backup] configurações exportadas: {zip_path} "
             f"({len(index['games'])} jogo(s), {n_files} arquivo(s) no índice)")
     messagebox.showinfo(
-        "Backup exportado",
-        f"Configurações e índice do store guardados em:\n{zip_path}\n\n"
-        f"Os arquivos de save continuam na pasta store/ — o instalador "
-        f"e o desinstalador preservam-nos. Este zip guarda a config, o "
-        f"índice do store e os marcadores do sync inicial.")
+        tr.t("export.done_title"),
+        tr.t("confirm.export_body", path=str(zip_path)))
 
 
 # -------------------------------------------------------- janela de backups
-def _open_backups_window(parent, app: App, entry: dict, palette: dict):
+def _open_backups_window(parent, app: App, entry: dict, palette: dict,
+                         lang: str = "pt"):
     import tkinter as tk
     from tkinter import messagebox, ttk
 
+    tr = Translator(lang)
     profile = entry["profile"]
     gid = entry["game_id"]
     win = tk.Toplevel(parent)
-    win.title(f"Backups — {profile.name}")
+    win.title(tr.t("backups.title", name=profile.name))
     win.geometry("520x420")
 
     body = ttk.Frame(win, padding=16)
     body.pack(fill="both", expand=True)
     ttk.Label(
         body,
-        text="Cada sync faz backup antes de sobrescrever. Restaurar faz "
-             "backup do save atual antes de trocar.",
+        text=tr.t("backups.intro"),
         wraplength=480).pack(anchor="w", pady=(0, 10))
 
     box = tk.Listbox(body, height=12)
@@ -1535,8 +1621,7 @@ def _open_backups_window(parent, app: App, entry: dict, palette: dict):
         box.delete(0, "end")
         items = list_backups(Path(app.cfg["backup_root"]), gid)
         if not items:
-            box.insert("end", "Nenhum backup ainda — o primeiro aparece "
-                              "no primeiro sync com mudanças.")
+            box.insert("end", tr.t("backups.empty"))
             return
         for it in items:
             when = (it["date"].strftime("%d/%m/%Y %H:%M")
@@ -1552,10 +1637,9 @@ def _open_backups_window(parent, app: App, entry: dict, palette: dict):
             return
         it = items[sel[0]]
         if not messagebox.askyesno(
-                "Restaurar backup",
-                f"Restaurar o backup de "
-                f"{it['date'].strftime('%d/%m/%Y %H:%M') if it['date'] else it['stamp']} "
-                f"para a pasta do jogo?\nO save atual fica guardado num backup."):
+                tr.t("backups.restore_title"),
+                tr.t("confirm.restore_body",
+                     when=it['date'].strftime('%d/%m/%Y %H:%M') if it['date'] else it['stamp'])):
             return
         try:
             restored = restore_backup(
@@ -1563,19 +1647,19 @@ def _open_backups_window(parent, app: App, entry: dict, palette: dict):
                 Path(app.cfg["backup_root"]), gid,
                 include=profile.include)
             app.log(f"[backup] restaurado ({profile.name}): {len(restored)} arquivo(s)")
-            messagebox.showinfo("Backup restaurado",
-                                f"{len(restored)} arquivo(s) restaurados.")
+            messagebox.showinfo(tr.t("backups.restored"),
+                                tr.t("confirm.restored_body", count=len(restored)))
             refresh()
         except Exception as exc:  # noqa: BLE001 — mostrar o erro
-            messagebox.showerror("Não foi possível restaurar", str(exc))
+            messagebox.showerror(tr.t("backups.restore_failed"), str(exc))
 
-    ttk.Button(body, text="Restaurar backup selecionado",
+    ttk.Button(body, text=tr.t("backups.restore"),
                command=restore).pack(pady=(10, 0))
     refresh()
 
 
 # ------------------------------------------------------- diálogo da Wi-Fi
-def _wifi_dialog(parent, app: App, palette: dict):
+def _wifi_dialog(parent, app: App, palette: dict, lang: str = "pt"):
     """Escolher a(s) Wi-Fi permitida(s) para sincronizar.
 
     Lista vazia = qualquer rede (comportamento atual). Com redes
@@ -1588,8 +1672,9 @@ def _wifi_dialog(parent, app: App, palette: dict):
 
     from recomp_sync.wifi import normalize_allowed_wifis
 
+    tr = Translator(lang)
     dlg = tk.Toplevel(parent)
-    dlg.title("Wi-Fi permitida")
+    dlg.title(tr.t("wifi.title"))
     dlg.geometry("480x360")
     dlg.minsize(440, 300)
     try:
@@ -1626,23 +1711,20 @@ def _wifi_dialog(parent, app: App, palette: dict):
 
     body = ttk.Frame(dlg, padding=20)
     body.pack(fill="both", expand=True)
-    ttk.Label(body, text="Em que Wi-Fi o sync pode correr?",
+    ttk.Label(body, text=tr.t("wifi.heading"),
               font=("Segoe UI", 14, "bold"), wraplength=420,
               justify="left").pack(anchor="w")
     ttk.Label(body,
-              text="Fora da(s) rede(s) escolhida(s), a descoberta na "
-                   "rede, o sync manual e o sync diário ficam em pausa "
-                   "(o sync diário fica pendente e dispara quando o "
-                   "celular voltar à rede). Vazio = qualquer rede.",
+              text=tr.t("wifi.body"),
               font=("Segoe UI", 11), wraplength=420,
               justify="left").pack(anchor="w", pady=(8, 12))
     current = app.current_ssid_cached()
     ttk.Label(body,
-              text=(f"Wi-Fi atual: {current}" if current else
-                    "Wi-Fi atual: desconhecida (cabo, ou sem Wi-Fi)"),
+              text=(tr.t("wifi.current", ssid=current) if current else
+                    tr.t("wifi.current_unknown")),
               font=("Segoe UI", 11), wraplength=420,
               justify="left").pack(anchor="w", pady=(0, 8))
-    ttk.Label(body, text="Redes permitidas (SSIDs separados por vírgula):",
+    ttk.Label(body, text=tr.t("wifi.entry_label"),
               font=("Segoe UI", 11)).pack(anchor="w")
     var = tk.StringVar(value=", ".join(
         normalize_allowed_wifis(app.cfg.get("allowed_wifis"))))
@@ -1654,7 +1736,7 @@ def _wifi_dialog(parent, app: App, palette: dict):
         else:
             var.set(var.get())
 
-    ttk.Button(body, text="Usar a Wi-Fi atual",
+    ttk.Button(body, text=tr.t("wifi.use_current"),
                command=_use_current).pack(fill="x", pady=(0, 10))
 
     footer = ttk.Frame(body)
@@ -1666,10 +1748,255 @@ def _wifi_dialog(parent, app: App, palette: dict):
                 f"{', '.join(allowed) if allowed else 'qualquer rede'}")
         _close()
 
-    ttk.Button(footer, text="Cancelar",
+    ttk.Button(footer, text=tr.t("wifi.cancel"),
                command=_close).pack(side="right", padx=(8, 0))
-    ttk.Button(footer, text="Salvar", command=_save,
+    ttk.Button(footer, text=tr.t("wifi.save"), command=_save,
                style="Accent.TButton").pack(side="right")
+    dlg.wait_window()
+
+
+# ------------------------------------------------------ diálogo de config
+def _settings_dialog(parent, app: App, palette: dict, tr: Translator,
+                     on_apply, on_check_updates):
+    """Configurações (1.1): idioma, tema, arranque automático, sync diário.
+
+    O idioma e o tema aplicam-se logo ao guardar (a janela principal
+    re-renderiza — ver on_apply em run_gui). "Verificar atualizações"
+    abre a verificação manual sem fechar este diálogo.
+    """
+    import tkinter as tk
+    from tkinter import ttk
+
+    from recomp_sync.i18n import AUTO, available_languages
+
+    dlg = tk.Toplevel(parent)
+    dlg.title(tr.t("settings.title"))
+    dlg.geometry("460x430")
+    dlg.minsize(420, 380)
+    try:
+        dlg.grab_set()
+    except tk.TclError:
+        pass
+    try:
+        dlg.attributes("-topmost", True)
+        dlg.after(400, lambda: dlg.attributes("-topmost", False)
+                  if dlg.winfo_exists() else None)
+    except tk.TclError:
+        pass
+    dlg.deiconify()
+    dlg.lift()
+    dlg.focus_force()
+    try:
+        parent._open_dialog = dlg  # noqa: SLF001
+    except Exception:  # noqa: BLE001
+        pass
+
+    def _close():
+        try:
+            dlg.grab_release()
+        except tk.TclError:
+            pass
+        try:
+            parent._open_dialog = None  # noqa: SLF001
+        except Exception:  # noqa: BLE001
+            pass
+        dlg.destroy()
+
+    dlg.protocol("WM_DELETE_WINDOW", _close)
+    dlg.bind("<Escape>", lambda _e: _close())
+
+    body = ttk.Frame(dlg, padding=20)
+    body.pack(fill="both", expand=True)
+
+    ttk.Label(body, text=tr.t("settings.language"),
+              font=("Segoe UI", 11, "bold")).pack(anchor="w")
+    lang_names = {AUTO: tr.t("settings.language_auto")}
+    lang_names.update(dict(available_languages()))
+    lang_display = [lang_names[AUTO]] + [lang_names[c]
+                                         for c, _n in available_languages()]
+    lang_codes = [AUTO] + [c for c, _n in available_languages()]
+    current_code = str(app.cfg.get("language", AUTO))
+    lang_var = tk.StringVar(value=lang_names.get(
+        current_code, lang_names[AUTO]))
+    ttk.Combobox(body, textvariable=lang_var, values=lang_display,
+                 state="readonly").pack(fill="x", pady=(4, 14))
+
+    ttk.Label(body, text=tr.t("settings.theme"),
+              font=("Segoe UI", 11, "bold")).pack(anchor="w")
+    theme_names = {"dark": tr.t("settings.theme_dark"),
+                   "light": tr.t("settings.theme_light")}
+    theme_var = tk.StringVar(value=theme_names.get(
+        app.cfg.get("theme", "dark"), theme_names["dark"]))
+    ttk.Combobox(body, textvariable=theme_var,
+                 values=[theme_names["dark"], theme_names["light"]],
+                 state="readonly").pack(fill="x", pady=(4, 14))
+
+    autostart_var = tk.BooleanVar(value=bool(app.cfg.get("autostart", False)))
+    ttk.Checkbutton(body, text=tr.t("settings.autostart"),
+                    variable=autostart_var).pack(anchor="w", pady=(2, 2))
+    daily_var = tk.BooleanVar(value=bool(app.cfg.get("daily_sync_enabled", True)))
+    ttk.Checkbutton(body, text=tr.t("settings.daily"),
+                    variable=daily_var).pack(anchor="w", pady=(2, 2))
+
+    ttk.Button(body, text=tr.t("btn.check_updates"),
+               command=on_check_updates).pack(fill="x", pady=(16, 0))
+
+    footer = ttk.Frame(body)
+    footer.pack(fill="x", pady=(16, 0))
+
+    def _save():
+        code = lang_codes[lang_display.index(lang_var.get())]
+        theme = ("dark" if theme_var.get() == theme_names["dark"]
+                 else "light")
+        on_apply(code, theme, autostart_var.get(), daily_var.get())
+        _close()
+
+    ttk.Button(footer, text=tr.t("settings.cancel"),
+               command=_close).pack(side="right", padx=(8, 0))
+    ttk.Button(footer, text=tr.t("settings.save"), command=_save,
+               style="Accent.TButton").pack(side="right")
+    dlg.wait_window()
+
+
+# ------------------------------------------------------ diálogo de update
+def _update_dialog(parent, app: App, palette: dict, tr: Translator,
+                   info: UpdateInfo | None, error: str | None):
+    """Resultado da verificação de atualizações (1.1, ver updater.py).
+
+    - error: não consegui verificar (sem rede, GitHub em baixo…).
+    - info None: já se está na versão mais recente.
+    - info: versão nova — mostra as novidades e "Baixar e instalar"
+      (baixa o Setup.exe para Downloads e executa-o; o instalador pede
+      a confirmação do utilizador).
+    """
+    import tkinter as tk
+    from tkinter import messagebox, scrolledtext, ttk
+
+    dlg = tk.Toplevel(parent)
+    dlg.title(tr.t("update.title"))
+    dlg.geometry("520x480")
+    dlg.minsize(460, 380)
+    try:
+        dlg.grab_set()
+    except tk.TclError:
+        pass
+    try:
+        dlg.attributes("-topmost", True)
+        dlg.after(400, lambda: dlg.attributes("-topmost", False)
+                  if dlg.winfo_exists() else None)
+    except tk.TclError:
+        pass
+    dlg.deiconify()
+    dlg.lift()
+    dlg.focus_force()
+    try:
+        parent._open_dialog = dlg  # noqa: SLF001
+    except Exception:  # noqa: BLE001
+        pass
+
+    def _close():
+        try:
+            dlg.grab_release()
+        except tk.TclError:
+            pass
+        try:
+            parent._open_dialog = None  # noqa: SLF001
+        except Exception:  # noqa: BLE001
+            pass
+        dlg.destroy()
+
+    dlg.protocol("WM_DELETE_WINDOW", _close)
+    dlg.bind("<Escape>", lambda _e: _close())
+
+    body = ttk.Frame(dlg, padding=20)
+    body.pack(fill="both", expand=True)
+    if error:
+        ttk.Label(body, text=tr.t("update.failed", error=error),
+                  font=("Segoe UI", 12), wraplength=460,
+                  justify="left").pack(anchor="w")
+    elif info is None:
+        ttk.Label(body,
+                  text=tr.t("update.up_to_date", version=APP_VERSION),
+                  font=("Segoe UI", 12), wraplength=460,
+                  justify="left").pack(anchor="w")
+    else:
+        ttk.Label(body,
+                  text=tr.t("update.available", version=info.version),
+                  font=("Segoe UI", 14, "bold"), wraplength=460,
+                  justify="left").pack(anchor="w")
+        ttk.Label(body,
+                  text=tr.t("update.current", version=APP_VERSION),
+                  font=("Segoe UI", 11), wraplength=460,
+                  justify="left").pack(anchor="w", pady=(4, 12))
+        if info.notes:
+            ttk.Label(body, text=tr.t("update.notes"),
+                      font=("Segoe UI", 11, "bold")).pack(anchor="w")
+            notes = scrolledtext.ScrolledText(body, height=10,
+                                              font=("Segoe UI", 11),
+                                              wrap="word")
+            notes.pack(fill="both", expand=True, pady=(4, 0))
+            notes.insert("end", info.notes[:2000])
+            notes.configure(state="disabled")
+    lbl_status = ttk.Label(body, text="", wraplength=460, justify="left")
+    lbl_status.pack(anchor="w", pady=(10, 0))
+
+    footer = ttk.Frame(body)
+    footer.pack(fill="x", pady=(14, 0))
+
+    def _download_and_install():
+        btn_install.configure(state="disabled")
+        lbl_status.configure(
+            text=tr.t("update.downloading", name=info.asset_name))
+
+        def _work():
+            try:
+                path = download_update(
+                    info.download_url, filename=info.asset_name,
+                    progress_cb=lambda done, total: dlg.after(
+                        0, lambda: lbl_status.configure(
+                            text=tr.t("update.downloading",
+                                      name=info.asset_name))))
+            except UpdateError as exc:
+                dlg.after(0, lambda: (
+                    lbl_status.configure(
+                        text=tr.t("update.failed", error=str(exc))),
+                    btn_install.configure(state="normal")))
+                return
+            except Exception as exc:  # noqa: BLE001 — mostrar o erro
+                dlg.after(0, lambda: (
+                    lbl_status.configure(
+                        text=tr.t("update.failed", error=str(exc))),
+                    btn_install.configure(state="normal")))
+                return
+
+            def _done():
+                app.log(f"[update] instalador baixado: {path}")
+                lbl_status.configure(
+                    text=tr.t("update.downloaded", path=str(path)))
+                if launch_installer(path):
+                    app.log("[update] instalador aberto — a aguardar "
+                            "a confirmação do utilizador")
+                    messagebox.showinfo(
+                        tr.t("update.title"),
+                        tr.t("update.installer_open"))
+                    _close()
+                else:
+                    lbl_status.configure(
+                        text=tr.t("update.failed",
+                                  error=str(path)))
+                    btn_install.configure(state="normal")
+
+            dlg.after(0, _done)
+
+        threading.Thread(target=_work, daemon=True).start()
+
+    ttk.Button(footer, text=tr.t("update.later"),
+               command=_close).pack(side="right", padx=(8, 0))
+    if info is not None and not error:
+        btn_install = ttk.Button(footer, text=tr.t("update.download_install"),
+                                 command=_download_and_install,
+                                 style="Accent.TButton")
+        btn_install.pack(side="right")
     dlg.wait_window()
 
 
@@ -1684,7 +2011,6 @@ def run_gui(app: App, single=None, start_hidden: bool = False):
     from tkinter import messagebox, ttk
 
     from recomp_sync.autostart import (
-        get_autostart,
         is_windows,
         set_autostart,
     )
@@ -1698,11 +2024,18 @@ def run_gui(app: App, single=None, start_hidden: bool = False):
     app.start()
     root = tk.Tk()
     root.title(f"Recomp Save Sync {APP_VERSION}")
-    root.geometry("560x720")
-    root.minsize(480, 520)
+    root.geometry("620x780")
+    root.minsize(520, 560)
 
-    theme_name = app.cfg.get("theme", "light")
+    theme_name = app.cfg.get("theme", "dark")
     palette = THEMES[theme_name]
+    # Tradutor da UI (1.1): muda in-place com app.set_language().
+    tr = app.tr
+    # Última atualização conhecida (ver _run_update_check): None = sem
+    # versão nova conhecida; "checking" evita duas verificações ao
+    # mesmo tempo (o arranque automático e o botão manual).
+    update_state: dict = {"info": None, "checked": False,
+                          "checking": False}
 
     style = ttk.Style(root)
     try:
@@ -1718,6 +2051,12 @@ def run_gui(app: App, single=None, start_hidden: bool = False):
         style.configure("Title.TLabel", font=("Segoe UI", 20, "bold"))
         style.configure("Sub.TLabel", foreground=p["secondary"],
                         font=("Segoe UI", 11))
+        # Painel de ligação (dashboard): superfície dos cartões.
+        style.configure("Panel.TFrame", background=p["surface"])
+        style.configure("Panel.TLabel", background=p["surface"],
+                        foreground=p["text"], font=("Segoe UI", 11))
+        style.configure("PanelSub.TLabel", background=p["surface"],
+                        foreground=p["secondary"], font=("Segoe UI", 11))
         style.configure("TButton", font=("Segoe UI", 11), padding=8)
         style.configure("Accent.TButton", background=p["accent"],
                         foreground=p["accent_fg"], font=("Segoe UI", 11, "bold"))
@@ -1835,30 +2174,44 @@ def run_gui(app: App, single=None, start_hidden: bool = False):
 
     root.bind("<FocusIn>", _on_root_focus)
 
-    # -- cabeçalho ------------------------------------------------------
+    # -- cabeçalho (dashboard) ------------------------------------------
+    # Título + subtítulo são reconfigurados no render_all (é o que faz
+    # a troca de idioma aplicar-se logo, sem reiniciar o app).
     header = ttk.Frame(root, padding=(22, 18, 22, 4))
     header.pack(fill="x")
-    ttk.Label(header, text="Recomp Save Sync",
-              style="Title.TLabel").pack(anchor="w")
-    ttk.Label(header, text="Saves de jogos recompilados · PC ↔ Android · só na rede local",
-              style="Sub.TLabel").pack(anchor="w", pady=(3, 0))
+    lbl_title = ttk.Label(header, text="Recomp Save Sync",
+                          style="Title.TLabel")
+    lbl_title.pack(anchor="w")
+    lbl_subtitle = ttk.Label(header, text="", style="Sub.TLabel")
+    lbl_subtitle.pack(anchor="w", pady=(3, 0))
 
     header_btns = ttk.Frame(header)
     header_btns.pack(anchor="w", pady=(12, 0))
-    btn_log = ttk.Button(header_btns, text="Registro",
-                         command=lambda: _open_log_window(root, app, palette))
+    btn_log = ttk.Button(
+        header_btns, text="",
+        command=lambda: _open_log_window(root, app, palette, tr.lang))
     btn_log.pack(side="left", padx=(0, 8))
     btn_recomps = ttk.Button(
-        header_btns, text="Base de recomps",
-        command=lambda: _open_recomps_window(root, palette))
+        header_btns, text="",
+        command=lambda: _open_recomps_window(root, palette, tr.lang))
     btn_recomps.pack(side="left", padx=(0, 8))
     btn_export = ttk.Button(
-        header_btns, text="Exportar backup",
-        command=lambda: _export_backup_gui(root, app, palette))
+        header_btns, text="",
+        command=lambda: _export_backup_gui(root, app, palette, tr.lang))
     btn_export.pack(side="left", padx=(0, 8))
-    btn_theme = ttk.Button(header_btns, text="◐ Tema escuro" if theme_name == "light"
-                           else "◐ Tema claro")
-    btn_theme.pack(side="left")
+    btn_settings = ttk.Button(header_btns, text="")
+    btn_settings.pack(side="left")
+
+    header_btns2 = ttk.Frame(header)
+    header_btns2.pack(anchor="w", pady=(8, 0))
+    btn_updates = ttk.Button(header_btns2, text="")
+    btn_updates.pack(side="left", padx=(0, 8))
+    btn_theme = ttk.Button(header_btns2, text="")
+    btn_theme.pack(side="left", padx=(0, 8))
+    # "Sair" é o único botão que termina o app (fechar esconde na
+    # bandeja); fica no cabeçalho para estar sempre visível.
+    btn_quit = ttk.Button(header_btns2, text="", command=quit_app)
+    btn_quit.pack(side="left")
 
     def toggle_theme():
         nonlocal theme_name, palette
@@ -1866,72 +2219,117 @@ def run_gui(app: App, single=None, start_hidden: bool = False):
         palette = THEMES[theme_name]
         app.cfg["theme"] = theme_name
         app.save()
-        btn_theme.configure(
-            text="◐ Tema escuro" if theme_name == "light" else "◐ Tema claro")
         apply_style()
         render_all()
 
     btn_theme.configure(command=toggle_theme)
 
-    # Arranque automático + sair: a janela fica em segundo plano, por
-    # isso "Sair" é o único botão que termina o app (fechar esconde).
-    opts_row = ttk.Frame(header)
-    opts_row.pack(anchor="w", pady=(10, 0))
-    autostart_var = tk.BooleanVar(value=bool(app.cfg.get("autostart", False)))
+    def _apply_settings(language, theme, autostart, daily):
+        """Guardar do diálogo de Configurações (ver _settings_dialog).
 
-    def _toggle_autostart():
-        on = autostart_var.get()
-        app.cfg["autostart"] = on
+        Aplica idioma + tema logo (a janela re-renderiza), guarda o
+        arranque automático e o sync diário. O arranque automático
+        usa o comando de arranque atual (ver _autostart_command).
+        """
+        nonlocal theme_name, palette
+        app.set_language(language)
+        if theme != theme_name:
+            theme_name = theme
+            palette = THEMES[theme_name]
+            app.cfg["theme"] = theme_name
+            app.save()
+            apply_style()
+        app.cfg["autostart"] = autostart
+        app.cfg["daily_sync_enabled"] = daily
         app.save()
         if is_windows():
-            if set_autostart(on, _autostart_command()):
-                flash_status("Arranque automático "
-                             f"{'ligado' if on else 'desligado'}.")
+            if set_autostart(autostart, _autostart_command()):
+                app.log(f"[app] arranque automático "
+                        f"{'ligado' if autostart else 'desligado'}")
             else:
-                autostart_var.set(not on)
-                app.cfg["autostart"] = not on
-                app.save()
-                flash_status("Não consegui alterar o arranque automático.")
+                flash_status(tr.t("msg.autostart_failed"))
+                render_all()
+                return
         else:
-            flash_status("Arranque automático só funciona no Windows — "
-                         "escolha guardada.")
-
-    ttk.Checkbutton(opts_row, text="Iniciar com o Windows",
-                    variable=autostart_var,
-                    command=_toggle_autostart).pack(side="left")
-    daily_var = tk.BooleanVar(value=bool(app.cfg.get("daily_sync_enabled", True)))
-
-    def _toggle_daily():
-        on = daily_var.get()
-        app.cfg["daily_sync_enabled"] = on
-        app.save()
-        flash_status("Sync diário às 06:00 "
-                     f"{'ligado' if on else 'desligado'}.")
+            flash_status(tr.t("msg.autostart_windows_only"))
         app.log(f"[app] sync diário às 06:00 "
-                f"{'ligado' if on else 'desligado'}")
+                f"{'ligado' if daily else 'desligado'}")
+        render_all()
+        flash_status(tr.t("msg.settings_saved"))
 
-    ttk.Checkbutton(opts_row, text="Sync diário às 06:00",
-                    variable=daily_var,
-                    command=_toggle_daily).pack(side="left", padx=(14, 0))
-    ttk.Button(opts_row, text="Sair",
-               command=quit_app).pack(side="left", padx=(14, 0))
+    def _open_settings():
+        _settings_dialog(root, app, palette, tr, _apply_settings,
+                         lambda: _run_update_check(manual=True))
 
-    # -- ligação (servidor + celular) ------------------------------------
-    conn_frame = ttk.Frame(root, padding=(22, 10, 22, 2))
-    conn_frame.pack(fill="x")
-    lbl_server = ttk.Label(conn_frame, text="", wraplength=500)
+    btn_settings.configure(command=_open_settings)
+
+    # -- atualizações (1.1, ver recomp_sync/updater.py) ------------------
+    def _run_update_check(manual: bool):
+        """Verifica a versão mais recente nas releases do GitHub.
+
+        Corre numa thread (nunca bloqueia a UI): sem rede, só fica no
+        Registro. Manual: abre sempre o diálogo com o resultado;
+        automática (ao arrancar): só muda o botão para "Atualização
+        disponível" quando há versão nova.
+        """
+        if update_state["checking"]:
+            return
+        update_state["checking"] = True
+        if manual:
+            flash_status(tr.t("update.checking"))
+
+        def _work():
+            try:
+                info = check_for_update(APP_VERSION)
+                err = None
+            except UpdateError as exc:
+                info, err = None, str(exc)
+            except Exception as exc:  # noqa: BLE001 — nunca rebentar a UI
+                info, err = None, str(exc)
+
+            def _done():
+                update_state["checking"] = False
+                update_state["checked"] = True
+                if info is not None:
+                    update_state["info"] = info
+                    app.log(f"[update] nova versão disponível: "
+                            f"{info.version} ({info.html_url})")
+                elif err:
+                    app.log(f"[update] não consegui verificar "
+                            f"atualizações: {err}")
+                if manual:
+                    _update_dialog(root, app, palette, tr, info, err)
+                render_all()
+
+            root.after(0, _done)
+
+        threading.Thread(target=_work, daemon=True).start()
+
+    btn_updates.configure(command=lambda: _run_update_check(manual=True))
+
+    # -- painel de ligação (dashboard) ----------------------------------
+    # Servidor, celular, sync diário e Wi-Fi num cartão próprio, com
+    # borda — é o "estado da ligação" do painel. Os rótulos são
+    # reconfigurados no render_all (troca de idioma).
+    conn_wrap = tk.Frame(root, bg=palette["border"])
+    conn_wrap.pack(fill="x", padx=22, pady=(10, 2))
+    conn_frame = ttk.Frame(conn_wrap, padding=(16, 10, 16, 10),
+                           style="Panel.TFrame")
+    conn_frame.pack(fill="x", padx=1, pady=1)
+    lbl_server = ttk.Label(conn_frame, text="", style="Panel.TLabel",
+                           wraplength=540)
     lbl_server.pack(anchor="w")
-    lbl_phone = ttk.Label(conn_frame, text="", style="Sub.TLabel",
-                          wraplength=500)
+    lbl_phone = ttk.Label(conn_frame, text="", style="PanelSub.TLabel",
+                          wraplength=540)
     lbl_phone.pack(anchor="w", pady=(2, 0))
-    lbl_daily = ttk.Label(conn_frame, text="", style="Sub.TLabel",
-                          wraplength=500)
+    lbl_daily = ttk.Label(conn_frame, text="", style="PanelSub.TLabel",
+                          wraplength=540)
     lbl_daily.pack(anchor="w", pady=(2, 0))
     # Wi-Fi permitida (ver recomp_sync/wifi.py): estado atual + atalhos.
-    lbl_wifi = ttk.Label(conn_frame, text="", style="Sub.TLabel",
-                         wraplength=500)
+    lbl_wifi = ttk.Label(conn_frame, text="", style="PanelSub.TLabel",
+                         wraplength=540)
     lbl_wifi.pack(anchor="w", pady=(2, 0))
-    wifi_row = ttk.Frame(conn_frame)
+    wifi_row = ttk.Frame(conn_frame, style="Panel.TFrame")
     wifi_row.pack(anchor="w", pady=(4, 0))
 
     def _refresh_wifi_label():
@@ -1939,50 +2337,51 @@ def run_gui(app: App, single=None, start_hidden: bool = False):
         ssid = app.current_ssid_cached()
         if not allowed:
             lbl_wifi.configure(
-                text=f"Wi-Fi: {ssid or 'desconhecida'} · sync em qualquer rede",
+                text=(tr.t("wifi.any", ssid=ssid) if ssid else
+                      tr.t("wifi.unknown_any")),
                 foreground=palette["secondary"])
         elif ssid and ssid in allowed:
             lbl_wifi.configure(
-                text=f"Wi-Fi: {ssid} · rede permitida ✓",
+                text=tr.t("wifi.ok", ssid=ssid),
                 foreground=palette["ok"])
         elif ssid:
             lbl_wifi.configure(
-                text=f"Wi-Fi: {ssid} · fora da Wi-Fi permitida — sync em pausa",
+                text=tr.t("wifi.blocked", ssid=ssid),
                 foreground=palette["warn"])
         else:
             lbl_wifi.configure(
-                text="Wi-Fi: desconhecida (cabo?) · sync liberado",
+                text=tr.t("wifi.unknown_allowed"),
                 foreground=palette["secondary"])
 
     def _wifi_only_here():
         ssid = app.current_ssid_cached()
         if not ssid:
-            flash_status("Não consegui ler a Wi-Fi atual — ligue o "
-                         "Wi-Fi e tente de novo.")
+            flash_status(tr.t("msg.wifi_read_fail"))
             app.log("[wifi] não consegui ler o SSID atual")
             return
         app.set_allowed_wifis([ssid])
-        flash_status(f"✓ Sync só na Wi-Fi {ssid}.")
+        flash_status(tr.t("msg.wifi_only_here", ssid=ssid))
         render_all()
 
     def _wifi_any():
         app.set_allowed_wifis([])
-        flash_status("✓ Sync em qualquer rede.")
+        flash_status(tr.t("msg.wifi_any"))
         render_all()
 
     def _wifi_edit():
-        _wifi_dialog(root, app, palette)
+        _wifi_dialog(root, app, palette, tr.lang)
         render_all()
 
-    ttk.Button(wifi_row, text="Só nesta Wi-Fi",
-               command=_wifi_only_here).pack(side="left", padx=(0, 6))
-    ttk.Button(wifi_row, text="Qualquer rede",
-               command=_wifi_any).pack(side="left", padx=(0, 6))
-    ttk.Button(wifi_row, text="Editar Wi-Fi…",
-               command=_wifi_edit).pack(side="left")
+    btn_wifi_here = ttk.Button(wifi_row, text="",
+                               command=_wifi_only_here)
+    btn_wifi_here.pack(side="left", padx=(0, 6))
+    btn_wifi_any = ttk.Button(wifi_row, text="", command=_wifi_any)
+    btn_wifi_any.pack(side="left", padx=(0, 6))
+    btn_wifi_edit = ttk.Button(wifi_row, text="", command=_wifi_edit)
+    btn_wifi_edit.pack(side="left")
     # Confirmação curta após salvar (some sozinha ao fim de 4 s).
-    lbl_status = ttk.Label(conn_frame, text="", style="Sub.TLabel",
-                           wraplength=500)
+    lbl_status = ttk.Label(conn_frame, text="", style="PanelSub.TLabel",
+                           wraplength=540)
     lbl_status.pack(anchor="w", pady=(2, 0))
     _status_after = {"id": None}
 
@@ -2019,7 +2418,8 @@ def run_gui(app: App, single=None, start_hidden: bool = False):
             app.log(f"[app] {note}")
 
     def add_game():
-        data = _game_dialog(root, "Adicionar jogo", None)
+        data = _game_dialog(root, tr.t("game.add_title"), None,
+                            lang=tr.lang)
         if not data:
             return
         folder = data.pop("_game_folder")
@@ -2027,10 +2427,11 @@ def run_gui(app: App, single=None, start_hidden: bool = False):
         app.cfg.setdefault("games", []).append(
             {"game_id": data["game_id"], "enabled": True, "game_folder": folder})
         save_and_refresh(data["game_id"],
-                         f"✓ {data['name']} salvo — a vigiar a pasta do jogo.")
+                         tr.t("msg.game_saved", name=data["name"]))
 
-    ttk.Button(footer, text="+ Adicionar jogo", command=add_game,
-               style="Accent.TButton").pack(fill="x")
+    btn_add = ttk.Button(footer, text="", command=add_game,
+                         style="Accent.TButton")
+    btn_add.pack(fill="x")
 
     # -- cartões dos jogos (com scroll) ----------------------------------
     middle = ttk.Frame(root)
@@ -2055,36 +2456,57 @@ def run_gui(app: App, single=None, start_hidden: bool = False):
         canvas.configure(background=p["bg"])
         for child in cards_frame.winfo_children():
             child.destroy()
+        # Textos estáticos (reconfigurados a cada render — é o que faz
+        # a troca de idioma e de tema aplicar-se logo, sem reiniciar).
+        lbl_title.configure(text="Recomp Save Sync")
+        lbl_subtitle.configure(text=tr.t("app.subtitle"))
+        btn_log.configure(text=tr.t("btn.log"))
+        btn_recomps.configure(text=tr.t("btn.recomps"))
+        btn_export.configure(text=tr.t("btn.export_backup"))
+        btn_settings.configure(text=tr.t("btn.settings"))
+        btn_theme.configure(
+            text=(tr.t("btn.theme_dark") if theme_name == "light"
+                  else tr.t("btn.theme_light")))
+        btn_quit.configure(text=tr.t("btn.quit"))
+        if update_state.get("info") is not None:
+            btn_updates.configure(
+                text=tr.t("btn.update_available",
+                          version=update_state["info"].version),
+                style="Accent.TButton")
+        else:
+            btn_updates.configure(text=tr.t("btn.check_updates"),
+                                  style="TButton")
+        btn_add.configure(text=tr.t("btn.add_game"))
+        btn_wifi_here.configure(text=tr.t("btn.wifi_only_here"))
+        btn_wifi_any.configure(text=tr.t("btn.wifi_any"))
+        btn_wifi_edit.configure(text=tr.t("btn.wifi_edit"))
+        conn_wrap.configure(background=p["border"])
         # Ligação: servidor + celular.
         lbl_server.configure(
-            text=f"●  Servidor ativo — {local_ip()}:{app.cfg['port']}",
+            text=tr.t("conn.server", ip=local_ip(), port=app.cfg["port"]),
             foreground=p["ok"])
         if app.phone_last_seen:
             ip, when = app.phone_last_seen
             ago = int(time.time() - when)
             if ago >= 60:
-                lbl_phone.configure(text=f"Celular encontrado ({ip}) · há {ago // 60} min")
+                lbl_phone.configure(
+                    text=tr.t("conn.phone_ago", ip=ip, mins=ago // 60))
             else:
-                lbl_phone.configure(text=f"Celular encontrado ({ip}) · agora mesmo")
+                lbl_phone.configure(text=tr.t("conn.phone_now", ip=ip))
         else:
-            lbl_phone.configure(
-                text="Nenhum celular encontrado ainda — abra o app no celular, "
-                     "na mesma Wi-Fi.")
+            lbl_phone.configure(text=tr.t("conn.no_phone"))
         last_daily = _parse_dt(app.cfg.get("last_daily_sync"))
         if last_daily is not None:
             lbl_daily.configure(
-                text=f"Último sync diário: "
-                     f"{last_daily.strftime('%d/%m/%Y %H:%M')}")
+                text=tr.t("conn.daily_last",
+                          when=last_daily.strftime("%d/%m/%Y %H:%M")))
         elif app.cfg.get("daily_sync_enabled", True):
-            lbl_daily.configure(text="Sync diário às 06:00 ligado — "
-                                     "ainda não correu hoje")
+            lbl_daily.configure(text=tr.t("conn.daily_on_never"))
         else:
-            lbl_daily.configure(text="Sync diário às 06:00 desligado")
+            lbl_daily.configure(text=tr.t("conn.daily_off"))
         if is_daily_pending(app.cfg):
             lbl_daily.configure(
-                text=lbl_daily.cget("text") +
-                     "  ·  ⏳ pendente — dispara quando o celular for "
-                     "descoberto na rede")
+                text=lbl_daily.cget("text") + tr.t("conn.daily_pending"))
         # Wi-Fi permitida: o estado atual fica sempre visível na
         # linha de ligação (ver _refresh_wifi_label).
         _refresh_wifi_label()
@@ -2096,19 +2518,22 @@ def run_gui(app: App, single=None, start_hidden: bool = False):
             card.pack(fill="x", padx=10, pady=10)
             inner = tk.Frame(card, bg=p["surface"])
             inner.pack(fill="x", padx=20, pady=20)
-            tk.Label(inner, text="Nenhum jogo ainda",
+            tk.Label(inner, text=tr.t("card.no_games_title"),
                      font=("Segoe UI", 16, "bold"), bg=p["surface"],
                      fg=p["text"]).pack(anchor="w")
             tk.Label(inner,
-                     text="Adicione o primeiro jogo recompilado — por "
-                          "exemplo, o Wind Waker HD Recomp — e escolha a "
-                          "pasta dele no PC.",
+                     text=tr.t("card.no_games_body"),
                      font=("Segoe UI", 11), bg=p["surface"], fg=p["secondary"],
                      wraplength=440, justify="left").pack(anchor="w", pady=(8, 14))
-            tk.Button(inner, text="Adicionar o primeiro jogo", command=add_game,
+            tk.Button(inner, text=tr.t("btn.add_first_game"), command=add_game,
                       bg=p["accent"], fg=p["accent_fg"], relief="flat",
                       font=("Segoe UI", 11, "bold"), padx=14, pady=9).pack(anchor="w")
             return
+        # Fora da Wi-Fi permitida, o sync de rede está em pausa — o
+        # cartão mostra-o no estado (ver effective_card_status) e numa
+        # linha própria (ver o laço abaixo). O gate é o mesmo do sync
+        # (app.wifi_ok, com cache de 60 s do SSID).
+        wifi_blocked = not app.wifi_ok()
         for entry in entries:
             profile = entry["profile"]
             gid = entry["game_id"]
@@ -2121,22 +2546,31 @@ def run_gui(app: App, single=None, start_hidden: bool = False):
                 status = "disabled"
             elif not configured:
                 status = "never"
-            label, color_key = STATUS_META[status]
-            color = p[color_key]
+            shown_status = effective_card_status(status, wifi_blocked)
+            label = status_text(shown_status, tr.lang)
+            color = p[status_color_key(shown_status)]
 
             card = tk.Frame(cards_frame, bg=p["surface"],
                             highlightbackground=p["border"],
                             highlightthickness=1)
             card.pack(fill="x", padx=10, pady=7)
+            # Barra lateral colorida pelo estado — o sinal visual do
+            # painel: verde = sincronizado, âmbar = pendente/aberto,
+            # vermelho = erro. Sem ela, o estado era só texto.
+            tk.Frame(card, bg=color, width=4).pack(side="left", fill="y")
             inner = tk.Frame(card, bg=p["surface"])
-            inner.pack(fill="x", padx=18, pady=14)
+            inner.pack(side="left", fill="both", expand=True,
+                       padx=18, pady=14)
 
             top = tk.Frame(inner, bg=p["surface"])
             top.pack(fill="x")
-            # Estado como pílula (ponto + texto) — mais legível que o texto solto.
-            pill = tk.Frame(top, bg=color, padx=9, pady=3)
+            # Estado como pílula (ponto + texto colorido sobre a
+            # superfície do cartão) — legível nos dois temas.
+            pill = tk.Frame(top, bg=p["surface"],
+                            highlightbackground=color, highlightthickness=1,
+                            padx=9, pady=3)
             pill.pack(side="left")
-            tk.Label(pill, text=f"●  {label}", fg="#FFFFFF", bg=color,
+            tk.Label(pill, text=f"●  {label}", fg=color, bg=p["surface"],
                      font=("Segoe UI", 10, "bold")).pack(side="left")
 
             state, _initial_source = app.initial_status(gid)
@@ -2150,12 +2584,11 @@ def run_gui(app: App, single=None, start_hidden: bool = False):
                         f"seletor da origem do primeiro sync")
                 try:
                     choice = _initial_sync_dialog(root, profile.name,
-                                                  log=app.log)
+                                                  log=app.log, lang=tr.lang)
                 except Exception as exc:  # noqa: BLE001 — o toque tem
                     # sempre de dar feedback, nunca falhar em silêncio
                     app.log(f"[ui] ERRO ao abrir o seletor: {exc}")
-                    flash_status("Não consegui abrir o seletor — "
-                                 "veja o Registro.")
+                    flash_status(tr.t("msg.open_selector_failed"))
                     return
                 if not choice:
                     app.log("[ui] seletor do sync inicial cancelado")
@@ -2163,20 +2596,16 @@ def run_gui(app: App, single=None, start_hidden: bool = False):
                 def _run():
                     done = app.choose_initial_sync(gid, choice)
                     root.after(0, lambda: flash_status(
-                        "✓ Primeiro sync feito — a origem foi "
-                        f"{'o PC' if choice == 'pc' else 'o celular'}."
-                        if done else
-                        "✓ Origem guardada — à espera de o celular "
-                        "enviar o save."))
+                        tr.t("msg.first_sync_done_pc") if done and choice == "pc"
+                        else tr.t("msg.first_sync_done_phone") if done
+                        else tr.t("msg.first_sync_waiting")))
                     root.after(0, render_all)
                 threading.Thread(target=_run, daemon=True).start()
 
             def reset_initial(gid=gid, name=profile.name):
                 if not messagebox.askyesno(
-                        "Refazer sync inicial",
-                        f"Apagar a escolha do primeiro sync de {name}?\n"
-                        f"O próximo sync volta a pedir a origem. "
-                        f"Nenhum save é apagado."):
+                        tr.t("confirm.reset_initial_title"),
+                        tr.t("confirm.reset_initial_body", name=name)):
                     return
                 app.reset_initial_sync(gid)
                 open_initial_chooser(gid)
@@ -2187,15 +2616,13 @@ def run_gui(app: App, single=None, start_hidden: bool = False):
                 if not app.wifi_ok():
                     app.log("[ui] sincronização recusada: fora da Wi-Fi "
                             "permitida")
-                    flash_status("Fora da Wi-Fi permitida — o sync está "
-                                 "em pausa nesta rede.")
+                    flash_status(tr.t("msg.wifi_blocked_sync"))
                     return
                 try:
                     st2, src2 = app.initial_status(gid)
                 except Exception as exc:  # noqa: BLE001
                     app.log(f"[ui] ERRO ao ler o estado do sync inicial: {exc}")
-                    flash_status("Não consegui ler o estado do jogo — "
-                                 "veja o Registro.")
+                    flash_status(tr.t("msg.state_read_failed"))
                     return
                 # Compatibilidade do save não verificada: avisar e pedir
                 # confirmação no PRIMEIRO sync (depois fica guardado em
@@ -2209,12 +2636,9 @@ def run_gui(app: App, single=None, start_hidden: bool = False):
                     app.log(f"[ui] compatibilidade do save não verificada "
                             f"({profile.name}) — a pedir confirmação")
                     if not messagebox.askyesno(
-                            "Compatibilidade não verificada",
-                            f"O save de {profile.name} pode não ser "
-                            f"compatível entre PC e Android.\n\n"
-                            f"{compat_note}\n\n"
-                            f"Sincronizar na mesma? O save atual fica "
-                            f"guardado num backup antes de ser substituído."):
+                            tr.t("confirm.compat_title"),
+                            tr.t("confirm.compat_body", name=profile.name,
+                                 note=compat_note)):
                         app.log("[ui] sync cancelado: compatibilidade "
                                 "não confirmada")
                         return
@@ -2231,10 +2655,9 @@ def run_gui(app: App, single=None, start_hidden: bool = False):
                     def _run_pc():
                         done = app.choose_initial_sync(gid, "pc")
                         root.after(0, lambda: flash_status(
-                            "✓ Primeiro sync feito — a origem foi o PC."
+                            tr.t("msg.first_sync_done_pc")
                             if done else
-                            "Feche o jogo primeiro — o sync inicial "
-                            "espera o jogo fechar."))
+                            tr.t("msg.close_game_first")))
                         root.after(0, render_all)
                     threading.Thread(target=_run_pc, daemon=True).start()
                     return
@@ -2242,20 +2665,16 @@ def run_gui(app: App, single=None, start_hidden: bool = False):
                     # A ação é no celular: aqui só se espera por ele.
                     app.log("[ui] sync inicial à espera do celular — "
                             "a ação é no celular, não aqui")
-                    flash_status("Aguardando o celular enviar o save — "
-                                 "no celular, toque em ENVIAR SAVE DO "
-                                 "CELULAR.")
+                    flash_status(tr.t("msg.waiting_phone"))
                     return
                 if not enabled or not configured:
                     app.log("[ui] sincronização recusada: jogo sem pasta "
                             "ou desativado")
-                    flash_status("Escolha a pasta do jogo (Editar) "
-                                 "antes de sincronizar.")
+                    flash_status(tr.t("msg.no_folder_sync"))
                     return
                 if status == "open":
                     app.log("[ui] sincronização recusada: o jogo está aberto")
-                    flash_status("O jogo está aberto — feche o jogo "
-                                 "para sincronizar.")
+                    flash_status(tr.t("msg.game_open_sync"))
                     return
                 if status == "syncing":
                     app.log("[ui] sincronização já em curso — toque ignorado")
@@ -2264,7 +2683,8 @@ def run_gui(app: App, single=None, start_hidden: bool = False):
                                  kwargs={"game_id": gid}, daemon=True).start()
 
             btn_text, btn_enabled = initial_button(
-                enabled, configured, status, state, _initial_source)
+                enabled, configured, status, state, _initial_source,
+                lang=tr.lang)
             btn = tk.Button(top, text=btn_text,
                             command=do_sync,
                             bg=p["accent"] if btn_enabled else p["border"],
@@ -2277,8 +2697,13 @@ def run_gui(app: App, single=None, start_hidden: bool = False):
             tk.Label(inner, text=profile.name, bg=p["surface"], fg=p["text"],
                      font=("Segoe UI", 15, "bold"), wraplength=400,
                      justify="left").pack(anchor="w", pady=(10, 2))
-            last = _fmt_last_sync(st.get("last_sync"))
-            direction = DIRECTION_TEXT.get(st.get("direction") or "", "")
+            if wifi_blocked:
+                tk.Label(inner, text=tr.t("card.wifi_paused"),
+                         bg=p["surface"], fg=p["warn"],
+                         font=("Segoe UI", 11), wraplength=400,
+                         justify="left").pack(anchor="w", pady=(2, 0))
+            last = _fmt_last_sync(st.get("last_sync"), tr.lang)
+            direction = direction_text(st.get("direction"), tr.lang)
             sub = last + (f"  ·  {direction}" if direction and st.get("last_sync") else "")
             tk.Label(inner, text=sub, bg=p["surface"], fg=p["secondary"],
                      font=("Segoe UI", 11), wraplength=400,
@@ -2287,7 +2712,7 @@ def run_gui(app: App, single=None, start_hidden: bool = False):
             # verde se verificado, âmbar se parcial ou não verificado.
             compat_status, compat_note = app.compatibility_of(gid)
             compat_text, compat_color_key = compatibility_label(
-                compat_status, compat_note)
+                compat_status, compat_note, tr.lang)
             tk.Label(inner, text=compat_text, bg=p["surface"],
                      fg=p[compat_color_key],
                      font=("Segoe UI", 11), wraplength=400,
@@ -2300,7 +2725,7 @@ def run_gui(app: App, single=None, start_hidden: bool = False):
             # check_process_names / process_warning_text): sem o nome
             # certo, o sync ao fechar nunca dispara.
             proc_warn = process_warning_text(
-                profile, bool(st.get("process_seen")))
+                profile, bool(st.get("process_seen")), tr.lang)
             if proc_warn:
                 tk.Label(inner, text=proc_warn, bg=p["surface"],
                          fg=p["warn"], font=("Segoe UI", 11), wraplength=400,
@@ -2311,7 +2736,7 @@ def run_gui(app: App, single=None, start_hidden: bool = False):
                          font=("Segoe UI", 11), wraplength=400,
                          justify="left").pack(anchor="w", pady=(2, 0))
             if not configured:
-                tk.Label(inner, text="Falta escolher a pasta do jogo no PC — toque em Editar.",
+                tk.Label(inner, text=tr.t("card.no_folder"),
                          bg=p["surface"], fg=p["warn"],
                          font=("Segoe UI", 11), wraplength=400,
                          justify="left").pack(anchor="w", pady=(2, 0))
@@ -2324,17 +2749,11 @@ def run_gui(app: App, single=None, start_hidden: bool = False):
 
             if awaiting_initial:
                 if state == STATE_PENDING:
-                    awaiting_note = (
-                        "Primeiro sync por fazer — escolha de qual "
-                        "aparelho vem o save (o outro fica em backup).")
+                    awaiting_note = tr.t("card.initial_pending")
                 elif _initial_source == "pc":
-                    awaiting_note = (
-                        "Origem: PC — toque em Sincronizar agora "
-                        "(origem: PC) aqui para enviar o save do PC.")
+                    awaiting_note = tr.t("card.initial_pc")
                 else:
-                    awaiting_note = (
-                        "Aguardando o save do celular — no celular, "
-                        "toque em ENVIAR SAVE DO CELULAR.")
+                    awaiting_note = tr.t("card.initial_android")
                 tk.Label(inner, text=awaiting_note,
                          bg=p["surface"], fg=p["warn"],
                          font=("Segoe UI", 11), wraplength=400,
@@ -2344,11 +2763,13 @@ def run_gui(app: App, single=None, start_hidden: bool = False):
             actions.pack(fill="x", pady=(10, 0))
 
             def open_backups(entry=entry):
-                _open_backups_window(root, app, entry, palette)
+                _open_backups_window(root, app, entry, palette, tr.lang)
 
             def edit_game(entry=entry):
-                data = _game_dialog(root, "Editar jogo", entry["profile"],
-                                    entry.get("game_folder", ""))
+                data = _game_dialog(root, tr.t("game.edit_title"),
+                                    entry["profile"],
+                                    entry.get("game_folder", ""),
+                                    lang=tr.lang)
                 if not data:
                     return
                 folder = data.pop("_game_folder")
@@ -2360,19 +2781,22 @@ def run_gui(app: App, single=None, start_hidden: bool = False):
                     if g["game_id"] == data["game_id"]:
                         g["game_folder"] = folder
                 save_and_refresh(data["game_id"],
-                                 f"✓ {data['name']} salvo — a vigiar a pasta do jogo.")
+                                 tr.t("msg.game_saved", name=data["name"]))
 
             def toggle_game(entry=entry):
                 for g in app.cfg.get("games", []):
                     if g["game_id"] == entry["game_id"]:
                         g["enabled"] = not g.get("enabled", True)
                 save_and_refresh(entry["game_id"],
-                                 "Sync desativado." if entry.get("enabled", True)
-                                 else "Sync ativado.")
+                                 tr.t("msg.sync_disabled")
+                                 if entry.get("enabled", True)
+                                 else tr.t("msg.sync_enabled"))
 
             def remove_game(entry=entry):
                 if not messagebox.askyesno(
-                        "Remover", f"Remover {entry['profile'].name}?"):
+                        tr.t("confirm.remove_title"),
+                        tr.t("confirm.remove_body",
+                             name=entry['profile'].name)):
                     return
                 gid2 = entry["game_id"]
                 app.stop_game_services(gid2)
@@ -2384,12 +2808,13 @@ def run_gui(app: App, single=None, start_hidden: bool = False):
 
             # Ações em duas linhas (com "Refazer sync inicial" são 5 —
             # numa só linha o "Remover" caía para fora do cartão).
-            for row_items in [[("Backups", open_backups),
-                               ("Editar", edit_game),
-                               ("Refazer sync inicial", reset_initial)],
-                              [("Desativar sync" if enabled else "Ativar sync",
+            for row_items in [[(tr.t("card.action_backups"), open_backups),
+                               (tr.t("card.action_edit"), edit_game),
+                               (tr.t("card.action_reset_initial"), reset_initial)],
+                              [(tr.t("card.action_disable") if enabled
+                                else tr.t("card.action_enable"),
                                 toggle_game),
-                               ("Remover", remove_game)]]:
+                               (tr.t("card.action_remove"), remove_game)]]:
                 row = tk.Frame(actions, bg=p["surface"])
                 row.pack(fill="x", pady=(0, 2))
                 for text, cmd in row_items:
@@ -2417,6 +2842,11 @@ def run_gui(app: App, single=None, start_hidden: bool = False):
     root._last_ui_version = -1
     render_all()
     poll_ui()
+    # Verificação automática de atualizações ao arrancar (1.1): em
+    # segundo plano, sem bloquear a janela; sem rede, só fica no
+    # Registro. O botão "Verificar atualizações" muda para "⬆
+    # Atualização X disponível" quando há versão nova.
+    root.after(3000, lambda: _run_update_check(manual=False))
     # Fechar (X) esconde na bandeja — não sai do app (ver quit_app).
     root.protocol("WM_DELETE_WINDOW", hide_window)
     # Erros nos cliques (callbacks do Tkinter) eram engolidos em

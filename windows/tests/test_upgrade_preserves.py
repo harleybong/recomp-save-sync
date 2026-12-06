@@ -252,7 +252,7 @@ def test_exportar_backup_zip(tmp_path):
         assert "store/.initial/windwaker-hd.json" in names
         assert json.loads(zf.read("config.json")) == config
         idx = json.loads(zf.read("store-index.json"))
-        assert idx["version"] == "1.0.2"
+        assert idx["version"] == "1.1.0"
         files = idx["games"]["windwaker-hd"]["files"]
         assert [f["rel"] for f in files] == ["cking.sav"]
         assert files[0]["sha256"] == hashlib.sha256(b"SAVE-PC").hexdigest()

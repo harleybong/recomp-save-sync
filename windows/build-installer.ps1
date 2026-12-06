@@ -7,9 +7,10 @@
 # apaga nada do utilizador:
 #   - Os dados do Harley (config.json com o token/jogos/pastas/sync
 #     diario/arranque automatico, store/ com os saves sincronizados e
-#     os marcadores do sync inicial, save-backups/) vivem na pasta de
-#     INSTALACAO ({autopf}\Recomp Save Sync, ao lado do .exe) - NAO
-#     no AppData - e este script NUNCA toca nessa pasta. Ele so mexe
+#     os marcadores do sync inicial, save-backups/) vivem em
+#     %APPDATA%\Recomp Save Sync (1.0.1 - antes viviam na pasta de
+#     instalacao, que nao e gravavel em Program Files) e este script
+#     NUNCA toca nessa pasta. Ele so mexe
 #     na pasta do CODIGO-FONTE (onde esta este .ps1): gera dist\ e
 #     build\ com o PyInstaller (--noconfirm apaga e recria SO essas
 #     duas pastas de artefactos) e installer-output\ com o Setup.exe.
@@ -20,8 +21,8 @@
 #   - A preservacao na ATUALIZACAO e garantida pelo instalador
 #     (installer\Recomp-Save-Sync.iss): [Files] nunca toca no
 #     config.json real, [InstallDelete] so remove o .exe antigo, e
-#     ha um backup automatico config.json.bak.<data-hora> antes de
-#     instalar. Ver README.md ("Atualizar sem perder nada").
+#     ha um backup automatico config.json.bak.<data-hora> (no AppData)
+#     antes de instalar. Ver README.md ("Atualizar sem perder nada").
 #
 # Passos:
 #   1. Confere Python 3.12+ (se faltar, mostra o link e para).
@@ -38,9 +39,9 @@ Write-Host '============================================================'
 Write-Host ' Recomp Save Sync - gerando o instalador Windows'
 Write-Host '============================================================'
 Write-Host ''
-Write-Host 'Os seus dados (config.json, store/, save-backups/) vivem na'
-Write-Host 'pasta de instalacao e NAO sao tocados por este script: ele so'
-Write-Host 'gera dist\ e installer-output\ nesta pasta de codigo-fonte.'
+Write-Host 'Os seus dados (config.json, store/, save-backups/) vivem em'
+Write-Host '%APPDATA%\Recomp Save Sync e NAO sao tocados por este script:'
+Write-Host 'ele so gera dist\ e installer-output\ nesta pasta de codigo-fonte.'
 Write-Host ''
 
 # ---------- 1. Python 3.12+ ----------
@@ -134,7 +135,7 @@ if ($LASTEXITCODE -ne 0) {
 Write-Host ''
 Write-Host '============================================================'
 Write-Host ' PRONTO!'
-Write-Host ' Instalador: installer-output\Recomp-Save-Sync-Setup-1.0.0.exe'
+Write-Host ' Instalador: installer-output\Recomp-Save-Sync-Setup-1.1.0.exe'
 Write-Host ' Clique duas vezes nele para instalar (Menu Iniciar + atalho).'
 Write-Host ' Na primeira execucao, libere o acesso na rede PRIVADA quando'
 Write-Host ' o Windows perguntar (portas 8765 TCP e 8766 UDP).'
