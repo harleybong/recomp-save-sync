@@ -495,9 +495,25 @@ class MainActivity : AppCompatActivity() {
     }
 
     // -- cartões dos jogos ----------------------------------------------
+    /** Home (1.1.1): o jogo está instalado neste aparelho?
+     *  Instalado = pacote instalado (PackageManager, o mesmo
+     *  conceito do selo "Instalado" da tela "Escolher jogo") ou
+     *  pasta de saves existente. Nunca lança exceção. */
+    private fun isInstalledOnDevice(game: GameProfile): Boolean {
+        if (game.androidPackage.isNotBlank() &&
+            RecompDatabase.isInstalled(this, game.androidPackage)
+        ) return true
+        return game.androidSavePath.isNotBlank() &&
+            java.io.File(game.androidSavePath).exists()
+    }
+
     private fun renderGames() {
         gamesContainer.removeAllViews()
-        if (games.isEmpty()) {
+        // Home (1.1.1): só os jogos instalados — os não instalados
+        // não poluem a home e continuam na biblioteca
+        // ("Escolher jogo"). O sync e o resto não mudam.
+        val visibleGames = games.filter { isInstalledOnDevice(it) }
+        if (visibleGames.isEmpty()) {
             val empty = LayoutInflater.from(this).inflate(
                 R.layout.item_game_card, gamesContainer, false)
             empty.findViewById<View>(R.id.btnMenu).visibility = View.GONE
@@ -524,8 +540,8 @@ class MainActivity : AppCompatActivity() {
         // da lista — antes era uma por cartão. O resultado é o
         // mesmo dentro do mesmo desenho (milissegundos).
         val foregroundPkgs = ForegroundCheck.foregroundPackages(
-            this, games.map { it.androidPackage }.toSet())
-        for (game in games) {
+            this, visibleGames.map { it.androidPackage }.toSet())
+        for (game in visibleGames) {
             gamesContainer.addView(buildCard(game, foregroundPkgs))
         }
     }

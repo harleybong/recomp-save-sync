@@ -25,7 +25,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from app import build_backup_zip  # noqa: E402
+from app import APP_VERSION, build_backup_zip  # noqa: E402
 
 WINDOWS_DIR = Path(__file__).resolve().parent.parent
 ISS = WINDOWS_DIR / "installer" / "Recomp-Save-Sync.iss"
@@ -252,7 +252,7 @@ def test_exportar_backup_zip(tmp_path):
         assert "store/.initial/windwaker-hd.json" in names
         assert json.loads(zf.read("config.json")) == config
         idx = json.loads(zf.read("store-index.json"))
-        assert idx["version"] == "1.1.0"
+        assert idx["version"] == APP_VERSION
         files = idx["games"]["windwaker-hd"]["files"]
         assert [f["rel"] for f in files] == ["cking.sav"]
         assert files[0]["sha256"] == hashlib.sha256(b"SAVE-PC").hexdigest()

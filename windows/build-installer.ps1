@@ -135,7 +135,7 @@ if ($LASTEXITCODE -ne 0) {
 Write-Host ''
 Write-Host '============================================================'
 Write-Host ' PRONTO!'
-Write-Host ' Instalador: installer-output\Recomp-Save-Sync-Setup-1.1.0.exe'
+Write-Host ' Instalador: installer-output\Recomp-Save-Sync-Setup-1.1.1.exe'
 Write-Host ' Clique duas vezes nele para instalar (Menu Iniciar + atalho).'
 Write-Host ' Na primeira execucao, libere o acesso na rede PRIVADA quando'
 Write-Host ' o Windows perguntar (portas 8765 TCP e 8766 UDP).'

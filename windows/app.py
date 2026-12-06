@@ -122,7 +122,7 @@ from recomp_sync.sync_core import (
 from recomp_sync.watcher import GameWatcher, is_process_running
 from recomp_sync.wifi import current_ssid, normalize_allowed_wifis, wifi_allowed
 
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.1.1"
 
 
 def _app_dir() -> Path:
@@ -667,6 +667,36 @@ class App:
         return [e for e in self.game_entries()
                 if e.get("enabled", True) and e["profile"].enabled
                 and e.get("game_folder")]
+
+    def is_installed(self, entry: dict) -> bool:
+        """O jogo está instalado neste PC? (Home, 1.1.1.)
+
+        Instalado = pasta do jogo configurada e existente no disco —
+        ou o executável do jogo encontrado dentro dela. Nunca lança
+        exceção: na dúvida, conta como não instalado e o cartão não
+        aparece na home (o jogo continua na biblioteca)."""
+        folder = (entry.get("game_folder") or "").strip()
+        if not folder:
+            return False
+        folder_path = Path(folder)
+        try:
+            if folder_path.is_dir():
+                return True
+            profile = entry.get("profile")
+            for exe in (profile.pc_process_names if profile else []):
+                if (folder_path / exe).is_file():
+                    return True
+        except Exception:  # noqa: BLE001 — caminho inválido, etc.
+            return False
+        return False
+
+    def installed_entries(self) -> list[dict]:
+        """Entradas da home (1.1.1): só os jogos instalados.
+
+        Os não instalados não aparecem na tela inicial (para não
+        poluir a home) mas continuam na biblioteca ("Escolher jogo")
+        e no sync — isto só filtra o que a home mostra."""
+        return [e for e in self.game_entries() if self.is_installed(e)]
 
     def store_dir(self, game_id: str) -> Path:
         return Path(self.cfg["store_root"]) / game_id
@@ -2510,7 +2540,10 @@ def run_gui(app: App, single=None, start_hidden: bool = False):
         # Wi-Fi permitida: o estado atual fica sempre visível na
         # linha de ligação (ver _refresh_wifi_label).
         _refresh_wifi_label()
-        entries = app.game_entries()
+        # Home (1.1.1): só os jogos instalados — os não instalados
+        # ficam só na biblioteca ("Escolher jogo"), para a home não
+        # ficar poluída. Ver App.installed_entries.
+        entries = app.installed_entries()
         if not entries:
             card = tk.Frame(cards_frame, bg=p["surface"],
                             highlightbackground=p["border"],
