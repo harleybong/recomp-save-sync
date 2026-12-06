@@ -13,7 +13,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from wwhd_sync.watcher import is_process_running
+from recomp_sync.watcher import is_process_running
 
 
 def test_windows_tasklist_uses_create_no_window(monkeypatch):

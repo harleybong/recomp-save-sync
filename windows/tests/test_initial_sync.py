@@ -16,9 +16,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from wwhd_sync import initial as initial_mod  # noqa: E402
-from wwhd_sync import watcher as watcher_mod  # noqa: E402
-from wwhd_sync.initial import (  # noqa: E402
+from recomp_sync import initial as initial_mod  # noqa: E402
+from recomp_sync import watcher as watcher_mod  # noqa: E402
+from recomp_sync.initial import (  # noqa: E402
     STATE_AWAITING,
     STATE_DONE,
     STATE_PENDING,
@@ -27,9 +27,9 @@ from wwhd_sync.initial import (  # noqa: E402
     status,
     write_marker,
 )
-from wwhd_sync.reconciler import Reconciler  # noqa: E402
-from wwhd_sync.sync_core import backup_folder, force_copy_folder, list_backups  # noqa: E402
-from wwhd_sync.watcher import GameWatcher  # noqa: E402
+from recomp_sync.reconciler import Reconciler  # noqa: E402
+from recomp_sync.sync_core import backup_folder, force_copy_folder, list_backups  # noqa: E402
+from recomp_sync.watcher import GameWatcher  # noqa: E402
 
 
 def _write(folder: Path, rel: str, content: str):

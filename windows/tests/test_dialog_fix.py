@@ -24,7 +24,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import app as app_mod  # noqa: E402
-from wwhd_sync.profiles import get_game  # noqa: E402
+from recomp_sync.profiles import get_game  # noqa: E402
 
 NEEDS_DISPLAY = pytest.mark.skipif(
     not os.environ.get("DISPLAY"), reason="precisa de ecrã (Xvfb)")

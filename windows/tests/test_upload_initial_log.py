@@ -15,9 +15,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from wwhd_sync.initial import write_marker  # noqa: E402
-from wwhd_sync.profiles import DEFAULT_GAMES  # noqa: E402
-from wwhd_sync.server import SyncServer  # noqa: E402
+from recomp_sync.initial import write_marker  # noqa: E402
+from recomp_sync.profiles import DEFAULT_GAMES  # noqa: E402
+from recomp_sync.server import SyncServer  # noqa: E402
 
 
 def test_default_windwaker_android_path_has_no_data_segment():

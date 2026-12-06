@@ -30,7 +30,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import app as app_mod  # noqa: E402
-from wwhd_sync.initial import (  # noqa: E402
+from recomp_sync.initial import (  # noqa: E402
     STATE_AWAITING,
     STATE_DONE,
     STATE_PENDING,

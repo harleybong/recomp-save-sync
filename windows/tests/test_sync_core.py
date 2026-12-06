@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from wwhd_sync.sync_core import (  # noqa: E402
+from recomp_sync.sync_core import (  # noqa: E402
     apply_plan_local, backup_folder, plan_sync, scan_folder, sha256_of,
 )
 

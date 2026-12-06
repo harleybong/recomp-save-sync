@@ -224,5 +224,4 @@
     <string name="compat_warn_confirm">Entendo, ativar mesmo assim</string>
     <string name="compat_warn_sync_message">A compatibilidade do save de %1$s entre PC e Android não foi verificada — o formato do save pode ser diferente e o sync pode não funcionar ou estragar o save. Confirme o formato do save antes de sincronizar. Quer sincronizar mesmo assim?</string>
     <string name="compat_warn_sync_confirm">Entendo, sincronizar mesmo assim</string>
-    <string name="note_path_to_confirm">Caminho do save a confirmar — este jogo não sincroniza até o caminho ser confirmado.</string>
 </resources>

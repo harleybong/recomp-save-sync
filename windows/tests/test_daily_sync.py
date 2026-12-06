@@ -1,4 +1,4 @@
-"""Testes do sync diário das 06:00 (versão 1.0) — wwhd_sync/daily.py.
+"""Testes do sync diário das 06:00 (versão 1.0) — recomp_sync/daily.py.
 
 Regras:
 - Uma vez por dia, às 06:00 (hora local do PC) ou no próximo arranque
@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import app as app_mod  # noqa: E402
 from app import App  # noqa: E402
-from wwhd_sync.daily import DailySyncScheduler, should_run_daily  # noqa: E402
+from recomp_sync.daily import DailySyncScheduler, should_run_daily  # noqa: E402
 
 
 def _dt(day: int, hour: int, minute: int = 0) -> datetime:
