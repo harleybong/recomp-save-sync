@@ -1,0 +1,228 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Textos en español (1.1.0). El portugués de values/strings.xml es
+     el respaldo para lo que falte aquí. -->
+<resources>
+    <string name="app_name">Recomp Save Sync</string>
+    <string name="subtitle">Saves de juegos recompilados · PC ↔ Android · solo en la red local</string>
+    <string name="games_title">Juegos</string>
+    <string name="connection_hint">Toca para ver la conexión con el PC y Shizuku.</string>
+    <string name="triggers_short">La sincronización es automática: al cerrar el juego, cuando cambia un archivo en la carpeta del save y cuando se descubre el PC en la red. Nunca sincroniza con el juego abierto, ni siquiera al abrir esta app.</string>
+
+    <!-- Estados de la tarjeta -->
+    <string name="status_synced">Sincronizado</string>
+    <string name="status_syncing">Sincronizando…</string>
+    <string name="status_open">Juego abierto</string>
+    <string name="status_pending">Pendiente</string>
+    <string name="status_never">Nunca sincronizado</string>
+    <string name="status_error">Error al sincronizar</string>
+    <string name="status_disabled">Sincronización desactivada</string>
+    <string name="last_sync_never">Aún no sincronizado</string>
+    <string name="newer_pc">Más reciente: PC</string>
+    <string name="newer_phone">Más reciente: teléfono</string>
+    <string name="newer_both">Novedades en ambos lados</string>
+    <string name="newer_equal">Saves iguales</string>
+    <string name="note_game_open">El juego está abierto — la sincronización espera a que se cierre.</string>
+    <string name="menu_game">Opciones del juego</string>
+    <string name="menu_backups">Copias de seguridad</string>
+    <string name="menu_edit">Editar</string>
+    <string name="menu_enable">Activar sincronización</string>
+    <string name="menu_disable">Desactivar sincronización</string>
+    <string name="menu_remove">Eliminar</string>
+    <string name="empty_games_title">Aún no hay juegos</string>
+    <string name="empty_games_text">Añade tu primer juego recompilado — por ejemplo, Wind Waker HD Recomp.</string>
+    <string name="btn_add_first_game">Añadir el primer juego</string>
+
+    <!-- Conexión -->
+    <string name="status_pc">PC: %1$s</string>
+    <string name="status_pc_none">PC: no encontrado en la red</string>
+    <string name="status_shizuku_ok">Shizuku: activo y con permiso</string>
+    <string name="status_shizuku_no_perm">Shizuku: sin permiso</string>
+    <string name="status_shizuku_off">Shizuku: no está en ejecución</string>
+    <string name="btn_connection">Conexión</string>
+    <string name="connection_title">Conexión</string>
+    <string name="connection_subtitle">La app encuentra el PC sola en la misma Wi-Fi. Si falla, escribe la IP.</string>
+    <string name="label_pc_ip">IP del PC</string>
+    <string name="label_token">Token (igual que en el PC)</string>
+    <string name="hint_pc_ip">192.168.1.10</string>
+    <string name="btn_find_pc">Buscar PC en la red</string>
+    <string name="btn_shizuku">Pedir permiso a Shizuku</string>
+    <string name="btn_usage">Permitir acceso de uso (detectar el juego)</string>
+    <string name="shizuku_title">Shizuku</string>
+    <string name="usage_title">Acceso de uso</string>
+    <string name="usage_hint">Sirve para que la app sepa cuándo se abre y se cierra el juego, y para sincronizar al cerrarlo.</string>
+    <string name="btn_save">Guardar</string>
+    <string name="btn_cancel">Cancelar</string>
+    <string name="pc_found">PC encontrado: %1$s</string>
+    <string name="pc_not_found">Ningún PC encontrado — comprueba que estén en la misma Wi-Fi y escribe la IP.</string>
+
+    <!-- Wi-Fi permitida (1.0.1) -->
+    <string name="wifi_section">Wi-Fi permitida</string>
+    <string name="wifi_hint">Sincronizar solo en esta(s) red(es) Wi-Fi. Vacío = cualquier red. Fuera de la red permitida, la sincronización automática y el descubrimiento se detienen, y la sincronización manual avisa y no se ejecuta.</string>
+    <string name="wifi_current">Red actual: %1$s</string>
+    <string name="wifi_current_unknown">Red actual: no se pudo leer — enciende la Wi-Fi y permite la ubicación.</string>
+    <string name="wifi_allowed_label">Redes permitidas (SSID, separadas por comas)</string>
+    <string name="wifi_allowed_hint">Ej.: Casa, Oficina</string>
+    <string name="wifi_use_current">Usar la red Wi-Fi actual</string>
+    <string name="wifi_added_current">Red %1$s añadida a las permitidas.</string>
+    <string name="wifi_location_why_title">¿Leer el nombre de la red Wi-Fi?</string>
+    <string name="wifi_location_why">Android solo muestra el nombre de la red Wi-Fi (SSID) a las apps con permiso de ubicación. La ubicación no se usa para nada más ni se guarda — solo el nombre de la red que elijas.</string>
+    <string name="wifi_location_denied">Sin el permiso de ubicación no puedo leer el nombre de la red — escribe el SSID a mano.</string>
+    <string name="wifi_outside">Fuera de la Wi-Fi permitida — sincronización en pausa</string>
+    <string name="wifi_allowed_now">Wi-Fi permitida: %1$s</string>
+    <string name="wifi_unknown">Wi-Fi permitida: no se pudo leer la red — sincronización en pausa</string>
+
+    <!-- Añadir/editar juego -->
+    <string name="add_game_title">Añadir juego</string>
+    <string name="edit_game_title">Editar juego</string>
+    <string name="section_game">Juego</string>
+    <string name="section_android">En Android</string>
+    <string name="section_pc">En el PC</string>
+    <string name="field_name">Nombre del juego</string>
+    <string name="field_android_path">Save en Android (ruta absoluta)</string>
+    <string name="field_package">Paquete Android (ej.: org.wwhdrecomp.app)</string>
+    <string name="field_pc_save">Save en el PC (ej.: data/save/user)</string>
+    <string name="field_pc_proc">Procesos en Windows (separados por comas)</string>
+    <string name="field_include">Archivos (* = carpeta entera; ej.: *.sav)</string>
+    <string name="btn_test_folder">Probar carpeta (Shizuku)</string>
+    <string name="btn_add_game">Añadir juego</string>
+    <string name="folder_ok">Carpeta OK: %1$d archivo(s).</string>
+    <string name="folder_fail">No se pudo leer la carpeta. Revisa Shizuku y la ruta.</string>
+    <string name="folder_missing">La carpeta no existe: %1$s — revisa la ruta.</string>
+    <string name="need_name">Escribe al menos el nombre del juego.</string>
+
+    <!-- Sincronización -->
+    <string name="btn_sync_now">Sincronizar ahora</string>
+    <string name="sync_running">Sincronizando…</string>
+    <string name="sync_done">Sincronización completada.</string>
+    <string name="sync_nothing">Los saves ya son iguales — nada que hacer.</string>
+    <string name="sync_failed">No se pudo sincronizar. Inténtalo de nuevo.</string>
+    <string name="sync_refused_game_open">El juego está abierto — ciérralo para sincronizar.</string>
+    <string name="sync_no_pc">Busca el PC o escribe la IP primero.</string>
+    <string name="sync_no_shizuku">Falta el permiso de Shizuku.</string>
+    <string name="sync_pc_no_answer">El PC no responde — ¿está encendido y en la misma red Wi-Fi?</string>
+    <string name="sync_pc_token">El PC rechazó la conexión (HTTP 401) — ¿el token es el mismo en el teléfono y en el PC?</string>
+    <string name="sync_timeout">La sincronización tardó más de 60 s y se interrumpió. Mira el Registro: el último paso dice dónde se detuvo.</string>
+    <string name="sync_in_progress">Ya hay una sincronización de este juego en curso — espera a que termine.</string>
+    <string name="sync_wifi_not_allowed">Estás fuera de la Wi-Fi permitida — la sincronización no se ejecutará en esta red.</string>
+
+    <!-- Copias de seguridad -->
+    <string name="backups_title">Copias de seguridad</string>
+    <string name="backups_hint">Cada sincronización hace una copia antes de sobrescribir. Restaurar guarda primero el save actual en una copia.</string>
+    <string name="backups_empty">Aún no hay copias — la primera aparece en la primera sincronización con cambios.</string>
+    <string name="btn_restore">Restaurar</string>
+    <string name="restore_confirm">¿Restaurar esta copia? El save actual queda guardado en una copia.</string>
+    <string name="restore_done">Copia restaurada.</string>
+    <string name="restore_failed">No se pudo restaurar.</string>
+
+    <!-- Registro -->
+    <string name="log_title">Registro</string>
+    <string name="log_empty">Nada por aquí todavía.</string>
+    <string name="share_log">Compartir registro</string>
+    <string name="clear_crash">Borrar registro de errores</string>
+
+    <!-- Eliminar -->
+    <string name="remove_title">Eliminar juego</string>
+    <string name="remove_message">¿Eliminar %1$s de la lista?</string>
+    <string name="remove_confirm">Eliminar</string>
+
+    <!-- Sincronización inicial — elegir el origen del primer sync -->
+    <string name="status_awaiting_initial">Elegir el origen</string>
+    <string name="note_choose_initial">Elige de qué dispositivo viene el save de la primera sincronización.</string>
+    <string name="note_awaiting_pc">Esperando a que el PC haga la primera sincronización.</string>
+    <string name="note_awaiting_phone">Esperando el envío del save de este teléfono.</string>
+    <string name="btn_choose_initial">Elegir origen</string>
+    <string name="btn_send_phone">ENVIAR SAVE DEL TELÉFONO</string>
+    <string name="initial_title">¿De dónde viene el save de la primera sincronización?</string>
+    <string name="initial_message">Elige el dispositivo donde está el save que vale — tu progreso actual. El save del otro lado queda guardado en una copia antes de ser sustituido: nada se borra sin copia. Después de esta elección, las próximas sincronizaciones deciden solas por el save más reciente.</string>
+    <string name="initial_from_pc">Empezar por el PC</string>
+    <string name="initial_from_phone">Empezar por el teléfono</string>
+    <string name="initial_chosen_pc">Origen guardado: PC. Haz la primera sincronización en el PC.</string>
+    <string name="initial_chosen_phone">Primera sincronización hecha — el origen fue el teléfono.</string>
+    <string name="initial_waiting_pc">Esperando al PC — la primera sincronización se hace allí.</string>
+    <string name="menu_reset_initial">Rehacer sincronización inicial</string>
+    <string name="reset_initial_title">Rehacer sincronización inicial</string>
+    <string name="reset_initial_message">¿Borrar la elección de la primera sincronización de %1$s? La próxima sincronización volverá a pedir el origen. Ningún save se borra.</string>
+
+    <!-- Sincronización diaria a las 06:00 (1.0) -->
+    <string name="daily_sync_label">Sincronización diaria a las 06:00</string>
+    <string name="daily_sync_hint">Sincroniza todos los juegos activados por la mañana, con el juego cerrado. Se salta en silencio si el PC no responde.</string>
+    <string name="last_daily_sync">Última sincronización diaria: %1$s</string>
+    <string name="last_daily_sync_never">Última sincronización diaria: aún ninguna</string>
+
+    <!-- Compatibilidad del save PC ↔ Android (1.0) -->
+    <string name="compat_ok">Save compatible PC ↔ Android</string>
+    <string name="compat_partial">Compatibilidad parcial: %1$s</string>
+    <string name="compat_unknown">Compatibilidad no verificada</string>
+    <string name="compat_warn_title">El save podría no ser compatible</string>
+    <string name="compat_warn_message">La compatibilidad del save de %1$s entre PC y Android no se ha verificado — el formato del save podría ser distinto y la sincronización podría no funcionar o dañar el save. Confirma el formato del save antes de activar. ¿Activar de todos modos?</string>
+    <string name="compat_warn_confirm">Lo entiendo, activar de todos modos</string>
+    <string name="compat_warn_sync_message">La compatibilidad del save de %1$s entre PC y Android no se ha verificado — el formato del save podría ser distinto y la sincronización podría no funcionar o dañar el save. Confirma el formato del save antes de sincronizar. ¿Sincronizar de todos modos?</string>
+    <string name="compat_warn_sync_confirm">Lo entiendo, sincronizar de todos modos</string>
+    <string name="note_path_to_confirm">Ruta del save por confirmar — este juego no sincroniza hasta que se confirme la ruta.</string>
+
+    <!-- Shizuku incluido (1.1.0) -->
+    <string name="btn_install_shizuku">Instalar Shizuku</string>
+    <string name="btn_open_shizuku">Abrir Shizuku</string>
+    <string name="shizuku_install_note">Shizuku viene dentro de esta app (v13.7.0, fork thedjchi) y se instala con un toque — pero sigue siendo una app aparte: es ella la que tiene el permiso de acceso a los saves, y ninguna app sin root puede fusionar eso dentro de sí.</string>
+    <string name="shizuku_pairing">Tras instalarlo, abre Shizuku e inícialo por la depuración inalámbrica; después vuelve aquí y toca "Pedir permiso a Shizuku".</string>
+    <string name="shizuku_install_failed">No se pudo instalar Shizuku — inténtalo de nuevo.</string>
+    <string name="install_unknown_apps">Permite "instalar apps desconocidas" para esta app y toca de nuevo.</string>
+
+    <!-- Fuera de la Wi-Fi permitida (tarjeta, 1.1.0) -->
+    <string name="status_wifi_off">Fuera de la Wi-Fi permitida</string>
+
+    <!-- Ajustes (1.1.0) -->
+    <string name="settings_title">Ajustes</string>
+    <string name="btn_settings">Ajustes</string>
+    <string name="settings_language">Idioma</string>
+    <string name="lang_system">Seguir el sistema</string>
+    <string name="lang_pt">Português</string>
+    <string name="lang_en">English</string>
+    <string name="lang_es">Español</string>
+    <string name="settings_theme">Tema</string>
+    <string name="theme_dark">Oscuro</string>
+    <string name="theme_light">Claro</string>
+    <string name="theme_system">Seguir el sistema</string>
+
+    <!-- Elegir juego — catálogo de Recompa (1.1.0) -->
+    <string name="btn_choose_game">Elegir juego</string>
+    <string name="choose_title">Elegir juego</string>
+    <string name="choose_subtitle">Catálogo en línea de Recompa — más de 800 juegos recompilados. Toca un juego para añadirlo; la ruta del save se confirma después.</string>
+    <string name="choose_search_hint">Buscar por nombre, juego o paquete…</string>
+    <string name="choose_loading">Cargando el catálogo…</string>
+    <string name="choose_empty">No se pudo cargar el catálogo.</string>
+    <string name="choose_count">%1$d juegos</string>
+    <string name="choose_refresh">Actualizar catálogo</string>
+    <string name="choose_source_network">Catálogo en línea (Recompa)</string>
+    <string name="choose_source_cache">Catálogo en caché (sin conexión)</string>
+    <string name="choose_source_embedded">Base incluida (sin conexión)</string>
+    <string name="choose_verified">✓ Verificado</string>
+    <string name="choose_unverified">No verificado</string>
+    <string name="choose_installed">Instalado</string>
+    <string name="choose_unverified_title">El save podría no ser compatible</string>
+    <string name="choose_unverified_message">La compatibilidad del save de %1$s entre PC y Android no se ha verificado, y la ruta del save aún no se conoce — el formato del save podría ser distinto y la sincronización podría no funcionar. ¿Añadirlo de todos modos? El juego queda desactivado hasta que se confirme la ruta.</string>
+    <string name="choose_unverified_confirm">Añadir de todos modos</string>
+
+    <!-- Actualizaciones automáticas (1.1.0) -->
+    <string name="update_title">Actualizaciones</string>
+    <string name="update_current">Versión instalada: %1$s</string>
+    <string name="update_check">Buscar actualizaciones</string>
+    <string name="update_checking">Buscando actualizaciones…</string>
+    <string name="update_latest">Ya tienes la versión más reciente.</string>
+    <string name="update_available">Nueva versión disponible: %1$s</string>
+    <string name="update_available_banner">Nueva versión %1$s disponible — toca para actualizar</string>
+    <string name="update_none">No se pudo comprobar — inténtalo de nuevo con internet.</string>
+    <string name="update_download">Descargar e instalar</string>
+    <string name="update_downloading">Descargando la actualización…</string>
+    <string name="update_download_failed">No se pudo descargar la actualización.</string>
+    <string name="update_no_apk">La nueva versión aún no tiene APK publicado.</string>
+    <string name="update_no_silent">Sin root, la instalación siempre pide tu confirmación en la pantalla del sistema — la app nunca se instala sola.</string>
+
+    <!-- Recuperación tras un cierre (1.1.0) -->
+    <string name="recovery_title">Recuperación tras un cierre</string>
+    <string name="recovery_hint">Si la app se cierra de forma inesperada o el teléfono se reinicia, el monitoreo y la sincronización diaria vuelven solos. Android puede retrasar ese reinicio para ahorrar batería — desactivar la optimización de batería de esta app hace la recuperación más rápida y fiable.</string>
+    <string name="battery_opt_status_ok">Optimización de batería desactivada para esta app — recuperación activa.</string>
+    <string name="battery_opt_status_off">Optimización de batería activa — Android puede retrasar el reinicio del monitoreo.</string>
+    <string name="battery_opt_request">Desactivar optimización de batería</string>
+    <string name="battery_opt_failed">No se pudo abrir esa pantalla — busca "optimización de batería" en los ajustes de Android.</string>
+</resources>

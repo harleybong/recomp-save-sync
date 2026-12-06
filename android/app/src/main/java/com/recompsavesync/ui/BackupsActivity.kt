@@ -1,5 +1,6 @@
 package com.recompsavesync.ui
 
+import android.content.Context
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.widget.Button
@@ -11,6 +12,7 @@ import androidx.appcompat.app.AppCompatActivity
 import com.recompsavesync.R
 import com.recompsavesync.shizuku.ShizukuShell
 import com.recompsavesync.sync.GameProfiles
+import com.recompsavesync.sync.LocaleHelper
 import com.recompsavesync.sync.LogStore
 import com.recompsavesync.sync.SyncClient
 import com.recompsavesync.sync.SyncEngine
@@ -23,6 +25,10 @@ class BackupsActivity : AppCompatActivity() {
     private lateinit var tvEmpty: TextView
     private var gameId: String = ""
     private var gameName: String = ""
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(LocaleHelper.wrap(newBase))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

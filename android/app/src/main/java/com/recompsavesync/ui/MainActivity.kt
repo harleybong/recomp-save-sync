@@ -1,7 +1,5 @@
 package com.recompsavesync.ui
 
-import android.app.usage.UsageEvents
-import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -15,26 +13,31 @@ import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.PopupMenu
-import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.ColorUtils
+import com.recompsavesync.BuildConfig
 import com.recompsavesync.R
 import com.recompsavesync.shizuku.ShizukuShell
 import com.recompsavesync.sync.CrashLog
 import com.recompsavesync.sync.DailySyncScheduler
+import com.recompsavesync.sync.DiscoveryScheduler
+import com.recompsavesync.sync.ForegroundCheck
 import com.recompsavesync.sync.GameMonitorService
 import com.recompsavesync.sync.GameProfile
 import com.recompsavesync.sync.GameProfiles
 import com.recompsavesync.sync.GameSyncState
 import com.recompsavesync.sync.InitialSync
+import com.recompsavesync.sync.LocaleHelper
 import com.recompsavesync.sync.LogStore
 import com.recompsavesync.sync.RecompDatabase
 import com.recompsavesync.sync.SyncClient
 import com.recompsavesync.sync.SyncEngine
 import com.recompsavesync.sync.SyncInProgress
+import com.recompsavesync.sync.UpdateChecker
 import com.recompsavesync.sync.WifiGate
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -66,12 +69,18 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvPc: TextView
     private lateinit var tvShizuku: TextView
     private lateinit var tvWifi: TextView
+    private lateinit var tvUpdateBanner: TextView
     private lateinit var dotPc: View
     private lateinit var dotShizuku: View
     private lateinit var swDailySync: Switch
     private lateinit var tvLastDailySync: TextView
 
     private var games: List<GameProfile> = emptyList()
+
+    // Verificação de atualização já disparada nesta sessão (1.1.0):
+    // a tela principal verifica no máximo uma vez por dia (ver
+    // UpdateChecker.checkedToday) e uma vez por sessão.
+    private var updateCheckStarted = false
 
     // Sync inicial automático já tentado nesta sessão (por jogo): o
     // auto-envio ao abrir só acontece uma vez — se falhar, o botão
@@ -91,9 +100,22 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(LocaleHelper.wrap(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+        // Recuperação (1.1.0): estados "syncing" órfãos de um
+        // processo morto a meio do sync voltam a "pending" — ver
+        // GameSyncState.resetStaleSyncing.
+        try {
+            val configured = GameProfiles.load(prefs(this))
+            GameSyncState.resetStaleSyncing(
+                this, configured.map { it.gameId })
+        } catch (_: Exception) {
+        }
         // Migração 0.1.6: instalações antigas guardaram o caminho
         // errado do save (".../files/data/save/user"); reescreve
         // para ".../files/save/user" sem o Harley ter de redigitar.
@@ -109,6 +131,7 @@ class MainActivity : AppCompatActivity() {
         tvPc = findViewById(R.id.tvPc)
         tvShizuku = findViewById(R.id.tvShizuku)
         tvWifi = findViewById(R.id.tvWifi)
+        tvUpdateBanner = findViewById(R.id.tvUpdateBanner)
         dotPc = findViewById(R.id.dotPc)
         dotShizuku = findViewById(R.id.dotShizuku)
         swDailySync = findViewById(R.id.swDailySync)
@@ -120,13 +143,16 @@ class MainActivity : AppCompatActivity() {
             DailySyncScheduler.setEnabled(this, checked)
             refreshLastDailySync()
         }
-        findViewById<Button>(R.id.btnDetectedGames).setOnClickListener {
-            showDetectedGames()
+        findViewById<Button>(R.id.btnChooseGame).setOnClickListener {
+            startActivity(Intent(this, ChooseGameActivity::class.java))
         }
         // Agenda o sync diário se ativado (1.0) — o WorkManager
         // persiste o trabalho entre reinícios, por isso basta
         // garantir o agendamento a cada abertura do app.
         DailySyncScheduler.ensureScheduled(this)
+        // Descoberta periódica (1.1.0, recuperação): rede de
+        // segurança do serviço — ver DiscoveryWorker.
+        DiscoveryScheduler.ensureScheduled(this)
 
         findViewById<View>(R.id.cardConnection).setOnClickListener {
             startActivity(Intent(this, ConnectionActivity::class.java))
@@ -139,6 +165,14 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<Button>(R.id.btnLog).setOnClickListener {
             startActivity(Intent(this, LogActivity::class.java))
+        }
+        findViewById<Button>(R.id.btnSettings).setOnClickListener {
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }
+        // Aviso de atualização (1.1.0): abre as Configurações,
+        // onde está o download.
+        tvUpdateBanner.setOnClickListener {
+            startActivity(Intent(this, SettingsActivity::class.java))
         }
 
         try {
@@ -204,6 +238,8 @@ class MainActivity : AppCompatActivity() {
             refreshConnection()
             refreshLastDailySync()
             renderGames()
+            // Atualização (1.1.0): verifica no máximo uma vez por dia.
+            checkForUpdates()
             // Se o PC já escolheu/fez o sync inicial, este lado segue
             // a escolha sem voltar a perguntar (marcador do servidor).
             // Correção (2026-12-05, botão "morto"): antes, a tela era
@@ -331,6 +367,32 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** Verificação automática de atualização (1.1.0): no máximo
+     *  uma vez por dia e uma vez por sessão. Se houver versão nova,
+     *  mostra o aviso no topo da tela — o download é nas
+     *  Configurações. */
+    private fun checkForUpdates() {
+        if (updateCheckStarted || UpdateChecker.checkedToday(this)) return
+        updateCheckStarted = true
+        Thread {
+            try {
+                val release = UpdateChecker.latest()
+                UpdateChecker.markChecked(this)
+                if (release != null &&
+                    UpdateChecker.isNewer(BuildConfig.VERSION_NAME, release.version)
+                ) {
+                    runOnUiThread {
+                        tvUpdateBanner.text = getString(
+                            R.string.update_available_banner, release.version)
+                        tvUpdateBanner.visibility = View.VISIBLE
+                    }
+                    LogStore.log("Atualização disponível: ${release.tag}")
+                }
+            } catch (_: Exception) {
+            }
+        }.start()
+    }
+
     // -- deteção automática de jogos de recomp (1.0) --------------------
     /** Corre no onResume (e por isso também ao abrir o app).
      *  Compara os pacotes instalados com a base de dados de recomps
@@ -372,62 +434,6 @@ class MainActivity : AppCompatActivity() {
             }
         } catch (_: Exception) {
         }
-    }
-
-    /** "Ver jogos de recomp": lista TODAS as entradas da base de
-     *  dados com "Instalado" / "Não instalado", "a confirmar" onde
-     *  não está verificado, e a etiqueta de compatibilidade do save. */
-    private fun showDetectedGames() {
-        val entries = try {
-            RecompDatabase.load(this)
-        } catch (_: Exception) {
-            emptyList()
-        }
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(48, 24, 48, 24)
-        }
-        if (entries.isEmpty()) {
-            container.addView(TextView(this).apply {
-                text = getString(R.string.detected_empty)
-                setTextColor(color(R.color.secondary))
-                textSize = 14f
-            })
-        }
-        for (entry in entries) {
-            val installed = entry.androidPackage?.let {
-                RecompDatabase.isInstalled(this, it)
-            } == true
-            val status = if (installed) getString(R.string.detected_installed)
-            else getString(R.string.detected_not_installed)
-            val unverified = if (!entry.verified) {
-                " · ${getString(R.string.detected_unverified)}"
-            } else ""
-            val (compatText, compatColor) = compatLabel(entry)
-            container.addView(TextView(this).apply {
-                text = entry.name
-                setTextColor(color(R.color.text))
-                textSize = 15f
-                setTypeface(typeface, android.graphics.Typeface.BOLD)
-                setPadding(0, 16, 0, 0)
-            })
-            container.addView(TextView(this).apply {
-                text = "$status$unverified"
-                setTextColor(color(if (installed) R.color.ok else R.color.secondary))
-                textSize = 13f
-            })
-            container.addView(TextView(this).apply {
-                text = compatText
-                setTextColor(color(compatColor))
-                textSize = 13f
-            })
-        }
-        val scroll = ScrollView(this).apply { addView(container) }
-        androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle(R.string.detected_title)
-            .setView(scroll)
-            .setPositiveButton(android.R.string.ok, null)
-            .show()
     }
 
     // -- compatibilidade do save PC ↔ Android (1.0) ----------------------
@@ -496,7 +502,7 @@ class MainActivity : AppCompatActivity() {
                 R.layout.item_game_card, gamesContainer, false)
             empty.findViewById<View>(R.id.btnMenu).visibility = View.GONE
             empty.findViewById<View>(R.id.btnSync).visibility = View.GONE
-            empty.findViewById<TextView>(R.id.tvStatus).text = ""
+            empty.findViewById<TextView>(R.id.tvStatus).visibility = View.GONE
             empty.findViewById<TextView>(R.id.tvName).text =
                 getString(R.string.empty_games_title)
             empty.findViewById<TextView>(R.id.tvLastSync).text =
@@ -514,12 +520,17 @@ class MainActivity : AppCompatActivity() {
             gamesContainer.addView(empty)
             return
         }
+        // Leveza (1.1.0): uma só leitura do UsageStats por desenho
+        // da lista — antes era uma por cartão. O resultado é o
+        // mesmo dentro do mesmo desenho (milissegundos).
+        val foregroundPkgs = ForegroundCheck.foregroundPackages(
+            this, games.map { it.androidPackage }.toSet())
         for (game in games) {
-            gamesContainer.addView(buildCard(game))
+            gamesContainer.addView(buildCard(game, foregroundPkgs))
         }
     }
 
-    private fun buildCard(game: GameProfile): View {
+    private fun buildCard(game: GameProfile, foregroundPkgs: Set<String>): View {
         val card = LayoutInflater.from(this).inflate(
             R.layout.item_game_card, gamesContainer, false)
         val dot = card.findViewById<View>(R.id.dotStatus)
@@ -531,7 +542,7 @@ class MainActivity : AppCompatActivity() {
 
         tvName.text = game.name
         val state = GameSyncState.load(this, game.gameId)
-        val isForeground = isGameForeground(game)
+        val isForeground = game.androidPackage in foregroundPkgs
         val initial = InitialSync.localStatus(this, game.gameId)
         // Estado efetivo: jogo aberto passa por cima de tudo (nunca sync).
         // A seguir, o sync inicial: sem escolha, nada sincroniza.
@@ -541,7 +552,14 @@ class MainActivity : AppCompatActivity() {
             initial.state != InitialSync.DONE -> "awaiting_initial"
             else -> state.status
         }
-        val (labelRes, colorRes) = when (status) {
+        // Fora da Wi-Fi permitida (1.1.0): o cartão mostra-o no
+        // estado — o sync não pode correr nesta rede. Só o rótulo
+        // muda; a nota e o botão continuam a seguir `status`.
+        val wifiBlocked = !WifiGate.isAllowed(this)
+        val shownStatus = if (wifiBlocked && status != "open" && status != "syncing") {
+            "wifi_off"
+        } else status
+        val (labelRes, colorRes) = when (shownStatus) {
             "synced" -> R.string.status_synced to R.color.ok
             "syncing" -> R.string.status_syncing to R.color.warn
             "open" -> R.string.status_open to R.color.warn
@@ -549,11 +567,17 @@ class MainActivity : AppCompatActivity() {
             "awaiting_initial" -> R.string.status_awaiting_initial to R.color.warn
             "error" -> R.string.status_error to R.color.error
             "disabled" -> R.string.status_disabled to R.color.muted
+            "wifi_off" -> R.string.status_wifi_off to R.color.warn
             else -> R.string.status_never to R.color.muted
         }
         tvStatus.text = getString(labelRes)
-        tvStatus.setTextColor(color(colorRes))
-        dot.backgroundTintList = ColorStateList.valueOf(color(colorRes))
+        // Pílula de estado (1.1.0): fundo translúcido da cor do
+        // estado + texto na cor sólida — lê-se à primeira vista.
+        val pillColor = color(colorRes)
+        tvStatus.backgroundTintList = ColorStateList.valueOf(
+            ColorUtils.setAlphaComponent(pillColor, 0x33))
+        tvStatus.setTextColor(pillColor)
+        dot.backgroundTintList = ColorStateList.valueOf(pillColor)
 
         val last = if (state.lastSync > 0) {
             val whenText = GameSyncState.formatLastSync(state.lastSync)
@@ -634,7 +658,7 @@ class MainActivity : AppCompatActivity() {
             // falhar, o Registro prova que o botão foi tocado.
             LogStore.log("Botão tocado (${game.name}): estado inicial="
                 + "${initial.state} origem=${initial.source} "
-                + "jogo em primeiro plano=${isGameForeground(game)}")
+                + "jogo em primeiro plano=${ForegroundCheck.isForeground(this, game.androidPackage)}")
             syncNow(game)
         }
 
@@ -808,7 +832,7 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, R.string.sync_no_pc, Toast.LENGTH_LONG).show()
             return
         }
-        if (isGameForeground(game)) {
+        if (ForegroundCheck.isForeground(this, game.androidPackage)) {
             SyncInProgress.release(game.gameId, lockToken)
             val msg = "Jogo aberto — o sync inicial espera ele fechar."
             if (auto) LogStore.log("${game.name}: $msg") else
@@ -932,43 +956,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     // -- sync manual ------------------------------------------------------
-    private fun isGameForeground(game: GameProfile): Boolean {
-        // O jogo está em primeiro plano AGORA (não "foi usado há
-        // pouco"): lê os eventos MOVE_TO_FOREGROUND / MOVE_TO_BACKGROUND
-        // dos últimos 5 min e vê qual foi o último do jogo.
-        // Correção (2026-12-05, botão "morto"): antes usava-se o
-        // pacote com o maior lastTimeUsed nos últimos 60 s — o jogo
-        // continuava "em primeiro plano" até 60 s DEPOIS de fechado,
-        // e o botão ficava desativado sem explicação aparente.
-        // Sem eventos do jogo na janela: não está em primeiro plano.
-        return try {
-            val usm = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
-            val now = System.currentTimeMillis()
-            val events = usm.queryEvents(now - 5 * 60_000, now) ?: return false
-            val ev = UsageEvents.Event()
-            var seen = false
-            var foreground = false
-            while (events.hasNextEvent()) {
-                events.getNextEvent(ev)
-                if (ev.packageName == game.androidPackage) {
-                    when (ev.eventType) {
-                        UsageEvents.Event.MOVE_TO_FOREGROUND,
-                        UsageEvents.Event.ACTIVITY_RESUMED -> {
-                            seen = true; foreground = true
-                        }
-                        UsageEvents.Event.MOVE_TO_BACKGROUND,
-                        UsageEvents.Event.ACTIVITY_STOPPED -> {
-                            seen = true; foreground = false
-                        }
-                    }
-                }
-            }
-            seen && foreground
-        } catch (_: Exception) {
-            false
-        }
-    }
-
     private fun syncNow(game: GameProfile) {
         // Compatibilidade não verificada (1.0): avisar antes de
         // sincronizar, seja manual ou via seletor de origem.
@@ -1030,7 +1017,7 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, R.string.sync_no_pc, Toast.LENGTH_LONG).show()
             return
         }
-        if (isGameForeground(game)) {
+        if (ForegroundCheck.isForeground(this, game.androidPackage)) {
             // Regra de ouro: nunca sincronizar com o jogo aberto.
             Toast.makeText(this, R.string.sync_refused_game_open, Toast.LENGTH_LONG).show()
             GameSyncState.setStatus(this, game.gameId, "open",

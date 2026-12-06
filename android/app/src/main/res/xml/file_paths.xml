@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FileProvider — só a pasta de cache: é de lá que saem os APKs
+     para o instalador do sistema (Shizuku embutido e atualização
+     do próprio app). Nada fora do cache é exposto. -->
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <cache-path name="cache" path="." />
+</paths>

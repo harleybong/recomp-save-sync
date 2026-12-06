@@ -100,6 +100,21 @@ object GameSyncState {
         }
     }
 
+    /** Repõe os estados "syncing" órfãos (1.1.0, recuperação):
+     *  se o processo morreu a meio de um sync (crash, sistema a
+     *  matar o app), o estado persistido fica em "syncing" para
+     *  sempre — mas nenhum sync pode estar a correr num processo
+     *  acabado de arrancar (a trava SyncInProgress é só em memória
+     *  e nasce vazia). Sem isto o cartão mostrava "A sincronizar…"
+     *  eternamente até ao próximo sync. Chamado ao abrir o app. */
+    fun resetStaleSyncing(ctx: Context, gameIds: List<String>) {
+        for (gameId in gameIds) {
+            if (load(ctx, gameId).status == "syncing") {
+                setStatus(ctx, gameId, "pending")
+            }
+        }
+    }
+
     /** "Hoje, 14:32" / "Ontem, 21:05" / "05/12, 14:32" — igual ao Windows. */
     fun formatLastSync(lastSync: Long): String {
         if (lastSync <= 0L) return ""

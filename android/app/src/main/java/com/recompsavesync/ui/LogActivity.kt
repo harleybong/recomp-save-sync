@@ -1,5 +1,6 @@
 package com.recompsavesync.ui
 
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.widget.Button
@@ -8,6 +9,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import com.recompsavesync.R
 import com.recompsavesync.sync.CrashLog
+import com.recompsavesync.sync.LocaleHelper
 import com.recompsavesync.sync.LogStore
 
 /** Registro — tela secundária com as últimas ações.
@@ -17,6 +19,10 @@ import com.recompsavesync.sync.LogStore
  *  trace completo, e o botão Compartilhar manda o texto para
  *  WhatsApp/e-mail — sem precisar de logcat nem de PC. */
 class LogActivity : AppCompatActivity() {
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(LocaleHelper.wrap(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_log)

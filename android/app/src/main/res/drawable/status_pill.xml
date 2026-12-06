@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pílula de estado — o fundo é um sólido branco que a tela tinta
+     com a cor do estado (ver MainActivity.buildCard); o texto usa a
+     cor sólida do estado por cima de um fundo translúcido. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#FFFFFF" />
+    <corners android:radius="999dp" />
+</shape>

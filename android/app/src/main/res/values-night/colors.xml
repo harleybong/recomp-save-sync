@@ -1,15 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Paleta escura — mesmos papéis do tema claro (values/colors.xml). -->
+<!-- Paleta escura — mesmos papéis do tema claro (values/colors.xml).
+     1.1.0: o tema escuro passa a ser o PADRÃO (ver ThemeHelper) —
+     fundo profundo e cartões com mais contraste, inspirado no painel
+     do OpenStreamMS v2.3.2: o estado de cada jogo lê-se à primeira
+     vista pela cor da pílula. -->
 <resources>
-    <color name="bg">#101012</color>
-    <color name="surface">#1C1C1F</color>
-    <color name="text">#F4F4F5</color>
-    <color name="secondary">#A1A1AA</color>
-    <color name="border">#2C2C31</color>
-    <color name="accent">#60A5FA</color>
-    <color name="accent_fg">#101012</color>
-    <color name="ok">#4ADE80</color>
-    <color name="warn">#FBBF24</color>
-    <color name="error">#F87171</color>
-    <color name="muted">#71717A</color>
+    <color name="bg">#0B0E13</color>
+    <color name="surface">#171C24</color>
+    <color name="text">#E6E9EF</color>
+    <color name="secondary">#9AA4B2</color>
+    <color name="border">#262E3A</color>
+    <color name="accent">#5B9DFF</color>
+    <color name="accent_fg">#0B0E13</color>
+    <color name="ok">#3FB950</color>
+    <color name="warn">#D29922</color>
+    <color name="error">#F85149</color>
+    <color name="muted">#6E7681</color>
 </resources>

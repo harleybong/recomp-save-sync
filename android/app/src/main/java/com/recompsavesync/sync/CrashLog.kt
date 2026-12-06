@@ -42,6 +42,13 @@ object CrashLog {
     private const val CRASH_FILE = "crash-log.txt"
     private const val MAX_LINES = 300
 
+    // Leveza (1.1.0): o trim lia e reescrevia o arquivo inteiro a
+    // CADA linha de log (O(n) por append). Agora só se verifica de
+    // 25 em 25 appends — o teto de 300 linhas continua a valer, só
+    // é aplicado em lotes.
+    private var appendsSinceTrim = 0
+    private const val TRIM_EVERY_APPENDS = 25
+
     @Volatile
     private var appContext: Context? = null
 
@@ -110,13 +117,17 @@ object CrashLog {
     fun append(msg: String) {
         val ctx = appContext ?: return
         val line = "[${stamp()}] $msg"
-        for (f in files(ctx)) {
+        val files = files(ctx)
+        for (f in files) {
             try {
                 f.parentFile?.mkdirs()
                 f.appendText(line + "\n")
-                trim(f)
             } catch (_: Exception) {
             }
+        }
+        if (++appendsSinceTrim >= TRIM_EVERY_APPENDS) {
+            appendsSinceTrim = 0
+            for (f in files) trim(f)
         }
     }
 

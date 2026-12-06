@@ -3,6 +3,10 @@ package com.recompsavesync
 import android.app.Application
 import android.content.Context
 import com.recompsavesync.sync.CrashLog
+import com.recompsavesync.sync.DailySyncScheduler
+import com.recompsavesync.sync.DiscoveryScheduler
+import com.recompsavesync.sync.LocaleHelper
+import com.recompsavesync.sync.ThemeHelper
 import rikka.shizuku.ShizukuProvider
 
 /** Application do app — só instala o registro de crashes.
@@ -39,7 +43,8 @@ import rikka.shizuku.ShizukuProvider
  */
 class RecompApp : Application() {
     override fun attachBaseContext(base: Context?) {
-        super.attachBaseContext(base)
+        super.attachBaseContext(
+            if (base == null) base else LocaleHelper.wrap(base))
         try {
             // Tem de ser aqui: os providers ainda não arrancaram.
             ShizukuProvider.disableAutomaticSuiInitialization()
@@ -58,9 +63,28 @@ class RecompApp : Application() {
         try {
             CrashLog.init(this)
             CrashLog.installUncaughtHandler()
-            CrashLog.append("App iniciado (v0.1.3).")
+            CrashLog.append("App iniciado (v${BuildConfig.VERSION_NAME}).")
         } catch (_: Exception) {
             // Nem o registro pode derrubar a abertura do app.
+        }
+        // Tema (1.1.0): escuro por padrão — ver ThemeHelper.
+        try {
+            ThemeHelper.apply(this)
+        } catch (_: Exception) {
+        }
+        // Recuperação (1.1.0): qualquer arranque do processo —
+        // inclusive depois de um crash ou do BootReceiver — volta
+        // a garantir os trabalhos periódicos (o WorkManager
+        // persiste-os, mas o reagendamento aqui cobre o caso de
+        // terem sido cancelados). Sem isto, o sync diário e a
+        // descoberta periódica só voltavam quando o app abria.
+        try {
+            DailySyncScheduler.ensureScheduled(this)
+        } catch (_: Exception) {
+        }
+        try {
+            DiscoveryScheduler.ensureScheduled(this)
+        } catch (_: Exception) {
         }
     }
 }

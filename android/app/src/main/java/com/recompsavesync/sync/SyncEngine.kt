@@ -20,6 +20,11 @@ class SyncEngine(
 ) {
     companion object {
         const val BACKUP_ROOT = "/storage/emulated/0/Download/Recomp-Save-Sync-Backups"
+
+        // Leveza (1.1.0): os padrões glob compilam-se uma vez e
+        // reutilizam-se — antes cada arquivo testado contra cada
+        // padrão voltava a construir (e compilar) o Regex do zero.
+        private val globRegexCache = java.util.concurrent.ConcurrentHashMap<String, Regex>()
     }
 
     /** Qual lado tinha o save mais recente no último sync:
@@ -29,9 +34,19 @@ class SyncEngine(
     var lastChanged: Int = 0
         private set
 
-    private fun sha256(data: ByteArray): String =
-        MessageDigest.getInstance("SHA-256").digest(data)
-            .joinToString("") { "%02x".format(it) }
+    // Leveza (1.1.0): "%02x".format() por byte criava um Formatter
+    // por byte do hash; a tabela hex faz o mesmo resultado.
+    private fun sha256(data: ByteArray): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(data)
+        val hex = CharArray(digest.size * 2)
+        val digits = "0123456789abcdef"
+        for (i in digest.indices) {
+            val b = digest[i].toInt() and 0xFF
+            hex[i * 2] = digits[b ushr 4]
+            hex[i * 2 + 1] = digits[b and 0x0F]
+        }
+        return hex.concatToString()
+    }
 
     /** Padrões glob do perfil: "*" = tudo; "*.sav" = só .sav, etc.
      *  O padrão é testado contra o caminho relativo e contra o nome do
@@ -44,18 +59,21 @@ class SyncEngine(
     }
 
     private fun globMatch(pattern: String, text: String): Boolean {
-        val regex = StringBuilder("^")
-        for (ch in pattern) {
-            when (ch) {
-                '*' -> regex.append(".*")
-                '?' -> regex.append(".")
-                '.', '(', ')', '+', '|', '^', '$', '{', '}', '[', ']', '\\' ->
-                    regex.append("\\").append(ch)
-                else -> regex.append(ch)
+        val regex = globRegexCache.getOrPut(pattern) {
+            val sb = StringBuilder("^")
+            for (ch in pattern) {
+                when (ch) {
+                    '*' -> sb.append(".*")
+                    '?' -> sb.append(".")
+                    '.', '(', ')', '+', '|', '^', '$', '{', '}', '[', ']', '\\' ->
+                        sb.append("\\").append(ch)
+                    else -> sb.append(ch)
+                }
             }
+            sb.append("$")
+            Regex(sb.toString())
         }
-        regex.append("$")
-        return Regex(regex.toString()).matches(text)
+        return regex.matches(text)
     }
 
     private fun stamp(): String =

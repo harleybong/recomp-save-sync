@@ -160,6 +160,50 @@
             android:textColor="@color/secondary"
             android:textSize="14sp" />
 
+        <!-- Shizuku embutido (1.1.0): só aparece quando o Shizuku
+             NÃO está instalado — instala o APK que vem dentro do
+             app. O Shizuku continua sendo um app separado. -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="@string/shizuku_install_note"
+            android:textColor="@color/secondary"
+            android:textSize="13sp" />
+
+        <Button
+            android:id="@+id/btnInstallShizuku"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/btn_primary"
+            android:text="@string/btn_install_shizuku"
+            android:textColor="@color/accent_fg"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/tvShizukuPairing"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/shizuku_pairing"
+            android:textColor="@color/secondary"
+            android:textSize="13sp"
+            android:visibility="gone" />
+
+        <Button
+            android:id="@+id/btnOpenShizuku"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/btn_outline"
+            android:text="@string/btn_open_shizuku"
+            android:textColor="@color/accent"
+            android:textSize="14sp"
+            android:visibility="gone" />
+
         <Button
             android:id="@+id/btnShizuku"
             android:layout_width="match_parent"

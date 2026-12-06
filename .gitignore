@@ -1,5 +1,9 @@
 # Build / entrega — nunca vai para o Git
 *.apk
+# Exceção (1.1.0): o APK do Shizuku embutido no app Android — é um
+# asset do app, não um artefato de build; sem esta linha o Git
+# ignoraria o arquivo e o "Instalar Shizuku" não funcionaria.
+!android/app/src/main/assets/shizuku-v13.7.0-thedjchi.apk
 *.exe
 __pycache__/
 *.pyc
@@ -11,6 +15,10 @@ installer-output/
 .gradle-home/
 android/.kotlin/
 local.properties
+# Keystore de assinatura do APK final — NUNCA vai para o Git
+*.jks
+*.keystore
+keystore.properties
 # Dados do usuário — nunca subir (o config.json tem o token do sync)
 windows/config.json
 windows/store/

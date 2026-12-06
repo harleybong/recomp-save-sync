@@ -17,6 +17,14 @@
          concede em Definições > Acesso de uso). -->
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
+    <!-- Instalar APKs pelo instalador do sistema (1.1.0): o Shizuku
+         embutido e a atualização do próprio app. Sem root a
+         instalação pede sempre confirmação na tela do sistema. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Pedir a isenção da otimização de bateria (1.1.0): sem ela o
+         Android pode atrasar o reinício do monitoramento depois de
+         matar o app. É o utilizador que aceita no diálogo do sistema. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <queries>
         <package android:name="rikka.shizuku" />
@@ -43,6 +51,19 @@
             android:multiprocess="false"
             android:enabled="true" />
 
+        <!-- FileProvider (1.1.0): expõe os APKs do cache ao
+             instalador do sistema (Shizuku embutido e atualização
+             do próprio app). Só a pasta de cache — ver file_paths.xml. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <activity
             android:name=".ui.MainActivity"
             android:exported="true">
@@ -67,6 +88,26 @@
         <activity
             android:name=".ui.LogActivity"
             android:exported="false" />
+
+        <activity
+            android:name=".ui.ChooseGameActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".ui.SettingsActivity"
+            android:exported="false" />
+
+        <!-- Recuperação após fechar (1.1.0): retoma o monitoramento
+             e os trabalhos periódicos ao ligar o celular ou ao
+             atualizar o app (ver BootReceiver). -->
+        <receiver
+            android:name=".sync.BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <service
             android:name=".sync.GameMonitorService"

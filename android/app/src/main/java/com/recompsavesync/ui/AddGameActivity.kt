@@ -1,5 +1,6 @@
 package com.recompsavesync.ui
 
+import android.content.Context
 import android.os.Bundle
 import android.widget.Button
 import android.widget.EditText
@@ -10,6 +11,7 @@ import com.recompsavesync.R
 import com.recompsavesync.shizuku.ShizukuShell
 import com.recompsavesync.sync.GameProfile
 import com.recompsavesync.sync.GameProfiles
+import com.recompsavesync.sync.LocaleHelper
 import com.recompsavesync.sync.LogStore
 import com.recompsavesync.sync.normalizeSavePath
 import java.util.Locale
@@ -19,6 +21,10 @@ import java.util.Locale
 class AddGameActivity : AppCompatActivity() {
 
     private var existing: GameProfile? = null
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(LocaleHelper.wrap(newBase))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

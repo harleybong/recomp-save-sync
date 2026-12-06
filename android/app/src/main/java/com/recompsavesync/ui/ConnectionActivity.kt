@@ -1,17 +1,21 @@
 package com.recompsavesync.ui
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.provider.Settings
+import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import com.recompsavesync.R
+import com.recompsavesync.shizuku.ShizukuInstaller
 import com.recompsavesync.shizuku.ShizukuShell
+import com.recompsavesync.sync.LocaleHelper
 import com.recompsavesync.sync.LogStore
 import com.recompsavesync.sync.SyncClient
 import com.recompsavesync.sync.WifiGate
@@ -29,6 +33,9 @@ class ConnectionActivity : AppCompatActivity() {
     private lateinit var etToken: EditText
     private lateinit var tvPcResult: TextView
     private lateinit var tvShizuku: TextView
+    private lateinit var btnInstallShizuku: Button
+    private lateinit var btnOpenShizuku: Button
+    private lateinit var tvShizukuPairing: TextView
     private lateinit var etAllowedWifis: EditText
     private lateinit var tvWifiCurrent: TextView
 
@@ -44,6 +51,10 @@ class ConnectionActivity : AppCompatActivity() {
             }
         }
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(LocaleHelper.wrap(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_connection)
@@ -51,6 +62,9 @@ class ConnectionActivity : AppCompatActivity() {
         etToken = findViewById(R.id.etToken)
         tvPcResult = findViewById(R.id.tvPcResult)
         tvShizuku = findViewById(R.id.tvShizuku)
+        btnInstallShizuku = findViewById(R.id.btnInstallShizuku)
+        btnOpenShizuku = findViewById(R.id.btnOpenShizuku)
+        tvShizukuPairing = findViewById(R.id.tvShizukuPairing)
         etAllowedWifis = findViewById(R.id.etAllowedWifis)
         tvWifiCurrent = findViewById(R.id.tvWifiCurrent)
 
@@ -73,6 +87,20 @@ class ConnectionActivity : AppCompatActivity() {
                 Toast.makeText(this, "Não consegui pedir a permissão — abra o Shizuku e inicie-o primeiro.", Toast.LENGTH_LONG).show()
             }
         }
+        // Shizuku embutido (1.1.0): instala o APK que vem dentro
+        // do app; o Shizuku continua sendo um app separado.
+        btnInstallShizuku.setOnClickListener {
+            if (!ShizukuInstaller.installFromAssets(this)) {
+                Toast.makeText(this, R.string.shizuku_install_failed,
+                    Toast.LENGTH_LONG).show()
+            }
+        }
+        btnOpenShizuku.setOnClickListener {
+            if (!ShizukuInstaller.openShizuku(this)) {
+                Toast.makeText(this, R.string.shizuku_install_failed,
+                    Toast.LENGTH_LONG).show()
+            }
+        }
         findViewById<Button>(R.id.btnUsage).setOnClickListener {
             startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
         }
@@ -91,6 +119,8 @@ class ConnectionActivity : AppCompatActivity() {
         super.onResume()
         // A rede pode ter mudado enquanto a tela estava em pausa.
         refreshWifiCurrent()
+        // O utilizador pode voltar do instalador do Shizuku.
+        refreshShizuku()
     }
 
     override fun onRequestPermissionsResult(
@@ -195,6 +225,26 @@ class ConnectionActivity : AppCompatActivity() {
         } catch (_: Exception) {
             getString(R.string.status_shizuku_off)
         }
+        // Shizuku embutido (1.1.0): "Instalar" só quando não está
+        // instalado; "Abrir" + guia de pareamento quando está
+        // instalado mas ainda não está rodando.
+        val installed = try {
+            ShizukuInstaller.isInstalled(this)
+        } catch (_: Exception) {
+            true
+        }
+        val running = try {
+            ShizukuShell.isRunning()
+        } catch (_: Exception) {
+            false
+        }
+        btnInstallShizuku.visibility =
+            if (!installed) View.VISIBLE else View.GONE
+        val needsStart = installed && !running
+        btnOpenShizuku.visibility =
+            if (needsStart) View.VISIBLE else View.GONE
+        tvShizukuPairing.visibility =
+            if (needsStart) View.VISIBLE else View.GONE
     }
 
     private fun findPc() {

@@ -14,9 +14,14 @@ import java.util.Locale
 object LogStore {
     private val entries = mutableListOf<String>()
 
+    // Leveza (1.1.0): um só SimpleDateFormat reutilizado — antes
+    // criava-se um por linha de log. Seguro aqui: log() é
+    // @Synchronized, por isso o formato nunca é usado em paralelo.
+    private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+
     @Synchronized
     fun log(msg: String) {
-        val now = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+        val now = timeFormat.format(Date())
         entries.add("[$now] $msg")
         while (entries.size > 200) entries.removeAt(0)
         try {

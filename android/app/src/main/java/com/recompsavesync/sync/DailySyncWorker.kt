@@ -1,7 +1,5 @@
 package com.recompsavesync.sync
 
-import android.app.usage.UsageEvents
-import android.app.usage.UsageStatsManager
 import android.content.Context
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -151,33 +149,11 @@ class DailySyncWorker(ctx: Context, params: WorkerParameters) :
     /** Algum jogo ativado em primeiro plano AGORA? Mesma leitura de
      *  eventos do UsageStats que a MainActivity/GameMonitorService
      *  usam (MOVE_TO_FOREGROUND/MOVE_TO_BACKGROUND nos últimos
-     *  5 min) — nunca sincronizar com o jogo aberto. */
-    private fun anyGameForeground(games: List<GameProfile>): Boolean {
-        return try {
-            val pkgs = games.map { it.androidPackage }.toSet()
-            val usm = applicationContext.getSystemService(
-                Context.USAGE_STATS_SERVICE) as UsageStatsManager
-            val now = System.currentTimeMillis()
-            val events = usm.queryEvents(now - 5 * 60_000, now) ?: return false
-            val ev = UsageEvents.Event()
-            val foreground = mutableSetOf<String>()
-            while (events.hasNextEvent()) {
-                events.getNextEvent(ev)
-                if (ev.packageName !in pkgs) continue
-                when (ev.eventType) {
-                    UsageEvents.Event.MOVE_TO_FOREGROUND,
-                    UsageEvents.Event.ACTIVITY_RESUMED ->
-                        foreground.add(ev.packageName)
-                    UsageEvents.Event.MOVE_TO_BACKGROUND,
-                    UsageEvents.Event.ACTIVITY_STOPPED ->
-                        foreground.remove(ev.packageName)
-                }
-            }
-            foreground.isNotEmpty()
-        } catch (_: Exception) {
-            false
-        }
-    }
+     *  5 min) — nunca sincronizar com o jogo aberto.
+     *  Leveza (1.1.0): lógica partilhada em ForegroundCheck. */
+    private fun anyGameForeground(games: List<GameProfile>): Boolean =
+        ForegroundCheck.anyForeground(
+            applicationContext, games.map { it.androidPackage }.toSet())
 }
 
 /** Agenda/cancela o sync diário (trabalho periódico único). */

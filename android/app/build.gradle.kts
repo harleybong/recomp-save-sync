@@ -11,8 +11,8 @@ android {
         applicationId = "com.recompsavesync"
         minSdk = 26
         targetSdk = 34
-        versionCode = 10
-        versionName = "1.0.2"
+        versionCode = 11
+        versionName = "1.1.0"
     }
 
     // Assinatura do APK final (release) — lida de propriedades do Gradle
@@ -90,6 +90,9 @@ dependencies {
 
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.8.0")
+    // RecyclerView 1.3.2 — lista do catálogo em "Escolher jogo"
+    // (1.1.0): 800+ ports, com reciclagem de linhas e busca.
+    implementation("androidx.recyclerview:recyclerview:1.3.2")
     // WorkManager 2.9.0 — sync diário das 06:00 (1.0): trabalho
     // periódico persistente, com conhecimento do Doze; ver
     // sync/DailySyncWorker.kt para a escolha contra AlarmManager.

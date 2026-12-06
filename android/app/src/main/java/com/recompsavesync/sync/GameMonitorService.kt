@@ -4,8 +4,6 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
-import android.app.usage.UsageStatsManager
-import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Handler
@@ -175,27 +173,8 @@ class GameMonitorService : Service() {
         // (Antes: maior lastTimeUsed em 60 s — o jogo continuava
         // "em primeiro plano" até 60 s depois de fechado, e o sync
         // ficava adiado sem motivo. Ver MainActivity.isGameForeground.)
-        return try {
-            val usm = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
-            val now = System.currentTimeMillis()
-            val events = usm.queryEvents(now - 5 * 60_000, now) ?: return null
-            val ev = android.app.usage.UsageEvents.Event()
-            val foreground = mutableSetOf<String>()
-            while (events.hasNextEvent()) {
-                events.getNextEvent(ev)
-                when (ev.eventType) {
-                    android.app.usage.UsageEvents.Event.MOVE_TO_FOREGROUND,
-                    android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED ->
-                        foreground.add(ev.packageName)
-                    android.app.usage.UsageEvents.Event.MOVE_TO_BACKGROUND,
-                    android.app.usage.UsageEvents.Event.ACTIVITY_STOPPED ->
-                        foreground.remove(ev.packageName)
-                }
-            }
-            foreground.firstOrNull()
-        } catch (_: Exception) {
-            null
-        }
+        // Leveza (1.1.0): lógica partilhada em ForegroundCheck.
+        return ForegroundCheck.foregroundPackages(this).firstOrNull()
     }
 
     /** Wi-Fi permitida? Regista a transição (uma linha ao bloquear
@@ -330,7 +309,10 @@ class GameMonitorService : Service() {
                     // sync arrancar de facto.
                     val hadPendingDaily = DailySyncScheduler.isDailyPending(this)
                     var started = false
-                    for (game in games()) {
+                    // Leveza (1.1.0): reutiliza a lista já lida no
+                    // checkAll — antes lia-se tudo de novo das
+                    // SharedPreferences (parse do JSON) dentro da thread.
+                    for (game in enabled) {
                         if (triggerSync(game, "PC descoberto na rede ($host)")) {
                             started = true
                         }
@@ -415,6 +397,11 @@ class GameMonitorService : Service() {
         lastSyncMs = System.currentTimeMillis()
         GameSyncState.setStatus(this, game.gameId, "syncing")
         Thread {
+            // Leveza (1.1.0): a lista de jogos é lida uma vez aqui —
+            // antes cada verificação de "jogo em primeiro plano"
+            // relia as SharedPreferences e voltava a fazer parse do
+            // JSON dos perfis.
+            val allGames = games()
             try {
                 // Sync inicial: a escolha pode ter sido feita no PC —
                 // o marcador do servidor é lido aqui (numa thread).

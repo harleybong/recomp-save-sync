@@ -99,6 +99,27 @@ val DEFAULT_GAMES = listOf(
         pcProcessNames = listOf("Wind Waker HD.exe", "WindWakerHD.exe", "wind-waker-hd.exe", "wwhd.exe"),
         include = listOf("*"),
     ),
+    GameProfile(
+        gameId = "breath-of-the-wild",
+        name = "The Legend of Zelda: Breath of the Wild (Savage Wind Recomp)",
+        // PC: Savage Wind Recomp — savagewind.exe, saves em "save/"
+        // ao lado do exe. Android: BOTWRecompAndroid.
+        // ATENÇÃO: o subdiretório exato do save dentro de files/
+        // ainda NÃO foi confirmado no aparelho — o perfil nasce
+        // DESATIVADO. Não ative sem confirmar o subdiretório:
+        // sincronizar files/ inteiro copiaria os dados do jogo
+        // (~16 GB). Jogo na versão 1.9.0 nos dois lados;
+        // compatibilidade do save PC <-> Android ainda não testada.
+        androidSavePath = "/storage/emulated/0/Android/data/com.botwrecomp.android" +
+            "/files",
+        androidPackage = "com.botwrecomp.android",
+        pcSaveRel = "save",
+        pcProcessNames = listOf("savagewind.exe"),
+        include = listOf("*"),
+        enabled = false,
+        note = "Save a confirmar: subdiretório exato dentro de files/ " +
+            "ainda não verificado no aparelho. Não ativar sem confirmar.",
+    ),
 )
 
 /** Perfis persistidos (SharedPreferences "games", JSON). */
@@ -162,6 +183,3 @@ object GameProfiles {
     fun byId(prefs: SharedPreferences, gameId: String): GameProfile? =
         load(prefs).firstOrNull { it.gameId == gameId }
 }
-
-fun getGame(gameId: String): GameProfile? =
-    DEFAULT_GAMES.firstOrNull { it.gameId == gameId }

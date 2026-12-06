@@ -15,9 +15,6 @@
     <string name="status_error">Erro ao sincronizar</string>
     <string name="status_disabled">Sync desativado</string>
     <string name="last_sync_never">Ainda não sincronizado</string>
-    <string name="last_sync_today">Último sync: hoje, %1$s</string>
-    <string name="last_sync_yesterday">Último sync: ontem, %1$s</string>
-    <string name="last_sync_date">Último sync: %1$s, %2$s</string>
     <string name="newer_pc">Mais recente: PC</string>
     <string name="newer_phone">Mais recente: celular</string>
     <string name="newer_both">Novidades nos dois lados</string>
@@ -100,7 +97,6 @@
     <string name="sync_refused_game_open">O jogo está aberto — feche o jogo para sincronizar.</string>
     <string name="sync_no_pc">Procure o PC ou digite o IP primeiro.</string>
     <string name="sync_no_shizuku">Falta a permissão do Shizuku.</string>
-    <string name="sync_no_game">Adicione um jogo primeiro.</string>
     <string name="sync_pc_no_answer">PC sem resposta — ele está ligado e na mesma rede Wi-Fi?</string>
     <string name="sync_pc_token">PC recusou a ligação (HTTP 401) — o token no celular e no PC é o mesmo?</string>
     <string name="sync_timeout">O sync demorou mais de 60 s e foi interrompido. Veja o Registro: a última etapa diz onde parou.</string>
@@ -133,7 +129,6 @@
     <string name="note_awaiting_phone">Aguardando o envio do save deste celular.</string>
     <string name="btn_choose_initial">Escolher origem</string>
     <string name="btn_send_phone">ENVIAR SAVE DO CELULAR</string>
-    <string name="initial_sending">A enviar o save deste celular…</string>
     <string name="initial_title">De onde vem o save do primeiro sync?</string>
     <string name="initial_message">Escolha o aparelho onde está o save que vale — o seu progresso atual. O save do outro lado fica guardado num backup antes de ser substituído: nada é apagado sem backup. Depois desta escolha, os próximos syncs decidem sozinhos pelo save mais recente.</string>
     <string name="initial_from_pc">Começar pelo PC</string>
@@ -151,13 +146,74 @@
     <string name="last_daily_sync">Último sync diário: %1$s</string>
     <string name="last_daily_sync_never">Último sync diário: ainda nenhum</string>
 
-    <!-- Jogos de recomp detetados (1.0) -->
-    <string name="btn_detected_games">Ver jogos de recomp</string>
-    <string name="detected_title">Jogos de recomp</string>
-    <string name="detected_installed">Instalado</string>
-    <string name="detected_not_installed">Não instalado</string>
-    <string name="detected_unverified">a confirmar</string>
-    <string name="detected_empty">Nenhum jogo de recomp conhecido — veja o arquivo recomps.json.</string>
+    <!-- Jogos de recomp detetados (1.0) — ver "Escolher jogo" (1.1.0) -->
+    <string name="note_path_to_confirm">Caminho do save a confirmar — este jogo não sincroniza até o caminho ser confirmado.</string>
+
+    <!-- Shizuku embutido (1.1.0) -->
+    <string name="btn_install_shizuku">Instalar Shizuku</string>
+    <string name="btn_open_shizuku">Abrir o Shizuku</string>
+    <string name="shizuku_install_note">O Shizuku vem dentro deste app (v13.7.0, fork thedjchi) e instala com um toque — mas continua sendo um app separado: é ele que detém a permissão de acesso aos saves, e nenhum app sem root consegue fundir isso dentro de si.</string>
+    <string name="shizuku_pairing">Depois de instalar, abra o Shizuku e inicie-o pela depuração sem fio; depois volte aqui e toque em "Pedir permissão ao Shizuku".</string>
+    <string name="shizuku_install_failed">Não consegui instalar o Shizuku — tente de novo.</string>
+    <string name="install_unknown_apps">Permita "instalar apps desconhecidos" para este app e toque de novo.</string>
+
+    <!-- Fora da Wi-Fi permitida (cartão, 1.1.0) -->
+    <string name="status_wifi_off">Fora da Wi-Fi permitida</string>
+
+    <!-- Configurações (1.1.0) -->
+    <string name="settings_title">Configurações</string>
+    <string name="btn_settings">Configurações</string>
+    <string name="settings_language">Idioma</string>
+    <string name="lang_system">Seguir o sistema</string>
+    <string name="lang_pt">Português</string>
+    <string name="lang_en">English</string>
+    <string name="lang_es">Español</string>
+    <string name="settings_theme">Tema</string>
+    <string name="theme_dark">Escuro</string>
+    <string name="theme_light">Claro</string>
+    <string name="theme_system">Seguir o sistema</string>
+
+    <!-- Escolher jogo — catálogo Recompa (1.1.0) -->
+    <string name="btn_choose_game">Escolher jogo</string>
+    <string name="choose_title">Escolher jogo</string>
+    <string name="choose_subtitle">Catálogo online do Recompa — mais de 800 jogos recompilados. Toque num jogo para adicionar; o caminho do save é confirmado depois.</string>
+    <string name="choose_search_hint">Buscar por nome, jogo ou pacote…</string>
+    <string name="choose_loading">A carregar o catálogo…</string>
+    <string name="choose_empty">Não foi possível carregar o catálogo.</string>
+    <string name="choose_count">%1$d jogos</string>
+    <string name="choose_refresh">Atualizar catálogo</string>
+    <string name="choose_source_network">Catálogo online (Recompa)</string>
+    <string name="choose_source_cache">Catálogo em cache (sem ligação)</string>
+    <string name="choose_source_embedded">Base embutida (sem ligação)</string>
+    <string name="choose_verified">✓ Verificado</string>
+    <string name="choose_unverified">Não verificado</string>
+    <string name="choose_installed">Instalado</string>
+    <string name="choose_unverified_title">Save pode não ser compatível</string>
+    <string name="choose_unverified_message">A compatibilidade do save de %1$s entre PC e Android não foi verificada, e o caminho do save ainda não é conhecido — o formato do save pode ser diferente e o sync pode não funcionar. Adicionar mesmo assim? O jogo entra desativado até o caminho ser confirmado.</string>
+    <string name="choose_unverified_confirm">Adicionar mesmo assim</string>
+
+    <!-- Atualização automática (1.1.0) -->
+    <string name="update_title">Atualizações</string>
+    <string name="update_current">Versão instalada: %1$s</string>
+    <string name="update_check">Verificar atualizações</string>
+    <string name="update_checking">A verificar atualizações…</string>
+    <string name="update_latest">Você já tem a versão mais recente.</string>
+    <string name="update_available">Nova versão disponível: %1$s</string>
+    <string name="update_available_banner">Nova versão %1$s disponível — toque para atualizar</string>
+    <string name="update_none">Não foi possível verificar — tente de novo com internet.</string>
+    <string name="update_download">Baixar e instalar</string>
+    <string name="update_downloading">A baixar a atualização…</string>
+    <string name="update_download_failed">Não foi possível baixar a atualização.</string>
+    <string name="update_no_apk">A nova versão não tem APK publicado ainda.</string>
+    <string name="update_no_silent">Sem root, a instalação pede sempre a sua confirmação na tela do sistema — o app não se instala sozinho.</string>
+
+    <!-- Recuperação após fechar (1.1.0) -->
+    <string name="recovery_title">Recuperação após fechar</string>
+    <string name="recovery_hint">Se o app fechar de forma inesperada ou o celular reiniciar, o monitoramento e o sync diário voltam sozinhos. O Android pode atrasar esse reinício para poupar bateria — desativar a otimização de bateria deste app torna a recuperação mais rápida e fiável.</string>
+    <string name="battery_opt_status_ok">Otimização de bateria desativada para este app — recuperação ativa.</string>
+    <string name="battery_opt_status_off">Otimização de bateria ativa — o Android pode atrasar o reinício do monitoramento.</string>
+    <string name="battery_opt_request">Desativar otimização de bateria</string>
+    <string name="battery_opt_failed">Não consegui abrir essa tela — procure "otimização de bateria" nas definições do Android.</string>
 
     <!-- Compatibilidade do save PC ↔ Android (1.0) -->
     <string name="compat_ok">Save compatível PC ↔ Android</string>

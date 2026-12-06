@@ -312,8 +312,24 @@
    "source": "recomphaven.com",
    "url": "https://recomphaven.com",
    "verified": false
+  },
+  {
+   "android_package": "com.botwrecomp.android",
+   "android_save_path": "/storage/emulated/0/Android/data/com.botwrecomp.android/files",
+   "compatibility_note": "Compatibilidade do save não verificada — não sincronizar sem confirmar o formato do save. Subdiretório exato do save dentro de files/ ainda por confirmar no aparelho; sincronizar files/ inteiro copiaria os dados do jogo (~16 GB).",
+   "id": "breath-of-the-wild",
+   "name": "The Legend of Zelda: Breath of the Wild (Savage Wind Recomp / BOTWRecompAndroid)",
+   "note": "a confirmar — subdiretório de save no Android",
+   "pc_process_names": [
+    "savagewind.exe"
+   ],
+   "pc_save_rel": "save",
+   "save_compatibility": "unknown",
+   "source": "github.com/mamcjr/BOTWRecompAndroid",
+   "url": "https://github.com/mamcjr/BOTWRecompAndroid",
+   "verified": false
   }
  ],
- "updated": "2026-12-05",
+ "updated": "2026-12-06",
  "version": 1
 }

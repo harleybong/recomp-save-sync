@@ -29,6 +29,20 @@
             android:textColor="@color/secondary"
             android:textSize="14sp" />
 
+        <!-- Aviso de atualização (1.1.0): só aparece quando há
+             versão nova — toque abre as Configurações. -->
+        <TextView
+            android:id="@+id/tvUpdateBanner"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:background="@drawable/card_background"
+            android:padding="12dp"
+            android:textColor="@color/accent"
+            android:textSize="13sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
         <!-- Ligação: PC + Shizuku (toque abre a tela de ligação). -->
         <LinearLayout
             android:id="@+id/cardConnection"
@@ -158,6 +172,16 @@
                 android:text="@string/log_title"
                 android:textColor="@color/accent"
                 android:textSize="13sp" />
+
+            <Button
+                android:id="@+id/btnSettings"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="@android:color/transparent"
+                android:text="@string/btn_settings"
+                android:textColor="@color/accent"
+                android:textSize="13sp" />
         </LinearLayout>
 
         <!-- Sync diário das 06:00 (1.0) -->
@@ -212,12 +236,12 @@
         </LinearLayout>
 
         <Button
-            android:id="@+id/btnDetectedGames"
+            android:id="@+id/btnChooseGame"
             android:layout_width="match_parent"
             android:layout_height="48dp"
             android:layout_marginTop="12dp"
             android:background="@drawable/btn_outline"
-            android:text="@string/btn_detected_games"
+            android:text="@string/btn_choose_game"
             android:textColor="@color/accent"
             android:textSize="14sp"
             android:textStyle="bold" />

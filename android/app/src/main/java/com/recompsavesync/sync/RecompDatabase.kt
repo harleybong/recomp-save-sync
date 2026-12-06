@@ -91,9 +91,6 @@ object RecompDatabase {
     fun byId(ctx: Context, id: String): Entry? =
         load(ctx).firstOrNull { it.id == id }
 
-    fun byPackage(ctx: Context, pkg: String): Entry? =
-        load(ctx).firstOrNull { it.androidPackage == pkg }
-
     /** O pacote está instalado neste aparelho? (nunca lança exceção.) */
     fun isInstalled(ctx: Context, pkg: String): Boolean = try {
         ctx.packageManager.getPackageInfo(pkg, 0)
