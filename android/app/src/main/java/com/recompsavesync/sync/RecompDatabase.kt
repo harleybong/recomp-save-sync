@@ -113,6 +113,6 @@ object RecompDatabase {
         pcProcessNames = entry.pcProcessNames,
         include = listOf("*"),
         enabled = enabled,
-        note = if (!entry.hasKnownSavePath) "caminho do save a confirmar" else "",
+        note = if (!entry.hasKnownSavePath) RecompaCatalog.NOTE_PATH_TO_CONFIRM else "",
     )
 }

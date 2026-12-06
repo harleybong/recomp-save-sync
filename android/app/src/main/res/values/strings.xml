@@ -49,6 +49,7 @@
     <string name="usage_title">Acesso de uso</string>
     <string name="usage_hint">Serve para o app saber quando o jogo abre e fecha, e sincronizar ao fechar.</string>
     <string name="btn_save">Salvar</string>
+    <string name="game_saved">Jogo salvo: %1$s</string>
     <string name="btn_cancel">Cancelar</string>
     <string name="pc_found">PC encontrado: %1$s</string>
     <string name="pc_not_found">Nenhum PC encontrado — verifique se estão na mesma Wi-Fi e digite o IP.</string>

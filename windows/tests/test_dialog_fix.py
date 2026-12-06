@@ -194,3 +194,66 @@ def test_dialogo_escape_liberta_grab():
     finally:
         tk.Toplevel.wait_window = _orig_wait
         root.destroy()
+
+
+@NEEDS_DISPLAY
+def test_dialogo_salvar_sem_pasta_mostra_erro_e_nao_fecha():
+    """Correção 1.1.1 (Salvar "não faz nada"): guardar sem a pasta do
+    jogo deixava o jogo invisível na home (filtro 1.1.1) e o diálogo
+    fechava sem nada acontecer. Agora o Salvar sem pasta mostra o
+    erro no diálogo e não fecha."""
+    import tkinter as tk
+
+    root = tk.Tk()
+    root.withdraw()
+    seen = {}
+
+    def click_save():
+        dlgs = [w for w in root.winfo_children()
+                if w.winfo_class() == "Toplevel"]
+        if not dlgs:
+            root.after(100, click_save)
+            return
+        dlg = dlgs[0]
+        seen["dlg"] = dlg
+
+        def walk(w):
+            for ch in w.winfo_children():
+                yield ch
+                yield from walk(ch)
+
+        # Preenche só o nome (primeiro Entry); a pasta fica vazia.
+        entries = [w for w in walk(dlg) if w.winfo_class() == "Entry"]
+        assert entries, "diálogo sem campos"
+        entries[0].delete(0, "end")
+        entries[0].insert(0, "Jogo Teste")
+        buttons = {w.cget("text"): w for w in walk(dlg)
+                   if w.winfo_class() in ("Button", "TButton")}
+        buttons["Salvar"].invoke()
+        # O diálogo continua aberto (não fechou) e o erro fala da pasta.
+        root.after(200, check_error)
+
+    def check_error():
+        dlg = seen["dlg"]
+        assert dlg.winfo_exists(), "o diálogo fechou sem pasta"
+        texts = []
+
+        def walk(w):
+            for ch in w.winfo_children():
+                if ch.winfo_class() in ("Label", "TLabel"):
+                    try:
+                        texts.append(ch.cget("text"))
+                    except tk.TclError:
+                        pass
+                walk(ch)
+
+        walk(dlg)
+        assert any("pasta do jogo" in (t or "") for t in texts), texts
+        dlg.destroy()
+
+    root.after(200, click_save)
+    try:
+        data = app_mod._game_dialog(root, "Adicionar jogo", None)
+        assert data is None, "guardou sem pasta do jogo"
+    finally:
+        root.destroy()

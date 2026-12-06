@@ -27,6 +27,11 @@ import java.net.URL
  */
 object RecompaCatalog {
 
+    /** Nota dos jogos do catálogo sem caminho de save confirmado —
+     *  o jogo entra desativado e só sincroniza depois de o caminho
+     *  ser confirmado na tela de edição (ver AddGameActivity). */
+    const val NOTE_PATH_TO_CONFIRM = "caminho do save a confirmar"
+
     /** URLs do catálogo, por ordem — as mesmas do Recompa
      *  (`core/.../core/net/Servers.kt`, CATALOG). */
     val URLS = listOf(
@@ -193,6 +198,6 @@ object RecompaCatalog {
         pcProcessNames = emptyList(),
         include = listOf("*"),
         enabled = false,
-        note = "caminho do save a confirmar",
+        note = NOTE_PATH_TO_CONFIRM,
     )
 }

@@ -51,6 +51,7 @@
     <string name="usage_title">Usage access</string>
     <string name="usage_hint">Lets the app know when the game opens and closes, and sync when it closes.</string>
     <string name="btn_save">Save</string>
+    <string name="game_saved">Game saved: %1$s</string>
     <string name="btn_cancel">Cancel</string>
     <string name="pc_found">PC found: %1$s</string>
     <string name="pc_not_found">No PC found — check that both are on the same Wi-Fi, then type the IP.</string>

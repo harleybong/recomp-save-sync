@@ -427,6 +427,12 @@ STRINGS: dict[str, dict[str, str]] = {
     "game.cancel": {"pt": "Cancelar", "en": "Cancel"},
     "game.name_required": {"pt": "Dê um nome ao jogo para salvar.",
                            "en": "Give the game a name to save."},
+    "game.folder_required": {"pt": "Escolha a pasta do jogo no PC para "
+                                   "salvar — sem ela o jogo não aparece na "
+                                   "tela inicial.",
+                             "en": "Choose the game folder on the PC to "
+                                   "save — without it the game will not show "
+                                   "on the home screen."},
     # -- diálogo da Wi-Fi ---------------------------------------------------
     "wifi.title": {"pt": "Wi-Fi permitida", "en": "Allowed Wi-Fi"},
     "wifi.heading": {"pt": "Em que Wi-Fi o sync pode correr?",

@@ -13,6 +13,7 @@ import com.recompsavesync.sync.GameProfile
 import com.recompsavesync.sync.GameProfiles
 import com.recompsavesync.sync.LocaleHelper
 import com.recompsavesync.sync.LogStore
+import com.recompsavesync.sync.RecompaCatalog
 import com.recompsavesync.sync.normalizeSavePath
 import java.util.Locale
 
@@ -111,27 +112,39 @@ class AddGameActivity : AppCompatActivity() {
             }
             val id = existing?.gameId ?: name.lowercase(Locale.US)
                 .replace(Regex("[^a-z0-9]+"), "-").trim('-')
+            val savedPath = etAndroidPath.text.toString().trim()
+            // Confirmar o caminho do save (1.1.1, correção): um jogo
+            // vindo do catálogo entra desativado com a nota "caminho do
+            // save a confirmar" — ao guardar com o caminho preenchido,
+            // o caminho fica confirmado: o jogo é ativado e a nota sai.
+            // Antes, o guardar preservava desativado + nota, por isso
+            // "Salvar" não fazia nada de visível: o jogo continuava
+            // invisível (e a home nem o mostrava — ver MainActivity).
+            val pathConfirmed = existing?.note ==
+                RecompaCatalog.NOTE_PATH_TO_CONFIRM && savedPath.isNotBlank()
             val profile = GameProfile(
                 gameId = id,
                 name = name,
-                androidSavePath = etAndroidPath.text.toString().trim(),
+                androidSavePath = savedPath,
                 androidPackage = etPackage.text.toString().trim(),
                 pcSaveRel = etPcRel.text.toString().trim(),
                 pcProcessNames = etPcProc.text.toString().split(",")
                     .map { it.trim() }.filter { it.isNotEmpty() },
                 include = etInclude.text.toString().split(",")
                     .map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty { listOf("*") },
-                enabled = existing?.enabled ?: true,
+                enabled = if (pathConfirmed) true else (existing?.enabled ?: true),
                 // A nota de deteção ("caminho do save a confirmar")
-                // sobrevive à edição — só sai quando o caminho for
-                // confirmado (ver RecompDatabase).
-                note = existing?.note ?: "",
+                // sai quando o caminho é confirmado (ver acima).
+                note = if (pathConfirmed) "" else (existing?.note ?: ""),
             )
             val prefs = MainActivity.prefs(this)
             val list = if (existing == null) games + profile
             else games.map { if (it.gameId == existing!!.gameId) profile else it }
             GameProfiles.save(prefs, list)
             LogStore.log("Jogo salvo: ${profile.name}")
+            Toast.makeText(this,
+                getString(R.string.game_saved, profile.name),
+                Toast.LENGTH_LONG).show()
             finish()
         }
     }

@@ -671,23 +671,36 @@ class App:
     def is_installed(self, entry: dict) -> bool:
         """O jogo está instalado neste PC? (Home, 1.1.1.)
 
-        Instalado = pasta do jogo configurada e existente no disco —
-        ou o executável do jogo encontrado dentro dela. Nunca lança
-        exceção: na dúvida, conta como não instalado e o cartão não
-        aparece na home (o jogo continua na biblioteca)."""
+        Instalado = pasta do jogo configurada e existente no disco,
+        o executável do jogo dentro dela, ou a pasta do save resolvida
+        existente e acessível — um jogo que sincroniza é um jogo
+        instalado, mesmo que a pasta do jogo na config esteja vazia
+        ou desatualizada (correção 1.1.1: o Wind Waker sumiu da home
+        apesar de sincronizar). Nunca lança exceção: na dúvida, conta
+        como não instalado e o cartão não aparece na home (o jogo
+        continua na biblioteca)."""
         folder = (entry.get("game_folder") or "").strip()
-        if not folder:
-            return False
-        folder_path = Path(folder)
+        profile = entry.get("profile")
+        if folder:
+            folder_path = Path(folder)
+            try:
+                if folder_path.is_dir():
+                    return True
+                for exe in (profile.pc_process_names if profile else []):
+                    if (folder_path / exe).is_file():
+                        return True
+            except Exception:  # noqa: BLE001 — caminho inválido, etc.
+                pass
+        # Pasta do save resolvida (ver pc_save_folder): se o save
+        # existe e é acessível, o jogo está instalado — é a pasta que
+        # o sync realmente usa. Cobre pc_save_rel absoluto com a
+        # pasta do jogo vazia ou desatualizada na config.
         try:
-            if folder_path.is_dir():
-                return True
-            profile = entry.get("profile")
-            for exe in (profile.pc_process_names if profile else []):
-                if (folder_path / exe).is_file():
+            if profile is not None:
+                if profile.pc_save_folder(folder).is_dir():
                     return True
         except Exception:  # noqa: BLE001 — caminho inválido, etc.
-            return False
+            pass
         return False
 
     def installed_entries(self) -> list[dict]:
@@ -1363,6 +1376,14 @@ def _game_dialog(parent, title: str, profile: GameProfile | None,
         name = fields["name"].get().strip()
         if not name:
             err_var.set(tr.t("game.name_required"))
+            return
+        # Pasta do jogo obrigatória (correção 1.1.1): guardar sem pasta
+        # deixava o jogo invisível na home (o filtro 1.1.1 esconde
+        # jogos sem pasta) e o utilizador via o diálogo fechar sem nada
+        # acontecer. O erro aparece no diálogo em vez de falhar em
+        # silêncio.
+        if not fields["game_folder"].get().strip():
+            err_var.set(tr.t("game.folder_required"))
             return
         gid = fields["game_id"].get().strip() or _slug(name)
         result = {
@@ -2435,13 +2456,19 @@ def run_gui(app: App, single=None, start_hidden: bool = False):
         Antes, isto só guardava e pedia "reinicie o app para aplicar
         mudanças de jogos/pastas". Agora os serviços (watcher/reconciler)
         do jogo são parados e ligados de novo com a pasta e os processos
-        novos, e o cartão atualiza na hora.
+        novos, e o cartão atualiza na hora. Se a aplicação da config
+        falhar, o erro fica no Registro — mas a tela redesenha-se e a
+        confirmação aparece na mesma (correção 1.1.1: o Salvar nunca
+        pode parecer não ter feito nada).
         """
         app.save()
-        if game_id:
-            app.restart_game_services(game_id)
-        else:
-            app.restart_all_game_services()
+        try:
+            if game_id:
+                app.restart_game_services(game_id)
+            else:
+                app.restart_all_game_services()
+        except Exception as exc:  # noqa: BLE001 — nunca esconder o Salvar
+            app.log(f"[app] erro ao aplicar a config: {exc}")
         render_all()
         if note:
             flash_status(note)

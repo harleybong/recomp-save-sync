@@ -29,6 +29,17 @@
     <queries>
         <package android:name="rikka.shizuku" />
         <package android:name="moe.shizuku.privileged.api" />
+        <!-- Ver os jogos instalados (correção 1.1.1): no Android 11+
+             o PackageManager só vê pacotes declarados aqui — sem esta
+             entrada, getPackageInfo() de um jogo dizia sempre "não
+             instalado" (mesmo com o jogo instalado), e a home escondia
+             jogos que sincronizam normalmente. Jogos recompilados são
+             lançáveis, por isso a consulta por intent de launcher
+             cobre-os a todos sem listar pacotes um a um. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
     </queries>
 
     <application

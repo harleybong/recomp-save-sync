@@ -238,6 +238,10 @@ class MainActivity : AppCompatActivity() {
             refreshConnection()
             refreshLastDailySync()
             renderGames()
+            // A deteção completa de instalado (pasta via Shizuku) corre
+            // em 2º plano e redesenha a home quando chega — sem ela, um
+            // jogo que sincroniza podia ficar escondido (1.1.1).
+            refreshInstalledCache()
             // Atualização (1.1.0): verifica no máximo uma vez por dia.
             checkForUpdates()
             // Se o PC já escolheu/fez o sync inicial, este lado segue
@@ -495,16 +499,57 @@ class MainActivity : AppCompatActivity() {
     }
 
     // -- cartões dos jogos ----------------------------------------------
-    /** Home (1.1.1): o jogo está instalado neste aparelho?
-     *  Instalado = pacote instalado (PackageManager, o mesmo
-     *  conceito do selo "Instalado" da tela "Escolher jogo") ou
-     *  pasta de saves existente. Nunca lança exceção. */
-    private fun isInstalledOnDevice(game: GameProfile): Boolean {
+    /** Cache da deteção de instalado por jogo (ver refreshInstalledCache).
+     *  A verificação da pasta de saves via Shizuku não pode correr na
+     *  thread principal (ShizukuShell.getService lança logo se o serviço
+     *  ainda estiver a ligar) — por isso a cache é preenchida em 2º
+     *  plano e a home redesenha-se quando chega. Sem cache, usa-se só
+     *  a verificação do pacote (rápida e segura na thread principal). */
+    private var installedCache: Map<String, Boolean> = emptyMap()
+
+    /** Recalcula em 2º plano que jogos estão instalados e redesenha a
+     *  home quando termina. Chamado no onResume (depois do primeiro
+     *  desenho, que usa só o pacote) e sempre que a lista muda. */
+    private fun refreshInstalledCache() {
+        val snapshot = games.toList()
+        Thread {
+            val result = snapshot.associate { game ->
+                game.gameId to isInstalledOnDeviceFull(game)
+            }
+            runOnUiThread {
+                installedCache = result
+                renderGames()
+            }
+        }.start()
+    }
+
+    /** Deteção completa de instalado (só fora da thread principal).
+     *  Instalado = pacote instalado OU pasta de saves existente via
+     *  Shizuku — o mesmo teste que o sync usa. File.exists() NÃO serve
+     *  aqui: no Android 13+ uma app não vê dentro de Android/data de
+     *  outra app, por isso devolvia sempre falso e a home escondia
+     *  jogos que sincronizam (ex.: Wind Waker, 1.1.1). Nunca lança
+     *  exceção: sem Shizuku ou sem pasta, conta como não instalado. */
+    private fun isInstalledOnDeviceFull(game: GameProfile): Boolean {
         if (game.androidPackage.isNotBlank() &&
             RecompDatabase.isInstalled(this, game.androidPackage)
         ) return true
-        return game.androidSavePath.isNotBlank() &&
-            java.io.File(game.androidSavePath).exists()
+        if (game.androidSavePath.isBlank()) return false
+        return try {
+            ShizukuShell.folderExists(game.androidSavePath)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /** Home (1.1.1): o jogo está instalado neste aparelho?
+     *  Usa a cache do refreshInstalledCache quando existe; sem ela,
+     *  só a verificação do pacote (a pasta via Shizuku é verificada
+     *  em 2º plano — ver isInstalledOnDeviceFull). */
+    private fun isInstalledOnDevice(game: GameProfile): Boolean {
+        installedCache[game.gameId]?.let { return it }
+        return game.androidPackage.isNotBlank() &&
+            RecompDatabase.isInstalled(this, game.androidPackage)
     }
 
     private fun renderGames() {

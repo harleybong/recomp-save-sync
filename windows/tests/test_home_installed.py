@@ -86,3 +86,67 @@ def test_game_entries_continua_com_todos_os_jogos(tmp_path):
     ])
     assert len(app.game_entries()) == 2
     assert len(app.installed_entries()) == 1
+
+
+def _app_custom(tmp_path: Path, games: list[dict],
+                custom: list[dict]) -> App:
+    cfg = {
+        "games": games,
+        "custom_games": custom,
+        "port": 0,
+        "token": "teste",
+        "store_root": str(tmp_path / "store"),
+        "backup_root": str(tmp_path / "bk"),
+        "theme": "light",
+    }
+    (tmp_path / "config.json").write_text(json.dumps(cfg), encoding="utf-8")
+    app = App(config_path=tmp_path / "config.json")
+    app.log = lambda msg: None  # noqa: E731
+    return app
+
+
+def test_is_installed_save_existente_com_pasta_desatualizada(tmp_path):
+    """Correção 1.1.1 (Wind Waker sumiu da home): um jogo que
+    sincroniza é um jogo instalado — se a pasta do save resolvida
+    existe, conta como instalado mesmo com a pasta do jogo na config
+    vazia ou apagada."""
+    save = tmp_path / "saves" / "user"
+    save.mkdir(parents=True)
+    custom = [{
+        "game_id": "jogo-teste",
+        "name": "Jogo Teste",
+        "pc_save_rel": str(save),  # absoluto: resolve sem a pasta do jogo
+        "android_save_path": "",
+        "android_package": "",
+        "pc_process_names": [],
+        "enabled": True,
+    }]
+    app = _app_custom(tmp_path, [
+        {"game_id": "jogo-teste", "enabled": True,
+         "game_folder": str(tmp_path / "pasta-apagada")},
+    ], custom)
+    (entry,) = app.game_entries()
+    assert app.is_installed(entry) is True
+    assert len(app.installed_entries()) == 1
+
+
+def test_is_installed_save_relativo_existente_com_pasta_vazia(
+        tmp_path, monkeypatch):
+    """Pasta do jogo vazia, mas o save existe no caminho relativo
+    (mesma resolução que o sync usa): instalado."""
+    (tmp_path / "data" / "save" / "user").mkdir(parents=True)
+    monkeypatch.chdir(tmp_path)
+    custom = [{
+        "game_id": "jogo-teste",
+        "name": "Jogo Teste",
+        "pc_save_rel": "data/save/user",
+        "android_save_path": "",
+        "android_package": "",
+        "pc_process_names": [],
+        "enabled": True,
+    }]
+    app = _app_custom(tmp_path, [
+        {"game_id": "jogo-teste", "enabled": True, "game_folder": ""},
+    ], custom)
+    (entry,) = app.game_entries()
+    assert app.is_installed(entry) is True
