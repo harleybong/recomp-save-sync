@@ -67,12 +67,24 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: cd android && ./gradlew assembleRelease
+      # Renomear o APK (1.1.2): o release sai como
+      # Recomp-Save-Sync-1.1.2.apk, no mesmo padrão do instalador do
+      # Windows (Recomp-Save-Sync-Setup-1.1.2.exe). A versão é lida do
+      # versionName do build.gradle.kts, para não ficar fixa aqui.
+      # Sem assinatura o Gradle gera app-release-unsigned.apk; com
+      # assinatura gera app-release.apk — o glob cobre os dois casos.
+      - name: Renomear APK
+        run: |
+          VERSION=$(grep -oP 'versionName = "\K[^"]+' android/app/build.gradle.kts)
+          APK=$(ls android/app/build/outputs/apk/release/app-release*.apk | head -n 1)
+          mv "$APK" "android/app/build/outputs/apk/release/Recomp-Save-Sync-${VERSION}.apk"
+          ls android/app/build/outputs/apk/release/
 
       - name: Enviar APK final como artefato
         uses: actions/upload-artifact@v4
         with:
           name: Recomp-Save-Sync-Android
-          path: android/app/build/outputs/apk/release/app-release.apk
+          path: android/app/build/outputs/apk/release/Recomp-Save-Sync-*.apk
 
   windows:
     name: Windows Setup
