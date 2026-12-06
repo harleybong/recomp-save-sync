@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import locale
 import os
-import sys
 
 DEFAULT_LANGUAGE = "pt"
 AUTO = "auto"
@@ -42,10 +41,15 @@ def detect_system_language() -> str:
 
     1. `locale.getlocale()` e as variáveis de ambiente (LANGUAGE, LC_ALL,
        LC_MESSAGES, LANG) — funciona no Windows e no Linux.
-    2. No Windows, se nada disto disser nada, o LANGID da UI do
-       utilizador (GetUserDefaultUILanguage): 0x16 = português,
-       0x09 = inglês.
-    3. Em último caso, português.
+    2. Em último caso, português (o padrão).
+
+    Nota: houve um ramo que lia o LANGID da UI do Windows
+    (GetUserDefaultUILanguage) quando o locale não dizia nada, mas ele
+    fazia o idioma efetivo depender da UI do Windows em vez da regra
+    documentada ("noutro idioma, cai para português") e quebrava os
+    testes num Windows em inglês — por isso foi removido. Na prática o
+    locale do Windows quase nunca é silencioso, por isso nada muda
+    para o utilizador normal.
     """
     try:
         code = _primary_from_locale_name(locale.getlocale()[0])
@@ -57,15 +61,6 @@ def detect_system_language() -> str:
         code = _primary_from_locale_name(os.environ.get(var))
         if code:
             return code
-    if sys.platform == "win32":
-        try:
-            import ctypes
-
-            langid = ctypes.windll.kernel32.GetUserDefaultUILanguage()
-            primary = langid & 0x3FF
-            return {0x09: "en", 0x16: "pt"}.get(primary, DEFAULT_LANGUAGE)
-        except Exception:  # noqa: BLE001 — fallback para português
-            pass
     return DEFAULT_LANGUAGE
 
 

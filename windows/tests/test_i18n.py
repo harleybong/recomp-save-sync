@@ -112,6 +112,33 @@ def test_available_languages_tem_pt_e_en():
     assert langs["pt"] == "Português"
 
 
+def test_detect_system_language_ignora_langid_ingles_no_windows(monkeypatch):
+    """Regressão (build 1.1.0, 2ª tentativa): num Windows em inglês, um
+    locale sem suporte (ou ausente) cai para português — o LANGID da UI
+    do Windows não pode sobrepor a regra documentada ("noutro idioma,
+    cai para português"). No runner do CI (windows-latest, en-US) isto
+    falhava: devolvia "en" em vez de "pt"."""
+    import ctypes
+    import types
+
+    class _FakeKernel32:
+        def GetUserDefaultUILanguage(self):
+            return 0x0409  # en-US
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(ctypes, "windll",
+                        types.SimpleNamespace(kernel32=_FakeKernel32()),
+                        raising=False)
+    for var in ("LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setattr("recomp_sync.i18n.locale.getlocale",
+                        lambda: ("de_DE", "UTF-8"))
+    assert detect_system_language() == "pt"
+    monkeypatch.setattr("recomp_sync.i18n.locale.getlocale",
+                        lambda: (None, None))
+    assert detect_system_language() == "pt"
+
+
 def test_get_translator_respeita_a_config():
     assert get_translator("pt").lang == "pt"
     assert get_translator("en").lang == "en"

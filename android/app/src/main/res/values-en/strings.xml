@@ -127,13 +127,13 @@
 
     <!-- Initial sync — choose the first-sync source -->
     <string name="status_awaiting_initial">Choose the source</string>
-    <string name="note_choose_initial">Choose which device the first sync's save comes from.</string>
+    <string name="note_choose_initial">Choose which device the first sync\'s save comes from.</string>
     <string name="note_awaiting_pc">Waiting for the PC to do the first sync.</string>
-    <string name="note_awaiting_phone">Waiting for this phone's save to be sent.</string>
+    <string name="note_awaiting_phone">Waiting for this phone\'s save to be sent.</string>
     <string name="btn_choose_initial">Choose source</string>
     <string name="btn_send_phone">SEND PHONE SAVE</string>
-    <string name="initial_title">Where does the first sync's save come from?</string>
-    <string name="initial_message">Choose the device holding the save that counts — your current progress. The other side's save is kept in a backup before being replaced: nothing is deleted without a backup. After this choice, later syncs decide on their own by newest save.</string>
+    <string name="initial_title">Where does the first sync\'s save come from?</string>
+    <string name="initial_message">Choose the device holding the save that counts — your current progress. The other side\'s save is kept in a backup before being replaced: nothing is deleted without a backup. After this choice, later syncs decide on their own by newest save.</string>
     <string name="initial_from_pc">Start from the PC</string>
     <string name="initial_from_phone">Start from the phone</string>
     <string name="initial_chosen_pc">Source saved: PC. Do the first sync on the PC.</string>
