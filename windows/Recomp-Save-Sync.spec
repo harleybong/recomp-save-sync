@@ -10,13 +10,16 @@ Ou rode build-installer.bat, que faz tudo (PyInstaller + Inno Setup).
 Notas:
 - --onefile --windowed: um só .exe, sem janela de consola.
 - O app usa APP_DIR = pasta do .exe quando empacotado (ver app.py,
-  _app_dir()), por isso config.json, store/ e save-backups/ ficam ao
-  lado do .exe instalado, não na pasta temporária _MEIPASS.
-- O pacote wwhd_sync é incluído explicitamente (hiddenimports) para o
-  PyInstaller não deixar nenhum módulo de fora.
+  _app_dir()) só como pasta de instalação (só de leitura). Os dados
+  graváveis (config.json, store/, save-backups/) vivem em
+  %APPDATA%\\Recomp Save Sync (ver recomp_sync/paths.py, 1.0.1),
+  nunca ao lado do .exe — Program Files não é gravável por um
+  utilizador normal.
+- O pacote recomp_sync é incluído explicitamente (hiddenimports) para o
+  PyInstaller não deixar nenhum módulo de fora (inclui paths.py).
 - Não há dados a embutir (datas vazio): config.json de exemplo e README
   vão junto no instalador Inno Setup, não dentro do .exe. Exceção: a
-  base de recomps (wwhd_sync/recomps.json) vai dentro do .exe, porque
+  base de recomps (recomp_sync/recomps.json) vai dentro do .exe, porque
   a janela "Base de recomps" lê-na em tempo de execução.
 """
 
@@ -26,20 +29,21 @@ a = Analysis(
     ["app.py"],
     pathex=["."],
     binaries=[],
-    datas=[("wwhd_sync/recomps.json", "wwhd_sync")],
+    datas=[("recomp_sync/recomps.json", "recomp_sync")],
     hiddenimports=[
-        "wwhd_sync",
-        "wwhd_sync.autostart",
-        "wwhd_sync.daily",
-        "wwhd_sync.discovery",
-        "wwhd_sync.initial",
-        "wwhd_sync.profiles",
-        "wwhd_sync.reconciler",
-        "wwhd_sync.server",
-        "wwhd_sync.single_instance",
-        "wwhd_sync.sync_core",
-        "wwhd_sync.tray",
-        "wwhd_sync.watcher",
+        "recomp_sync",
+        "recomp_sync.autostart",
+        "recomp_sync.daily",
+        "recomp_sync.discovery",
+        "recomp_sync.initial",
+        "recomp_sync.paths",
+        "recomp_sync.profiles",
+        "recomp_sync.reconciler",
+        "recomp_sync.server",
+        "recomp_sync.single_instance",
+        "recomp_sync.sync_core",
+        "recomp_sync.tray",
+        "recomp_sync.watcher",
         "pystray",
         "PIL",
         "PIL.Image",
