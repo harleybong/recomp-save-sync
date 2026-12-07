@@ -24,6 +24,10 @@ import java.util.concurrent.TimeUnit
  *  sem o serviço — o WorkManager persiste o trabalho entre mortes
  *  do processo e reinícios do celular, e reagenda-o sozinho.
  *
+ *  No modo "só o PC dispara" (1.1.3) ele deixa de ser rede de
+ *  segurança e passa a ser o sync principal: a visita periódica
+ *  ao PC, no intervalo escolhido nas Configurações.
+ *
  *  Faz o mesmo que a descoberta do serviço: broadcast UDP na LAN,
  *  guarda o IP do PC e sincroniza os jogos ativados (mais recente
  *  por mtime, com backup), sempre com o jogo fechado. Se o sync
@@ -116,16 +120,48 @@ class DiscoveryWorker(ctx: Context, params: WorkerParameters) :
         ForegroundCheck.anyForeground(ctx, games.map { it.androidPackage }.toSet())
 }
 
-/** Agenda a descoberta periódica (trabalho único, de 30 em 30 min).
- *  Só corre com rede sem medição (Wi-Fi) e sem bateria baixa. */
+/** Agenda a descoberta periódica / visita ao PC (trabalho único).
+ *  Sem o modo só-PC: de 30 em 30 min (1.1.0). Com o modo só-PC
+ *  (1.1.3): o celular deixa de vigiar em contínuo e só visita o PC
+ *  no intervalo escolhido nas Configurações (15 min a 24 h) — é
+ *  essa visita que sincroniza os jogos. Só corre com rede sem
+ *  medição (Wi-Fi) e sem bateria baixa. */
 object DiscoveryScheduler {
     const val UNIQUE_NAME = "discovery-30min"
+    /** Intervalo fixo sem o modo só-PC (1.1.0). */
     const val INTERVAL_MINUTES = 30L
+    /** Modo "só o PC dispara o sync" (1.1.3). */
+    const val KEY_PC_TRIGGER = "pc_trigger_mode"
+    /** Intervalo da visita ao PC no modo só-PC, em minutos. */
+    const val KEY_CHECKIN_INTERVAL_MIN = "checkin_interval_min"
+    /** Intervalos que as Configurações oferecem — o WorkManager
+     *  não aceita trabalho periódico com menos de 15 min. */
+    val ALLOWED_INTERVALS = setOf(15L, 30L, 60L, 360L, 720L, 1440L)
+
+    fun isPcTriggerMode(ctx: Context): Boolean =
+        MainActivity.prefs(ctx).getBoolean(KEY_PC_TRIGGER, false)
+
+    fun setPcTriggerMode(ctx: Context, enabled: Boolean) {
+        MainActivity.prefs(ctx).edit().putBoolean(KEY_PC_TRIGGER, enabled).apply()
+    }
+
+    /** Intervalo da visita ao PC (min); fora da lista, vale 15. */
+    fun checkinIntervalMin(ctx: Context): Long {
+        val minutes = MainActivity.prefs(ctx).getLong(KEY_CHECKIN_INTERVAL_MIN, 15L)
+        return if (minutes in ALLOWED_INTERVALS) minutes else 15L
+    }
+
+    fun setCheckinIntervalMin(ctx: Context, minutes: Long) {
+        val safe = if (minutes in ALLOWED_INTERVALS) minutes else 15L
+        MainActivity.prefs(ctx).edit().putLong(KEY_CHECKIN_INTERVAL_MIN, safe).apply()
+    }
 
     fun schedule(ctx: Context) {
         try {
+            val interval = if (isPcTriggerMode(ctx)) checkinIntervalMin(ctx)
+            else INTERVAL_MINUTES
             val request = PeriodicWorkRequestBuilder<DiscoveryWorker>(
-                INTERVAL_MINUTES, TimeUnit.MINUTES,
+                interval, TimeUnit.MINUTES,
             )
                 .setConstraints(
                     Constraints.Builder()
@@ -135,8 +171,11 @@ object DiscoveryScheduler {
                 )
                 .addTag("discovery")
                 .build()
+            // UPDATE (não KEEP): trocar o intervalo nas Configurações
+            // tem de substituir o trabalho agendado — com KEEP, o
+            // trabalho antigo continuava com o intervalo anterior.
             WorkManager.getInstance(ctx).enqueueUniquePeriodicWork(
-                UNIQUE_NAME, ExistingPeriodicWorkPolicy.KEEP, request)
+                UNIQUE_NAME, ExistingPeriodicWorkPolicy.UPDATE, request)
         } catch (e: Exception) {
             LogStore.log("Não consegui agendar a descoberta periódica: ${e.message}")
         }
