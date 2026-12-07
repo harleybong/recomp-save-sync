@@ -205,8 +205,14 @@ class MainActivity : AppCompatActivity() {
         // Ao abrir este app NÃO se sincroniza nada (ver comentário da classe).
     }
 
-    /** Arranca o serviço de monitoramento — sem nunca derrubar o app. */
+    /** Arranca o serviço de monitoramento — sem nunca derrubar o app.
+     *  Correção (1.1.6): com o modo "só o PC dispara" ligado, o
+     *  serviço nem é arrancado — arrancá-lo para ele se parar logo
+     *  dá ForegroundServiceDidNotStartInTimeException e fecha o app
+     *  (crash 07/12 14:41:57). A visita periódica ao PC
+     *  (DiscoveryWorker) continua a fazer o sync. */
     private fun startMonitorService() {
+        if (DiscoveryScheduler.isPcTriggerMode(this)) return
         try {
             ContextCompat.startForegroundService(
                 this, Intent(this, GameMonitorService::class.java))
