@@ -122,7 +122,7 @@ from recomp_sync.sync_core import (
 from recomp_sync.watcher import GameWatcher, is_process_running
 from recomp_sync.wifi import current_ssid, normalize_allowed_wifis, wifi_allowed
 
-APP_VERSION = "1.1.5"
+APP_VERSION = "1.1.6"
 
 
 def _app_dir() -> Path:
