@@ -149,7 +149,22 @@ class GameMonitorService : Service() {
         // (DiscoveryWorker). Se o serviço arrancar na mesma (abertura
         // do app, boot), para-se logo, sem ligar o poll nem a
         // notificação — é isto que poupa a bateria.
+        // Correção (1.1.6): NUNCA parar antes do startForeground().
+        // Um serviço arrancado por startForegroundService() TEM de
+        // chamar startForeground() — parar antes dá
+        // ForegroundServiceDidNotStartInTimeException e mata o app
+        // inteiro (mesmo processo da tela). Foi o crash da 1.1.3/
+        // 1.1.4 com o modo só-PC ligado (ver crash-log 07/12
+        // 14:41:57). Por isso a notificação liga-se primeiro e só
+        // depois se para. A MainActivity e o BootReceiver também já
+        // nem arrancam o serviço com o modo ligado.
         if (DiscoveryScheduler.isPcTriggerMode(this)) {
+            try {
+                createChannel()
+                startForeground(NOTIF_ID,
+                    notification("Só o PC dispara o sync."))
+            } catch (_: Exception) {
+            }
             stopSelf()
             return
         }
