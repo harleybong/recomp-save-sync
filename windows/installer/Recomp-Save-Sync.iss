@@ -1,4 +1,4 @@
-; Inno Setup — Recomp Save Sync 1.1.2 (Windows)
+; Inno Setup — Recomp Save Sync 1.1.3 (Windows)
 ;
 ; Compilar NO PC DO HARLEY (o .exe Windows não pode ser gerado nesta VM Linux):
 ;   1. Rode build-installer.bat (na pasta windows/) — ele gera
@@ -6,7 +6,7 @@
 ;      este .iss com o Inno Setup.
 ;   2. Ou, com o Inno Setup já instalado e o .exe já gerado:
 ;      ISCC.exe installer\Recomp-Save-Sync.iss
-;   O instalador sai em installer-output\Recomp-Save-Sync-Setup-1.1.2.exe
+;   O instalador sai em installer-output\Recomp-Save-Sync-Setup-1.1.3.exe
 ;
 ; O instalador NÃO abre portas no firewall sozinho. Na primeira vez que
 ; o app rodar, o Windows pode perguntar se libera o acesso na rede
@@ -85,7 +85,7 @@
 ;     instalação nova completa (pasta à escolha, tarefas, atalhos).
 
 #define MyAppName "Recomp Save Sync"
-#define MyAppVersion "1.1.2"
+#define MyAppVersion "1.1.3"
 #define MyAppPublisher "Recomp Save Sync"
 #define MyAppExeName "Recomp-Save-Sync.exe"
 
@@ -110,7 +110,7 @@ CloseApplications=yes
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin
 OutputDir=installer-output
-OutputBaseFilename=Recomp-Save-Sync-Setup-1.1.2
+OutputBaseFilename=Recomp-Save-Sync-Setup-1.1.3
 SetupIconFile=
 Compression=lzma2
 SolidCompression=yes
