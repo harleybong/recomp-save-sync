@@ -226,4 +226,16 @@
     <string name="battery_opt_status_off">Optimización de batería activa — Android puede retrasar el reinicio del monitoreo.</string>
     <string name="battery_opt_request">Desactivar optimización de batería</string>
     <string name="battery_opt_failed">No se pudo abrir esa pantalla — busca "optimización de batería" en los ajustes de Android.</string>
+
+    <!-- Solo el PC dispara la sincronización (1.1.3) -->
+    <string name="pc_trigger_title">Solo el PC dispara la sincronización</string>
+    <string name="pc_trigger_hint">Ahorro de batería: apaga el monitoreo continuo en el teléfono. El teléfono solo visita el PC de vez en cuando para sincronizar — la sincronización tras cerrar un juego en el teléfono puede tardar hasta el intervalo de la visita. El PC, siempre enchufado, sigue vigilando sus juegos.</string>
+    <string name="pc_trigger_label">Solo el PC dispara la sincronización</string>
+    <string name="checkin_label">Intervalo de la visita al PC</string>
+    <string name="checkin_15">Cada 15 minutos</string>
+    <string name="checkin_30">Cada 30 minutos</string>
+    <string name="checkin_60">Cada hora</string>
+    <string name="checkin_360">Cada 6 horas</string>
+    <string name="checkin_720">Cada 12 horas</string>
+    <string name="checkin_1440">Una vez al día</string>
 </resources>
