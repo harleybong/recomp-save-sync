@@ -225,4 +225,16 @@
     <string name="compat_warn_confirm">Entendo, ativar mesmo assim</string>
     <string name="compat_warn_sync_message">A compatibilidade do save de %1$s entre PC e Android não foi verificada — o formato do save pode ser diferente e o sync pode não funcionar ou estragar o save. Confirme o formato do save antes de sincronizar. Quer sincronizar mesmo assim?</string>
     <string name="compat_warn_sync_confirm">Entendo, sincronizar mesmo assim</string>
+
+    <!-- Só o PC dispara o sync (1.1.3) -->
+    <string name="pc_trigger_title">Só o PC dispara o sync</string>
+    <string name="pc_trigger_hint">Economia de bateria: desliga o monitoramento contínuo no celular. O celular só visita o PC de tempos em tempos para sincronizar — o sync ao fechar um jogo no celular passa a levar até o intervalo da visita. O PC, sempre na tomada, continua vigiando os jogos dele.</string>
+    <string name="pc_trigger_label">Só o PC dispara o sync</string>
+    <string name="checkin_label">Intervalo da visita ao PC</string>
+    <string name="checkin_15">A cada 15 minutos</string>
+    <string name="checkin_30">A cada 30 minutos</string>
+    <string name="checkin_60">De hora em hora</string>
+    <string name="checkin_360">A cada 6 horas</string>
+    <string name="checkin_720">A cada 12 horas</string>
+    <string name="checkin_1440">Uma vez por dia</string>
 </resources>
