@@ -106,6 +106,92 @@
                 android:textColor="@color/text" />
         </RadioGroup>
 
+        <!-- Só o PC dispara o sync (economia de bateria, 1.1.3) -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:text="@string/pc_trigger_title"
+            android:textColor="@color/text"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="@string/pc_trigger_hint"
+            android:textColor="@color/secondary"
+            android:textSize="13sp" />
+
+        <Switch
+            android:id="@+id/swPcTrigger"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/pc_trigger_label"
+            android:textColor="@color/text" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="@string/checkin_label"
+            android:textColor="@color/text"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <RadioGroup
+            android:id="@+id/rgCheckin"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/card_background"
+            android:padding="8dp">
+
+            <RadioButton
+                android:id="@+id/rbCheckin15"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/checkin_15"
+                android:textColor="@color/text" />
+
+            <RadioButton
+                android:id="@+id/rbCheckin30"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/checkin_30"
+                android:textColor="@color/text" />
+
+            <RadioButton
+                android:id="@+id/rbCheckin60"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/checkin_60"
+                android:textColor="@color/text" />
+
+            <RadioButton
+                android:id="@+id/rbCheckin360"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/checkin_360"
+                android:textColor="@color/text" />
+
+            <RadioButton
+                android:id="@+id/rbCheckin720"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/checkin_720"
+                android:textColor="@color/text" />
+
+            <RadioButton
+                android:id="@+id/rbCheckin1440"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/checkin_1440"
+                android:textColor="@color/text" />
+        </RadioGroup>
+
         <!-- Atualizações -->
         <TextView
             android:layout_width="wrap_content"
