@@ -42,6 +42,11 @@ import com.recompsavesync.ui.MainActivity
  *    novo chega antes de abrir o jogo. Se o sync diário das 06:00
  *    ficou pendente, este sync cobre-o (sem um segundo sync).
  *
+ *  Modo "só o PC dispara" (1.1.3): com ele ligado, este serviço
+ *  nem arranca (ver onCreate) — o sync fica por conta da visita
+ *  periódica ao PC (DiscoveryWorker), no intervalo escolhido nas
+ *  Configurações. É o modo de economia de bateria.
+ *
  *  Limitação conhecida: o UsageStats só registra o app em primeiro plano;
  *  se o Android matar este serviço, o sync automático para até o nosso
  *  app voltar a abrir. Nesse caso o botão manual "Sincronizar agora"
@@ -103,6 +108,15 @@ class GameMonitorService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        // Modo "só o PC dispara" (1.1.3): o monitoramento contínuo
+        // está desligado — o sync corre na visita periódica ao PC
+        // (DiscoveryWorker). Se o serviço arrancar na mesma (abertura
+        // do app, boot), para-se logo, sem ligar o poll nem a
+        // notificação — é isto que poupa a bateria.
+        if (DiscoveryScheduler.isPcTriggerMode(this)) {
+            stopSelf()
+            return
+        }
         // Se o foreground service não arrancar (Android 14+/One UI
         // pode recusar, ou a notificação falhar), o serviço morre
         // sozinho em vez de derrubar o processo inteiro do app —
