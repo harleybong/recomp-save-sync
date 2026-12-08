@@ -157,12 +157,16 @@ class GameMonitorService : Service() {
         // 1.1.4 com o modo só-PC ligado (ver crash-log 07/12
         // 14:41:57). Por isso a notificação liga-se primeiro e só
         // depois se para. A MainActivity e o BootReceiver também já
-        // nem arrancam o serviço com o modo ligado.
-        if (DiscoveryScheduler.isPcTriggerMode(this)) {
+        // nem arrancam o serviço com o modo ligado. O modo só manual
+        // (1.1.9) segue a mesma regra.
+        if (DiscoveryScheduler.isPcTriggerMode(this) ||
+            DiscoveryScheduler.isManualOnlyMode(this)) {
             try {
                 createChannel()
                 startForeground(NOTIF_ID,
-                    notification("Só o PC dispara o sync."))
+                    notification(if (DiscoveryScheduler.isManualOnlyMode(this))
+                        "Só sincronização manual."
+                    else "Só o PC dispara o sync."))
             } catch (_: Exception) {
             }
             stopSelf()
