@@ -198,6 +198,32 @@
                 android:textColor="@color/text" />
         </RadioGroup>
 
+        <!-- Só sincronizar manualmente (1.1.9) -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:text="@string/manual_only_title"
+            android:textColor="@color/text"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="@string/manual_only_hint"
+            android:textColor="@color/secondary"
+            android:textSize="13sp" />
+
+        <Switch
+            android:id="@+id/swManualOnly"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/manual_only_label"
+            android:textColor="@color/text" />
+
         <!-- Atualizações -->
         <TextView
             android:layout_width="wrap_content"
