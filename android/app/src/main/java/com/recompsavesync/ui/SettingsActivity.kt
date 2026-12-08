@@ -17,6 +17,7 @@ import androidx.core.content.ContextCompat
 import com.recompsavesync.BuildConfig
 import com.recompsavesync.R
 import com.recompsavesync.sync.ApkInstaller
+import com.recompsavesync.sync.DailySyncScheduler
 import com.recompsavesync.sync.DiscoveryScheduler
 import com.recompsavesync.sync.GameMonitorService
 import com.recompsavesync.sync.LocaleHelper
@@ -111,9 +112,13 @@ class SettingsActivity : AppCompatActivity() {
         val swPcTrigger = findViewById<Switch>(R.id.swPcTrigger)
         val rgCheckin = findViewById<RadioGroup>(R.id.rgCheckin)
         swPcTrigger.isChecked = DiscoveryScheduler.isPcTriggerMode(this)
+        // Com o modo só manual ligado, o modo só-PC e o intervalo
+        // da visita ficam desativados — nada roda em 2º plano.
+        swPcTrigger.isEnabled = !DiscoveryScheduler.isManualOnlyMode(this)
         rgCheckin.check(
             checkinRadioId(DiscoveryScheduler.checkinIntervalMin(this)))
-        setCheckinEnabled(rgCheckin, swPcTrigger.isChecked)
+        setCheckinEnabled(rgCheckin, swPcTrigger.isChecked &&
+            !DiscoveryScheduler.isManualOnlyMode(this))
         swPcTrigger.setOnCheckedChangeListener { _, checked ->
             DiscoveryScheduler.setPcTriggerMode(this, checked)
             setCheckinEnabled(rgCheckin, checked)
@@ -150,6 +155,43 @@ class SettingsActivity : AppCompatActivity() {
                 DiscoveryScheduler.setCheckinIntervalMin(this, minutes)
                 DiscoveryScheduler.ensureScheduled(this)
                 LogStore.log("Intervalo da visita ao PC: $minutes min.")
+            }
+        }
+
+        // Só sincronizar manualmente (1.1.9) — o app nunca roda em
+        // 2º plano: sem monitoramento, sem visita ao PC e sem sync
+        // diário. O sync só acontece ao tocar em Sincronizar com o
+        // app aberto. A troca aplica-se logo: ao ligar, o serviço
+        // para e os trabalhos periódicos são cancelados; ao
+        // desligar, tudo volta conforme as outras configurações.
+        val swManualOnly = findViewById<Switch>(R.id.swManualOnly)
+        swManualOnly.isChecked = DiscoveryScheduler.isManualOnlyMode(this)
+        swManualOnly.setOnCheckedChangeListener { _, checked ->
+            DiscoveryScheduler.setManualOnlyMode(this, checked)
+            swPcTrigger.isEnabled = !checked
+            setCheckinEnabled(rgCheckin, swPcTrigger.isChecked && !checked)
+            if (checked) {
+                try {
+                    stopService(Intent(this, GameMonitorService::class.java))
+                } catch (_: Exception) {
+                }
+                DiscoveryScheduler.ensureScheduled(this)
+                DailySyncScheduler.ensureScheduled(this)
+                LogStore.log("Modo só manual ativado: nada roda em "
+                    + "2º plano; o sync só acontece ao tocar em "
+                    + "Sincronizar.")
+            } else {
+                DiscoveryScheduler.ensureScheduled(this)
+                DailySyncScheduler.ensureScheduled(this)
+                if (!DiscoveryScheduler.isPcTriggerMode(this)) {
+                    try {
+                        ContextCompat.startForegroundService(
+                            this, Intent(this, GameMonitorService::class.java))
+                    } catch (_: Exception) {
+                    }
+                }
+                LogStore.log("Modo só manual desligado: monitoramento "
+                    + "e trabalhos periódicos retomados.")
             }
         }
 
