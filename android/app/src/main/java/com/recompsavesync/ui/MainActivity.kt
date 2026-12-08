@@ -11,6 +11,7 @@ import android.os.Looper
 import android.view.LayoutInflater
 import android.view.View
 import android.widget.Button
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.Switch
@@ -19,6 +20,8 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
+import coil.load
+import coil.transform.RoundedCornersTransformation
 import com.recompsavesync.BuildConfig
 import com.recompsavesync.R
 import com.recompsavesync.shizuku.ShizukuShell
@@ -34,6 +37,7 @@ import com.recompsavesync.sync.InitialSync
 import com.recompsavesync.sync.LocaleHelper
 import com.recompsavesync.sync.LogStore
 import com.recompsavesync.sync.RecompDatabase
+import com.recompsavesync.sync.RecompaCatalog
 import com.recompsavesync.sync.SyncClient
 import com.recompsavesync.sync.SyncEngine
 import com.recompsavesync.sync.SyncInProgress
@@ -66,6 +70,40 @@ class MainActivity : AppCompatActivity() {
     }
 
     private lateinit var gamesContainer: LinearLayout
+
+    /** Capas dos jogos (1.1.7): pacote Android -> URL da capa
+     *  (`art.cover` do Recompa). Carregado em 2º plano por
+     *  ensureCovers(); vazio até chegar — o cartão mostra a
+     *  inicial do jogo nesse caso. */
+    private var coverByPackage: Map<String, String> = emptyMap()
+    private var coversLoading = false
+
+    /** Carrega o catálogo em 2º plano e redesenha a home quando
+     *  as capas chegarem. Nunca bloqueia a abertura: sem rede, o
+     *  catálogo em cache ou embutido não tem capa e os cartões
+     *  ficam com a inicial. */
+    private fun ensureCovers() {
+        if (coverByPackage.isNotEmpty() || coversLoading) return
+        coversLoading = true
+        Thread {
+            val map = try {
+                RecompaCatalog.load(this).ports.mapNotNull { port ->
+                    val pkg = port.androidPackage?.takeIf { it.isNotBlank() }
+                    val url = port.coverUrl?.takeIf { it.isNotBlank() }
+                    if (pkg != null && url != null) pkg to url else null
+                }.toMap()
+            } catch (_: Exception) {
+                emptyMap()
+            }
+            runOnUiThread {
+                coversLoading = false
+                if (map.isNotEmpty()) {
+                    coverByPackage = map
+                    renderGames()
+                }
+            }
+        }.start()
+    }
     private lateinit var tvPc: TextView
     private lateinit var tvShizuku: TextView
     private lateinit var tvWifi: TextView
@@ -160,15 +198,11 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnAddGame).setOnClickListener {
             startActivity(Intent(this, AddGameActivity::class.java))
         }
-        findViewById<Button>(R.id.btnConnection).setOnClickListener {
-            startActivity(Intent(this, ConnectionActivity::class.java))
-        }
-        findViewById<Button>(R.id.btnLog).setOnClickListener {
-            startActivity(Intent(this, LogActivity::class.java))
-        }
-        findViewById<Button>(R.id.btnSettings).setOnClickListener {
-            startActivity(Intent(this, SettingsActivity::class.java))
-        }
+        // Barra flutuante (1.1.7): Início é a aba ativa aqui.
+        BottomNav.bind(this, BottomNav.Tab.HOME)
+        // Capas dos jogos (1.1.7): carrega o catálogo em 2º plano
+        // e redesenha quando as capas chegarem.
+        ensureCovers()
         // Aviso de atualização (1.1.0): abre as Configurações,
         // onde está o download.
         tvUpdateBanner.setOnClickListener {
@@ -570,6 +604,7 @@ class MainActivity : AppCompatActivity() {
             empty.findViewById<View>(R.id.btnMenu).visibility = View.GONE
             empty.findViewById<View>(R.id.btnSync).visibility = View.GONE
             empty.findViewById<TextView>(R.id.tvStatus).visibility = View.GONE
+            empty.findViewById<View>(R.id.coverFrame).visibility = View.GONE
             empty.findViewById<TextView>(R.id.tvName).text =
                 getString(R.string.empty_games_title)
             empty.findViewById<TextView>(R.id.tvLastSync).text =
@@ -608,6 +643,30 @@ class MainActivity : AppCompatActivity() {
         val btnSync = card.findViewById<Button>(R.id.btnSync)
 
         tvName.text = game.name
+        // Capa (1.1.7): arte do Recompa por pacote Android; sem
+        // capa, a inicial do nome. Se o download falhar, volta
+        // para a inicial em vez de deixar o quadrado vazio.
+        val ivCover = card.findViewById<ImageView>(R.id.ivCover)
+        val tvInitial = card.findViewById<TextView>(R.id.tvInitial)
+        tvInitial.text = game.name.firstOrNull()?.uppercase() ?: "?"
+        val coverUrl = coverByPackage[game.androidPackage]
+        if (coverUrl.isNullOrBlank()) {
+            ivCover.visibility = View.GONE
+            tvInitial.visibility = View.VISIBLE
+        } else {
+            tvInitial.visibility = View.GONE
+            ivCover.visibility = View.VISIBLE
+            ivCover.load(coverUrl) {
+                crossfade(true)
+                transformations(RoundedCornersTransformation(24f))
+                listener(
+                    onError = { _, _ ->
+                        ivCover.visibility = View.GONE
+                        tvInitial.visibility = View.VISIBLE
+                    },
+                )
+            }
+        }
         val state = GameSyncState.load(this, game.gameId)
         val isForeground = game.androidPackage in foregroundPkgs
         val initial = InitialSync.localStatus(this, game.gameId)
