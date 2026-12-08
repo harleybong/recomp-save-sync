@@ -49,6 +49,7 @@ a = Analysis(
         "PIL.Image",
         "PIL.ImageDraw",
         "PIL.ImageTk",
+        "recomp_sync.card_cover",
         "recomp_sync.covers",
     ],
     hookspath=[],
