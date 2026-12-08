@@ -39,6 +39,9 @@
     <string name="status_shizuku_no_perm">Shizuku: sin permiso</string>
     <string name="status_shizuku_off">Shizuku: no está en ejecución</string>
     <string name="btn_connection">Conexión</string>
+    <string name="nav_home">Inicio</string>
+    <string name="nav_log">Registro</string>
+    <string name="cover_desc">Portada del juego</string>
     <string name="connection_title">Conexión</string>
     <string name="connection_subtitle">La app encuentra el PC sola en la misma Wi-Fi. Si falla, escribe la IP.</string>
     <string name="label_pc_ip">IP del PC</string>
