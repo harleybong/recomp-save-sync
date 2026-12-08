@@ -132,6 +132,9 @@ object DiscoveryScheduler {
     const val INTERVAL_MINUTES = 30L
     /** Modo "só o PC dispara o sync" (1.1.3). */
     const val KEY_PC_TRIGGER = "pc_trigger_mode"
+    /** Modo "só sincronizar manualmente" (1.1.9): nada roda em
+     *  2º plano — nem serviço, nem visita ao PC, nem sync diário. */
+    const val KEY_MANUAL_ONLY = "manual_only_mode"
     /** Intervalo da visita ao PC no modo só-PC, em minutos. */
     const val KEY_CHECKIN_INTERVAL_MIN = "checkin_interval_min"
     /** Intervalos que as Configurações oferecem — o WorkManager
@@ -143,6 +146,13 @@ object DiscoveryScheduler {
 
     fun setPcTriggerMode(ctx: Context, enabled: Boolean) {
         MainActivity.prefs(ctx).edit().putBoolean(KEY_PC_TRIGGER, enabled).apply()
+    }
+
+    fun isManualOnlyMode(ctx: Context): Boolean =
+        MainActivity.prefs(ctx).getBoolean(KEY_MANUAL_ONLY, false)
+
+    fun setManualOnlyMode(ctx: Context, enabled: Boolean) {
+        MainActivity.prefs(ctx).edit().putBoolean(KEY_MANUAL_ONLY, enabled).apply()
     }
 
     /** Intervalo da visita ao PC (min); fora da lista, vale 15. */
@@ -157,6 +167,12 @@ object DiscoveryScheduler {
     }
 
     fun schedule(ctx: Context) {
+        // Modo só manual (1.1.9): nada em 2º plano — cancela o
+        // trabalho periódico em vez de agendar.
+        if (isManualOnlyMode(ctx)) {
+            cancel(ctx)
+            return
+        }
         try {
             val interval = if (isPcTriggerMode(ctx)) checkinIntervalMin(ctx)
             else INTERVAL_MINUTES
@@ -189,10 +205,13 @@ object DiscoveryScheduler {
     }
 
     /** Agenda se houver jogos ativados (chamado ao abrir o app e
-     *  no boot); sem jogos, não há nada para descobrir. */
+     *  no boot); sem jogos, não há nada para descobrir. Com o modo
+     *  só manual (1.1.9), cancela sempre — nada em 2º plano. */
     fun ensureScheduled(ctx: Context) {
         try {
-            if (GameProfiles.enabled(MainActivity.prefs(ctx)).isEmpty()) {
+            if (isManualOnlyMode(ctx)) {
+                cancel(ctx)
+            } else if (GameProfiles.enabled(MainActivity.prefs(ctx)).isEmpty()) {
                 cancel(ctx)
             } else {
                 schedule(ctx)
