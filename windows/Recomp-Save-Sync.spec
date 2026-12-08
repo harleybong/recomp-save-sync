@@ -48,6 +48,8 @@ a = Analysis(
         "PIL",
         "PIL.Image",
         "PIL.ImageDraw",
+        "PIL.ImageTk",
+        "recomp_sync.covers",
     ],
     hookspath=[],
     hooksconfig={},
