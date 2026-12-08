@@ -22,17 +22,26 @@
             android:layout_height="wrap_content"
             android:text="@string/log_title"
             android:textColor="@color/text"
-            android:textSize="20sp"
+            android:textSize="22sp"
             android:textStyle="bold" />
 
-        <TextView
-            android:id="@+id/tvLog"
+        <!-- Registro em cartão (1.1.7), no estilo da home. -->
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            android:textColor="@color/secondary"
-            android:textIsSelectable="true"
-            android:textSize="13sp" />
+            android:background="@drawable/card_background"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <TextView
+                android:id="@+id/tvLog"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="@color/secondary"
+                android:textIsSelectable="true"
+                android:textSize="13sp" />
+        </LinearLayout>
 
         <Button
             android:id="@+id/btnShareLog"
