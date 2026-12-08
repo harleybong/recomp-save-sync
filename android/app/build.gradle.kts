@@ -93,6 +93,10 @@ dependencies {
     // RecyclerView 1.3.2 — lista do catálogo em "Escolher jogo"
     // (1.1.0): 800+ ports, com reciclagem de linhas e busca.
     implementation("androidx.recyclerview:recyclerview:1.3.2")
+    // Coil 2.6.0 — capas dos jogos nos cartões da home (1.1.7):
+    // carrega a `art.cover` do Recompa (SteamGridDB) com cache
+    // em disco, sem código de rede próprio.
+    implementation("io.coil-kt:coil:2.6.0")
     // WorkManager 2.9.0 — sync diário das 06:00 (1.0): trabalho
     // periódico persistente, com conhecimento do Doze; ver
     // sync/DailySyncWorker.kt para a escolha contra AlarmManager.
