@@ -136,18 +136,13 @@ def cover_url_for_name(name: str) -> str | None:
         return _load_maps()["name"].get(_norm(name))
 
 
-def thumbnail_for_package(package: str, size: int = 144):
-    """Capa redimensionada (PIL.Image) para o cartão do jogo, com
-    cache em disco por pacote. None sem capa, sem rede ou sem
-    Pillow. Chamar fora da thread da UI."""
-    url = cover_url_for_package(package)
-    if not url:
-        return None
+def _thumbnail_for_url(url: str, key: str, size: int):
+    """Baixa/redimensiona a capa de `url` (cache por `key`) e
+    devolve uma PIL.Image quadrada, ou None. Nunca levanta."""
     try:
         from PIL import Image
     except Exception:
         return None
-    key = hashlib.sha256(package.encode("utf-8")).hexdigest()[:16]
     cached = _covers_dir() / f"{key}.png"
     try:
         if cached.exists():
@@ -178,3 +173,24 @@ def thumbnail_for_package(package: str, size: int = 144):
         return thumb
     except Exception:
         return None
+
+
+def thumbnail_for_package(package: str, size: int = 144):
+    """Capa redimensionada (PIL.Image) para o cartão do jogo, com
+    cache em disco por pacote. None sem capa, sem rede ou sem
+    Pillow. Chamar fora da thread da UI."""
+    url = cover_url_for_package(package)
+    if not url:
+        return None
+    key = hashlib.sha256(package.encode("utf-8")).hexdigest()[:16]
+    return _thumbnail_for_url(url, key, size)
+
+
+def thumbnail_for_name(name: str, size: int = 144):
+    """Como thumbnail_for_package, mas pela pesquisa por nome —
+    para jogos sem pacote Android (não verificados)."""
+    url = cover_url_for_name(name)
+    if not url:
+        return None
+    key = hashlib.sha256(("name:" + name).encode("utf-8")).hexdigest()[:16]
+    return _thumbnail_for_url(url, key, size)
