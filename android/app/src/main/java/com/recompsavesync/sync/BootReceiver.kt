@@ -31,6 +31,15 @@ class BootReceiver : BroadcastReceiver() {
         if (action != Intent.ACTION_BOOT_COMPLETED &&
             action != Intent.ACTION_MY_PACKAGE_REPLACED
         ) return
+        // Modo só manual (1.1.9): nada em 2º plano — nem reagendar
+        // trabalhos, nem arrancar o serviço no boot.
+        if (DiscoveryScheduler.isManualOnlyMode(context)) {
+            try {
+                LogStore.log("Modo só manual: nada retomado no boot.")
+            } catch (_: Exception) {
+            }
+            return
+        }
         try {
             LogStore.log("Recuperação após ${if (action == Intent.ACTION_BOOT_COMPLETED) "reinício do celular" else "atualização do app"}: a retomar.")
         } catch (_: Exception) {
