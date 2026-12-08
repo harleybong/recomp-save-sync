@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Destaque da aba ativa na barra flutuante (1.1.7): fundo
+     translúcido da cor de destaque, cantos arredondados. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#332563EB" />
+    <corners android:radius="20dp" />
+</shape>
