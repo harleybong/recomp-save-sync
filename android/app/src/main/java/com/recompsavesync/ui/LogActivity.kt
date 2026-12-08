@@ -26,6 +26,8 @@ class LogActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_log)
+        // Barra flutuante (1.1.7): Log é a aba ativa aqui.
+        BottomNav.bind(this, BottomNav.Tab.LOG)
         val tvLog = findViewById<TextView>(R.id.tvLog)
 
         val crash = try { CrashLog.lastCrash() } catch (_: Exception) { null }
