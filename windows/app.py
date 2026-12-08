@@ -2618,8 +2618,8 @@ def run_gui(app: App, single=None, start_hidden: bool = False):
             # painel: verde = sincronizado, âmbar = pendente/aberto,
             # vermelho = erro. Sem ela, o estado era só texto.
             tk.Frame(card, bg=color, width=4).pack(side="left", fill="y")
-          from recomp_sync.card_cover import add_cover
-      add_cover(card, profile, gid, root, p)
+            from recomp_sync.card_cover import add_cover
+            add_cover(card, profile, gid, root, p)
             inner = tk.Frame(card, bg=p["surface"])
             inner.pack(side="left", fill="both", expand=True,
                        padx=18, pady=14)
