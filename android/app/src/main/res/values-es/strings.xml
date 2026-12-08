@@ -234,6 +234,9 @@
     <string name="pc_trigger_title">Solo el PC dispara la sincronización</string>
     <string name="pc_trigger_hint">Ahorro de batería: apaga el monitoreo continuo en el teléfono. El teléfono solo visita el PC de vez en cuando para sincronizar — la sincronización tras cerrar un juego en el teléfono puede tardar hasta el intervalo de la visita. El PC, siempre enchufado, sigue vigilando sus juegos.</string>
     <string name="pc_trigger_label">Solo el PC dispara la sincronización</string>
+    <string name="manual_only_title">Solo sincronizar manualmente</string>
+    <string name="manual_only_hint">La app nunca se ejecuta en segundo plano: sin monitoreo, sin visitas al PC y sin sincronización diaria. La sincronización solo ocurre cuando tocas Sincronizar con la app abierta.</string>
+    <string name="manual_only_label">Solo sincronizar manualmente</string>
     <string name="checkin_label">Intervalo de la visita al PC</string>
     <string name="checkin_15">Cada 15 minutos</string>
     <string name="checkin_30">Cada 30 minutos</string>
