@@ -52,6 +52,8 @@ class SettingsActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_settings)
+        // Barra flutuante (1.1.7): Configurações é a aba ativa aqui.
+        BottomNav.bind(this, BottomNav.Tab.SETTINGS)
 
         tvUpdateStatus = findViewById(R.id.tvUpdateStatus)
         tvBatteryOpt = findViewById(R.id.tvBatteryOpt)
