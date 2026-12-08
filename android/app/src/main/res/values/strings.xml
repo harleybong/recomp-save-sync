@@ -233,6 +233,9 @@
     <string name="pc_trigger_title">Só o PC dispara o sync</string>
     <string name="pc_trigger_hint">Economia de bateria: desliga o monitoramento contínuo no celular. O celular só visita o PC de tempos em tempos para sincronizar — o sync ao fechar um jogo no celular passa a levar até o intervalo da visita. O PC, sempre na tomada, continua vigiando os jogos dele.</string>
     <string name="pc_trigger_label">Só o PC dispara o sync</string>
+    <string name="manual_only_title">Só sincronizar manualmente</string>
+    <string name="manual_only_hint">O app nunca roda em segundo plano: sem monitoramento, sem visitas ao PC e sem sync diário. A sincronização só acontece quando você tocar em Sincronizar com o app aberto.</string>
+    <string name="manual_only_label">Só sincronizar manualmente</string>
     <string name="checkin_label">Intervalo da visita ao PC</string>
     <string name="checkin_15">A cada 15 minutos</string>
     <string name="checkin_30">A cada 30 minutos</string>
