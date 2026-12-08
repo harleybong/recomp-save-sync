@@ -244,9 +244,11 @@ class MainActivity : AppCompatActivity() {
      *  serviço nem é arrancado — arrancá-lo para ele se parar logo
      *  dá ForegroundServiceDidNotStartInTimeException e fecha o app
      *  (crash 07/12 14:41:57). A visita periódica ao PC
-     *  (DiscoveryWorker) continua a fazer o sync. */
+     *  (DiscoveryWorker) continua a fazer o sync. O modo só manual
+     *  (1.1.9) segue a mesma regra: nada em 2º plano. */
     private fun startMonitorService() {
-        if (DiscoveryScheduler.isPcTriggerMode(this)) return
+        if (DiscoveryScheduler.isPcTriggerMode(this) ||
+            DiscoveryScheduler.isManualOnlyMode(this)) return
         try {
             ContextCompat.startForegroundService(
                 this, Intent(this, GameMonitorService::class.java))
