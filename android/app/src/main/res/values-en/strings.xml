@@ -234,6 +234,9 @@
     <string name="pc_trigger_title">Only the PC triggers sync</string>
     <string name="pc_trigger_hint">Battery saving: turns off continuous monitoring on the phone. The phone only checks in with the PC from time to time to sync — syncing after closing a game on the phone can then take up to the check-in interval. The PC, always plugged in, keeps watching its own games.</string>
     <string name="pc_trigger_label">Only the PC triggers sync</string>
+    <string name="manual_only_title">Only sync manually</string>
+    <string name="manual_only_hint">The app never runs in the background: no monitoring, no PC check-ins, no daily sync. Syncing only happens when you tap Sync with the app open.</string>
+    <string name="manual_only_label">Only sync manually</string>
     <string name="checkin_label">PC check-in interval</string>
     <string name="checkin_15">Every 15 minutes</string>
     <string name="checkin_30">Every 30 minutes</string>
