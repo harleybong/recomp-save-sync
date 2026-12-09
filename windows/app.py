@@ -2510,6 +2510,7 @@ def run_gui(app: App, single=None, start_hidden: bool = False):
     def render_all():
         nonlocal palette
         p = palette
+      from recomp_sync.support_section import add_support_section
         canvas.configure(background=p["bg"])
         for child in cards_frame.winfo_children():
             child.destroy()
@@ -2588,6 +2589,7 @@ def run_gui(app: App, single=None, start_hidden: bool = False):
             tk.Button(inner, text=tr.t("btn.add_first_game"), command=add_game,
                       bg=p["accent"], fg=p["accent_fg"], relief="flat",
                       font=("Segoe UI", 11, "bold"), padx=14, pady=9).pack(anchor="w")
+            add_support_section(cards_frame, p, tr)
             return
         # Fora da Wi-Fi permitida, o sync de rede está em pausa — o
         # cartão mostra-o no estado (ver effective_card_status) e numa
@@ -2891,7 +2893,8 @@ def run_gui(app: App, single=None, start_hidden: bool = False):
                     link.bind("<Leave>", lambda _e, b=link: b.configure(
                         font=("Segoe UI", 10)))
 
-    def poll_ui():
+        add_support_section(cards_frame, p, tr)
+def poll_ui():
         # A UI reage ao estado (que muda nas threads do watcher/reconciler).
         if getattr(root, "_last_ui_version", -1) != app._ui_version:
             root._last_ui_version = app._ui_version
