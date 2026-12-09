@@ -2894,7 +2894,7 @@ def run_gui(app: App, single=None, start_hidden: bool = False):
                         font=("Segoe UI", 10)))
 
         add_support_section(cards_frame, p, tr)
-def poll_ui():
+        def poll_ui():
         # A UI reage ao estado (que muda nas threads do watcher/reconciler).
         if getattr(root, "_last_ui_version", -1) != app._ui_version:
             root._last_ui_version = app._ui_version
