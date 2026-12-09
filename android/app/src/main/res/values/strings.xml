@@ -243,4 +243,10 @@
     <string name="checkin_360">A cada 6 horas</string>
     <string name="checkin_720">A cada 12 horas</string>
     <string name="checkin_1440">Uma vez por dia</string>
+
+    <!-- Apoie o projeto (1.1.10) -->
+    <string name="support_title">Apoie o projeto</string>
+    <string name="support_text">O Recomp Save Sync é gratuito e feito por uma pessoa só. Se ele te ajuda, considere pagar um café para o desenvolvedor.</string>
+    <string name="support_button">Apoiar no Ko-fi</string>
+    <string name="support_url">ko-fi.com/harleynascimento</string>
 </resources>
