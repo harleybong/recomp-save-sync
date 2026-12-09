@@ -70,9 +70,11 @@ Em todo sync: backup com data e hora antes de sobrescrever, comparação por SHA
 
 [**Baixar a versão mais recente**](https://github.com/harleybong/recomp-save-sync/releases/latest) — APK para Android e instalador para Windows. O app avisa quando sai uma atualização nova e atualiza sem perder seus dados.
 
-## Novidades na 1.1.9
+## Novidades na 1.1.10
 
-- Modo **Só sincronizar manualmente**: o app nunca roda em segundo plano — a sincronização só acontece quando você tocar em Sincronizar com o app aberto.
+- Botão **Apoie o projeto** no fim das telas: se o app te ajuda, dá para pagar um café para o desenvolvedor no Ko-fi.
+- Correção da barra flutuante, que cobria o fim das telas.
+- Log mais enxuto: só as últimas 300 linhas e só eventos relevantes.
 
 ## Apoie o projeto
 
