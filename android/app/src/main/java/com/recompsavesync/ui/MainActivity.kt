@@ -200,6 +200,7 @@ class MainActivity : AppCompatActivity() {
         }
         // Barra flutuante (1.1.7): Início é a aba ativa aqui.
         BottomNav.bind(this, BottomNav.Tab.HOME)
+        SupportSection.bind(this)
         // Apoie o projeto (1.1.10): seção no fim da tela.
         // Capas dos jogos (1.1.7): carrega o catálogo em 2º plano
         // e redesenha quando as capas chegarem.

@@ -60,6 +60,7 @@ class ConnectionActivity : AppCompatActivity() {
         setContentView(R.layout.activity_connection)
         // Barra flutuante (1.1.7): Ligação é a aba ativa aqui.
         BottomNav.bind(this, BottomNav.Tab.CONNECTION)
+        SupportSection.bind(this)
         // Apoie o projeto (1.1.10): seção no fim da tela.
         etPcIp = findViewById(R.id.etPcIp)
         etToken = findViewById(R.id.etToken)

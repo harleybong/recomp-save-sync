@@ -72,8 +72,7 @@ Em todo sync: backup com data e hora antes de sobrescrever, comparação por SHA
 
 ## Novidades na 1.1.11
 
-- Botão **Apoiar no Ko-fi** agora flutua acima da barra de navegação, visível em todas as telas sem precisar rolar — em qualquer aparelho e tamanho de fonte.
-- A barra flutuante não cobre mais o fim das telas, nem com a fonte do celular aumentada.
+- A barra de navegação agora fica fixa embaixo da tela: o conteúdo rola só até ela e nada fica coberto, em qualquer aparelho e tamanho de fonte.
 
 ## Novidades na 1.1.10
 

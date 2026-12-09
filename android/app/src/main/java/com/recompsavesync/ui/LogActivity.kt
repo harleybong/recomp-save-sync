@@ -28,6 +28,7 @@ class LogActivity : AppCompatActivity() {
         setContentView(R.layout.activity_log)
         // Barra flutuante (1.1.7): Log é a aba ativa aqui.
         BottomNav.bind(this, BottomNav.Tab.LOG)
+        SupportSection.bind(this)
         // Apoie o projeto (1.1.10): seção no fim da tela.
         val tvLog = findViewById<TextView>(R.id.tvLog)
 
