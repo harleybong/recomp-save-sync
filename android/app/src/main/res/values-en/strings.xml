@@ -244,4 +244,10 @@
     <string name="checkin_360">Every 6 hours</string>
     <string name="checkin_720">Every 12 hours</string>
     <string name="checkin_1440">Once a day</string>
+
+    <!-- Support the project (1.1.10) -->
+    <string name="support_title">Support the project</string>
+    <string name="support_text">Recomp Save Sync is free and made by one person. If it helps you, consider buying the developer a coffee.</string>
+    <string name="support_button">Support on Ko-fi</string>
+    <string name="support_url">ko-fi.com/harleynascimento</string>
 </resources>
