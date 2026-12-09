@@ -1,7 +1,9 @@
 package com.recompsavesync.ui
 
 import android.content.Intent
+import android.net.Uri
 import android.content.res.ColorStateList
+import android.widget.Button
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -62,6 +64,14 @@ object BottomNav {
                     activity.overridePendingTransition(0, 0)
                 }
             }
+        }
+        // Botão flutuante de apoio (1.1.11): abre o Ko-fi.
+        activity.findViewById<Button>(R.id.btnSupportFloat)?.setOnClickListener {
+            val intent = Intent(
+                Intent.ACTION_VIEW,
+                Uri.parse("https://ko-fi.com/harleynascimento"),
+            )
+            activity.startActivity(intent)
         }
     }
 }

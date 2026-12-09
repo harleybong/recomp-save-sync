@@ -56,7 +56,6 @@ class SettingsActivity : AppCompatActivity() {
         // Barra flutuante (1.1.7): Configurações é a aba ativa aqui.
         BottomNav.bind(this, BottomNav.Tab.SETTINGS)
         // Apoie o projeto (1.1.10): seção no fim da tela.
-        SupportSection.bind(this)
 
         tvUpdateStatus = findViewById(R.id.tvUpdateStatus)
         tvBatteryOpt = findViewById(R.id.tvBatteryOpt)

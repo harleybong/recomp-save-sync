@@ -65,7 +65,6 @@
             android:textSize="13sp" />
 
         <!-- Apoie o projeto (1.1.10): no fim da tela. -->
-        <include layout="@layout/support_section" />
     </LinearLayout>
 </ScrollView>
 
