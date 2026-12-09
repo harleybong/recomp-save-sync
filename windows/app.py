@@ -2510,7 +2510,7 @@ def run_gui(app: App, single=None, start_hidden: bool = False):
     def render_all():
         nonlocal palette
         p = palette
-      from recomp_sync.support_section import add_support_section
+        from recomp_sync.support_section import add_support_section
         canvas.configure(background=p["bg"])
         for child in cards_frame.winfo_children():
             child.destroy()
