@@ -15,7 +15,7 @@
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:padding="20dp"
-        android:paddingBottom="110dp">
+        android:paddingBottom="180dp">
 
         <TextView
             android:layout_width="wrap_content"
@@ -303,6 +303,9 @@
             android:text="@string/battery_opt_request"
             android:textColor="@color/accent"
             android:textSize="14sp" />
+
+        <!-- Apoie o projeto (1.1.10): no fim da tela. -->
+        <include layout="@layout/support_section" />
     </LinearLayout>
 </ScrollView>
 
