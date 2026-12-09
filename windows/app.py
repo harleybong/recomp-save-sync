@@ -643,8 +643,8 @@ class App:
         # Registro só é lida quando está aberta; sem teto, semanas de
         # execução enchiam a memória com linhas que ninguém lê (a
         # fila crescia sem fim). Descarta as mais antigas; a janela
-        # mostra sempre as últimas 500 linhas.
-        while self.log_q.qsize() > 500:
+        # mostra sempre as últimas 300 linhas.
+        while self.log_q.qsize() > 300:
             try:
                 self.log_q.get_nowait()
             except queue.Empty:
