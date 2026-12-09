@@ -1,0 +1,848 @@
+//! Núcleo de sincronização — puro, sem rede e sem GUI.
+//!
+//! Port de `windows/recomp_sync/sync_core.py` (1.1.11).
+//!
+//! Regras (iguais às do Python):
+//! - Sincroniza a pasta inteira do save, não um arquivo só.
+//! - Se o hash SHA-256 for igual, não faz nada.
+//! - Se diferir, vence o mais recente por mtime.
+//! - Antes de sobrescrever qualquer arquivo, faz backup com timestamp.
+//! - Nunca apaga arquivo do outro lado por conta própria.
+//!
+//! Nota de fidelidade (decisão do Harley, 2026-12-09): a docstring do
+//! Python fala em "tolerância de 2 s" no mtime, mas o código compara o
+//! mtime exato (`==` -> aplica o remoto; `>` -> push; `<` -> pull).
+//! Mantém-se o código — SEM tolerância — como ele pediu.
+
+use std::collections::{HashMap, VecDeque};
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::SystemTime;
+
+use chrono::Local;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+/// Versão do app (a do pacote; o `VERSION = "1.1.2"` do `sync_core.py`
+/// estava desatualizado face à 1.1.11 — aqui a versão é a do crate).
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// Quantos backups manter por jogo (igual ao Python: `keep=20`).
+pub const KEEP_BACKUPS: usize = 20;
+
+/// Uma entrada do manifesto de uma pasta de save.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FileEntry {
+    /// Caminho relativo dentro da pasta do save, com `/`.
+    pub rel: String,
+    pub size: u64,
+    /// Epoch em segundos (float, como o `st_mtime` do Python).
+    pub mtime: f64,
+    pub sha256: String,
+}
+
+impl FileEntry {
+    pub fn new(rel: String, size: u64, mtime: f64, sha256: String) -> Self {
+        FileEntry { rel, size, mtime, sha256 }
+    }
+}
+
+/// SHA-256 de um arquivo, lido em blocos de 1 MiB (igual ao Python).
+pub fn sha256_of(path: &Path) -> io::Result<String> {
+    let mut file = fs::File::open(path)?;
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 1024 * 1024];
+    loop {
+        use io::Read;
+        let n = file.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    Ok(format!("{:x}", hasher.finalize()))
+}
+
+// ---------------------------------------------------------------------------
+// Cache de hashes (port do `_HASH_CACHE` do Python, 1.1).
+//
+// A chave é (caminho, tamanho, mtime_ns): se nenhum mudou, o conteúdo
+// não mudou. Limite de 2048 entradas (FIFO): o cache não cresce sem
+// fim em pastas com muitos arquivos.
+// ---------------------------------------------------------------------------
+const HASH_CACHE_MAX: usize = 2048;
+
+struct HashCache {
+    map: HashMap<(String, u64, u128), String>,
+    order: VecDeque<(String, u64, u128)>,
+}
+
+static HASH_CACHE: Mutex<HashCache> = Mutex::new(HashCache {
+    map: HashMap::new(),
+    order: VecDeque::new(),
+});
+
+fn cached_sha256(path: &Path, size: u64, mtime_ns: u128) -> io::Result<String> {
+    let key = (path.to_string_lossy().into_owned(), size, mtime_ns);
+    {
+        let cache = HASH_CACHE.lock().unwrap();
+        if let Some(digest) = cache.map.get(&key) {
+            return Ok(digest.clone());
+        }
+    }
+    let digest = sha256_of(path)?;
+    let mut cache = HASH_CACHE.lock().unwrap();
+    if cache.map.len() >= HASH_CACHE_MAX {
+        if let Some(old) = cache.order.pop_front() {
+            cache.map.remove(&old);
+        }
+    }
+    cache.map.insert(key.clone(), digest.clone());
+    cache.order.push_back(key);
+    Ok(digest)
+}
+
+/// Limpa o cache de hashes (testes; em execução normal o limite de
+/// 2048 entradas trata do crescimento).
+pub fn clear_hash_cache() {
+    let mut cache = HASH_CACHE.lock().unwrap();
+    cache.map.clear();
+    cache.order.clear();
+}
+
+/// `true` se a pasta existir e tiver pelo menos um item (só o primeiro
+/// nível — chega para "tem alguma coisa?" sem varrer a árvore toda).
+pub fn dir_non_empty(folder: &Path) -> bool {
+    if !folder.is_dir() {
+        return false;
+    }
+    match fs::read_dir(folder) {
+        Ok(mut it) => it.next().is_some(),
+        Err(_) => false,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Glob estilo `fnmatch` do Python (`*`, `?`, `[seq]`, `[!seq]`).
+// No `fnmatch`, `*` casa com tudo, incluindo `/`.
+// ---------------------------------------------------------------------------
+fn glob_match(pattern: &[char], text: &[char]) -> bool {
+    if pattern.is_empty() {
+        return text.is_empty();
+    }
+    match pattern[0] {
+        '*' => {
+            // `*` casa com zero ou mais caracteres (incluindo `/`).
+            for skip in 0..=text.len() {
+                if glob_match(&pattern[1..], &text[skip..]) {
+                    return true;
+                }
+            }
+            false
+        }
+        '?' => !text.is_empty() && glob_match(&pattern[1..], &text[1..]),
+        '[' => {
+            if text.is_empty() {
+                return false;
+            }
+            // Lê a classe até `]` (com `!` inicial = negação).
+            let mut i = 1;
+            let negate = i < pattern.len() && pattern[i] == '!';
+            if negate {
+                i += 1;
+            }
+            // Um `]` logo no início é literal (regra do fnmatch).
+            if i < pattern.len() && pattern[i] == ']' {
+                i += 1;
+            }
+            let mut matched = false;
+            let mut closed = false;
+            while i < pattern.len() {
+                if pattern[i] == ']' {
+                    closed = true;
+                    break;
+                }
+                if i + 2 < pattern.len() && pattern[i + 1] == '-' && pattern[i + 2] != ']' {
+                    if pattern[i] <= text[0] && text[0] <= pattern[i + 2] {
+                        matched = true;
+                    }
+                    i += 3;
+                } else {
+                    if pattern[i] == text[0] {
+                        matched = true;
+                    }
+                    i += 1;
+                }
+            }
+            if !closed {
+                // `[` sem fechar: trata como literal.
+                return text[0] == '[' && glob_match(&pattern[1..], &text[1..]);
+            }
+            if matched != negate {
+                glob_match(&pattern[i + 1..], &text[1..])
+            } else {
+                false
+            }
+        }
+        c => !text.is_empty() && text[0] == c && glob_match(&pattern[1..], &text[1..]),
+    }
+}
+
+/// Casa `text` com um padrão glob estilo `fnmatch` (case-sensitive,
+/// como no Python em Windows via `fnmatch.fnmatch` — ver nota no
+/// `matches_include`).
+pub fn fnmatch_case(pattern: &str, text: &str) -> bool {
+    let p: Vec<char> = pattern.chars().collect();
+    let t: Vec<char> = text.chars().collect();
+    glob_match(&p, &t)
+}
+
+/// Padrões glob do perfil: `"*"` = tudo; `"*.sav"` = só `.sav`, etc.
+///
+/// Port de `_matches()`: casa com o caminho relativo completo, com o
+/// caminho sem a `/` inicial, ou só com o nome do arquivo. O Python
+/// usa `fnmatch.fnmatch`, que no Windows normaliza a caixa (case
+/// insensitive); aqui casa-se sem normalizar a caixa — ver pendente no
+/// README (normalização por SO).
+pub fn matches_include(rel: &str, include: Option<&[String]>) -> bool {
+    let Some(include) = include else {
+        return true;
+    };
+    if include.is_empty() || (include.len() == 1 && include[0] == "*") {
+        return true;
+    }
+    let name = rel.rsplit('/').next().unwrap_or(rel);
+    let rel_no_slash = rel.strip_prefix('/').unwrap_or(rel);
+    include.iter().any(|pat| {
+        fnmatch_case(pat, rel)
+            || fnmatch_case(pat, rel_no_slash)
+            || fnmatch_case(pat, name)
+    })
+}
+
+fn is_match_all(include: Option<&[String]>) -> bool {
+    match include {
+        None => true,
+        Some(list) => list.is_empty() || (list.len() == 1 && list[0] == "*"),
+    }
+}
+
+/// Devolve `{rel: FileEntry}` de todos os arquivos sob `folder`,
+/// filtrados pelos padrões `include` do perfil do jogo.
+///
+/// Um só `stat()` por arquivo e hash em cache por (tamanho, mtime_ns)
+/// — um scan sem mudanças não volta a ler nenhum arquivo. Arquivos
+/// cujo nome começa com `.` são ignorados (igual ao Python).
+pub fn scan_folder(folder: &Path, include: Option<&[String]>) -> HashMap<String, FileEntry> {
+    let mut out: HashMap<String, FileEntry> = HashMap::new();
+    if !folder.is_dir() {
+        return out;
+    }
+    let match_all = is_match_all(include);
+    let mut stack: Vec<PathBuf> = vec![folder.to_path_buf()];
+    let mut files: Vec<PathBuf> = Vec::new();
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        let mut entries: Vec<_> = entries.flatten().collect();
+        // Ordem estável (o Python usa `sorted(rglob)`).
+        entries.sort_by_key(|e| e.path());
+        for entry in entries {
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let Ok(ft) = entry.file_type() else {
+                continue;
+            };
+            if ft.is_dir() {
+                // Desce-se também em pastas ocultas: o Python faz
+                // `rglob("*")` e só salta o item cujo NOME começa com
+                // `.` — um arquivo dentro de uma pasta oculta entra.
+                stack.push(path);
+            } else if ft.is_file() {
+                if name.starts_with('.') {
+                    continue;
+                }
+                files.push(path);
+            }
+        }
+    }
+    files.sort();
+    for p in files {
+        let Ok(md) = fs::metadata(&p) else {
+            continue;
+        };
+        if !md.is_file() {
+            continue;
+        }
+        let Ok(rel) = p.strip_prefix(folder) else {
+            continue;
+        };
+        let rel = rel.to_string_lossy().replace('\\', "/");
+        if !match_all && !matches_include(&rel, include) {
+            continue;
+        }
+        let mtime_ns = md
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok())
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let mtime = mtime_ns as f64 / 1_000_000_000.0;
+        let Ok(digest) = cached_sha256(&p, md.len(), mtime_ns) else {
+            continue;
+        };
+        out.insert(
+            rel.clone(),
+            FileEntry::new(rel, md.len(), mtime, digest),
+        );
+    }
+    out
+}
+
+/// Manifesto de uma pasta: lista de `FileEntry` (ordem de varredura).
+pub fn manifest(folder: &Path, include: Option<&[String]>) -> Vec<FileEntry> {
+    let mut entries: Vec<FileEntry> = scan_folder(folder, include).into_values().collect();
+    entries.sort_by(|a, b| a.rel.cmp(&b.rel));
+    entries
+}
+
+/// Timestamp local `YYYYMMDD-HHMMSS` (igual ao `datetime.now()` do Python).
+pub fn timestamp_now() -> String {
+    Local::now().format("%Y%m%d-%H%M%S").to_string()
+}
+
+/// Copia `src` para `backup_root/game_id/YYYYMMDD-HHMMSS/<nome>`.
+/// Devolve o caminho do backup, ou `None` se o arquivo não existir.
+pub fn backup_file(src: &Path, backup_root: &Path, game_id: &str) -> Option<PathBuf> {
+    if !src.is_file() {
+        return None;
+    }
+    let name = src.file_name()?;
+    let dest = backup_root
+        .join(game_id)
+        .join(timestamp_now())
+        .join(name);
+    fs::create_dir_all(dest.parent()?).ok()?;
+    copy2(src, &dest).ok()?;
+    Some(dest)
+}
+
+fn filetime_set(path: &Path, mtime: SystemTime) -> io::Result<()> {
+    // Repõe o mtime (o `shutil.copy2` do Python preserva-o; o
+    // `fs::copy` do Rust não). O atime fica o da cópia.
+    let mtime = filetime::FileTime::from_system_time(mtime);
+    let atime = filetime::FileTime::from_system_time(SystemTime::now());
+    filetime::set_file_times(path, atime, mtime)
+}
+
+/// Copia preservando o mtime (`shutil.copy2` do Python).
+fn copy2(src: &Path, dest: &Path) -> io::Result<u64> {
+    let n = fs::copy(src, dest)?;
+    if let Ok(md) = fs::metadata(src) {
+        if let Ok(mtime) = md.modified() {
+            let _ = filetime_set(dest, mtime);
+        }
+    }
+    Ok(n)
+}
+
+/// Backup de todos os arquivos de `folder` (filtrado por `include`).
+/// Devolve a pasta do backup. Se já existir um backup no mesmo
+/// segundo, ganha um sufixo (`-2`, `-3`…) para nunca misturar dois
+/// backups.
+pub fn backup_folder(
+    folder: &Path,
+    backup_root: &Path,
+    game_id: &str,
+    include: Option<&[String]>,
+) -> Option<PathBuf> {
+    let entries = scan_folder(folder, include);
+    if entries.is_empty() {
+        return None;
+    }
+    let stamp = timestamp_now();
+    let mut dest_root = backup_root.join(game_id).join(&stamp);
+    let mut n = 2;
+    while dest_root.exists() {
+        dest_root = backup_root.join(game_id).join(format!("{stamp}-{n}"));
+        n += 1;
+    }
+    for rel in entries.keys() {
+        let src = folder.join(rel);
+        let dest = dest_root.join(rel);
+        if let Some(parent) = dest.parent() {
+            if fs::create_dir_all(parent).is_err() {
+                continue;
+            }
+        }
+        let _ = copy2(&src, &dest);
+    }
+    Some(dest_root)
+}
+
+/// Escreve via arquivo temporário + rename (não deixa arquivo a meio).
+pub fn write_atomic(data: &[u8], dest: &Path) -> io::Result<()> {
+    if let Some(parent) = dest.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let tmp_name = format!(
+        "{}.tmp",
+        dest.file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "file".to_string())
+    );
+    let tmp = dest.with_file_name(tmp_name);
+    fs::write(&tmp, data)?;
+    fs::rename(&tmp, dest)?;
+    Ok(())
+}
+
+/// Copia TODOS os arquivos de `src_folder` para `dst_folder`, sem
+/// olhar para o mtime — é o sync inicial com origem escolhida.
+///
+/// O lado de destino leva primeiro um backup com timestamp da pasta
+/// inteira (se tiver arquivos), por isso o save do lado não escolhido
+/// nunca se perde. Devolve os arquivos copiados (relativos). Se a
+/// origem estiver vazia, não copia nada e devolve `[]`.
+pub fn force_copy_folder(
+    src_folder: &Path,
+    dst_folder: &Path,
+    backup_root: &Path,
+    game_id: &str,
+    include: Option<&[String]>,
+    log: &crate::log::LogFn,
+) -> Vec<String> {
+    let entries = scan_folder(src_folder, include);
+    if entries.is_empty() {
+        return Vec::new();
+    }
+    if dir_non_empty(dst_folder) {
+        if let Some(b) = backup_folder(dst_folder, backup_root, game_id, include) {
+            log(&format!("  backup do lado substituído em {}", b.display()));
+        }
+    }
+    let mut changed: Vec<String> = Vec::new();
+    let mut rels: Vec<&String> = entries.keys().collect();
+    rels.sort();
+    for rel in rels {
+        let src = src_folder.join(rel);
+        let dest = dst_folder.join(rel);
+        if let Some(parent) = dest.parent() {
+            if fs::create_dir_all(parent).is_err() {
+                continue;
+            }
+        }
+        if copy2(&src, &dest).is_ok() {
+            changed.push(rel.clone());
+        }
+    }
+    changed
+}
+
+/// Uma ação de sync decidida por `plan_sync`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SyncAction {
+    pub rel: String,
+    /// `"pull"` (outro -> local) ou `"push"` (local -> outro).
+    pub direction: String,
+    pub reason: String,
+}
+
+/// Plano de sync: ações + quantos arquivos já estavam iguais.
+#[derive(Debug, Clone, Default)]
+pub struct SyncPlan {
+    pub actions: Vec<SyncAction>,
+    pub skipped_equal: usize,
+}
+
+impl SyncPlan {
+    pub fn has_changes(&self) -> bool {
+        !self.actions.is_empty()
+    }
+}
+
+/// Compara manifesto local com remoto e decide o que copiar.
+/// newest-wins por mtime; hash igual = nada a fazer.
+pub fn plan_sync(
+    local: &HashMap<String, FileEntry>,
+    remote: &HashMap<String, FileEntry>,
+) -> SyncPlan {
+    let mut plan = SyncPlan::default();
+    let mut rels: Vec<&String> = local.keys().chain(remote.keys()).collect();
+    rels.sort();
+    rels.dedup();
+    for rel in rels {
+        let a = local.get(rel);
+        let b = remote.get(rel);
+        match (a, b) {
+            (Some(a), Some(b)) => {
+                if a.sha256 == b.sha256 {
+                    plan.skipped_equal += 1;
+                    continue;
+                }
+                if a.mtime == b.mtime {
+                    // mtime exatamente igual mas conteúdo diferente: não
+                    // dá para saber qual é o mais recente. Aplica o
+                    // remoto e o backup protege o arquivo local (ver
+                    // `apply_plan_local`).
+                    plan.actions.push(SyncAction {
+                        rel: rel.clone(),
+                        direction: "pull".to_string(),
+                        reason: "conteúdo diferente, mtime exatamente igual — remoto aplicado, local preservado em backup".to_string(),
+                    });
+                } else if a.mtime > b.mtime {
+                    plan.actions.push(SyncAction {
+                        rel: rel.clone(),
+                        direction: "push".to_string(),
+                        reason: format!("local mais recente ({:.0} > {:.0})", a.mtime, b.mtime),
+                    });
+                } else {
+                    plan.actions.push(SyncAction {
+                        rel: rel.clone(),
+                        direction: "pull".to_string(),
+                        reason: format!("remoto mais recente ({:.0} > {:.0})", b.mtime, a.mtime),
+                    });
+                }
+            }
+            (Some(_), None) => plan.actions.push(SyncAction {
+                rel: rel.clone(),
+                direction: "push".to_string(),
+                reason: "só existe no local".to_string(),
+            }),
+            (None, Some(_)) => plan.actions.push(SyncAction {
+                rel: rel.clone(),
+                direction: "pull".to_string(),
+                reason: "só existe no remoto".to_string(),
+            }),
+            (None, None) => {}
+        }
+    }
+    plan
+}
+
+/// Aplica um plano copiando entre duas pastas locais.
+///
+/// Usado no Windows entre a pasta do jogo e o store do servidor.
+/// Antes de sobrescrever um arquivo local, faz backup dele (um backup
+/// da pasta inteira por sync basta — timestamp único). Devolve a lista
+/// de arquivos alterados (`"push rel (motivo)"` / `"pull rel (motivo)"`).
+pub fn apply_plan_local(
+    plan: &SyncPlan,
+    local_folder: &Path,
+    remote_folder: &Path,
+    backup_root: &Path,
+    game_id: &str,
+    log: &crate::log::LogFn,
+    include: Option<&[String]>,
+) -> Vec<String> {
+    let mut changed: Vec<String> = Vec::new();
+    let mut backed_up = false;
+    for action in &plan.actions {
+        let (src, dest) = if action.direction == "pull" {
+            (remote_folder.join(&action.rel), local_folder.join(&action.rel))
+        } else {
+            (local_folder.join(&action.rel), remote_folder.join(&action.rel))
+        };
+        if !src.is_file() {
+            continue;
+        }
+        if dest.is_file() {
+            if let Ok(md) = fs::metadata(&dest) {
+                if md.len() > 0 && !backed_up {
+                    // Um backup da pasta inteira por sync basta.
+                    let folder_to_back_up = if action.direction == "pull" {
+                        local_folder
+                    } else {
+                        remote_folder
+                    };
+                    if let Some(b) =
+                        backup_folder(folder_to_back_up, backup_root, game_id, include)
+                    {
+                        log(&format!("  backup em {}", b.display()));
+                    }
+                    backed_up = true;
+                }
+            }
+        }
+        if let Some(parent) = dest.parent() {
+            if fs::create_dir_all(parent).is_err() {
+                continue;
+            }
+        }
+        if copy2(&src, &dest).is_err() {
+            continue;
+        }
+        changed.push(format!(
+            "{} {} ({})",
+            action.direction, action.rel, action.reason
+        ));
+        log(&format!(
+            "  {} {} — {}",
+            action.direction, action.rel, action.reason
+        ));
+    }
+    changed
+}
+
+/// Mantém só os `keep` backups mais recentes de um jogo.
+pub fn prune_backups(backup_root: &Path, game_id: &str, keep: usize) {
+    let root = backup_root.join(game_id);
+    let Ok(entries) = fs::read_dir(&root) else {
+        return;
+    };
+    let mut stamps: Vec<PathBuf> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_dir())
+        .collect();
+    stamps.sort();
+    if stamps.len() <= keep {
+        return;
+    }
+    for old in &stamps[..stamps.len() - keep] {
+        let _ = fs::remove_dir_all(old);
+    }
+}
+
+/// Um backup listado para a UI.
+#[derive(Debug, Clone)]
+pub struct BackupInfo {
+    pub stamp: String,
+    pub path: PathBuf,
+    pub files: usize,
+    pub size: u64,
+    /// Data do backup (do nome da pasta), ou `None` se o nome não for
+    /// um timestamp.
+    pub date: Option<chrono::NaiveDateTime>,
+}
+
+/// Backups de um jogo, do mais recente ao mais antigo.
+///
+/// Cada item: stamp, path, nº de arquivos, tamanho, data — pronto para
+/// a UI (lista de backups com restaurar).
+pub fn list_backups(backup_root: &Path, game_id: &str) -> Vec<BackupInfo> {
+    let root = backup_root.join(game_id);
+    let Ok(entries) = fs::read_dir(&root) else {
+        return Vec::new();
+    };
+    let mut dirs: Vec<PathBuf> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_dir())
+        .collect();
+    dirs.sort();
+    dirs.reverse();
+    let mut out = Vec::new();
+    for d in dirs {
+        let stamp = d
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let mut files = 0usize;
+        let mut size = 0u64;
+        let mut stack = vec![d.clone()];
+        while let Some(dir) = stack.pop() {
+            if let Ok(rd) = fs::read_dir(&dir) {
+                for e in rd.flatten() {
+                    let p = e.path();
+                    if p.is_dir() {
+                        stack.push(p);
+                    } else if let Ok(md) = fs::metadata(&p) {
+                        files += 1;
+                        size += md.len();
+                    }
+                }
+            }
+        }
+        // O nome pode ter sufixo `-2`, `-3` (ver `backup_folder`).
+        let base = strip_backup_suffix(&stamp);
+        let date = chrono::NaiveDateTime::parse_from_str(base, "%Y%m%d-%H%M%S").ok();
+        out.push(BackupInfo { stamp, path: d, files, size, date });
+    }
+    out
+}
+
+/// Tira o sufixo `-N` de um nome de backup (`"20261209-101500-2"` ->
+/// `"20261209-101500"`). Port do `re.sub(r"^(\d{8}-\d{6})-\d+$", ...)`
+/// do Python.
+fn strip_backup_suffix(stamp: &str) -> &str {
+    let bytes = stamp.as_bytes();
+    if bytes.len() > 16 && bytes[8] == b'-' {
+        if let Some(pos) = stamp.rfind('-') {
+            let suffix = &stamp[pos + 1..];
+            if !suffix.is_empty() && suffix.chars().all(|c| c.is_ascii_digit()) && pos == 15 {
+                return &stamp[..pos];
+            }
+        }
+    }
+    stamp
+}
+
+/// Restaura um backup para a pasta do save.
+///
+/// Antes de sobrescrever, faz backup do save atual (o restore nunca
+/// destrói nada sem deixar uma cópia). Devolve os arquivos restaurados.
+pub fn restore_backup(
+    backup_dir: &Path,
+    dest_folder: &Path,
+    backup_root: &Path,
+    game_id: &str,
+    include: Option<&[String]>,
+) -> io::Result<Vec<String>> {
+    if !backup_dir.is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("backup não encontrado: {}", backup_dir.display()),
+        ));
+    }
+    if dir_non_empty(dest_folder) {
+        let _ = backup_folder(dest_folder, backup_root, game_id, include);
+    }
+    let mut restored: Vec<String> = Vec::new();
+    let mut files: Vec<PathBuf> = Vec::new();
+    let mut stack = vec![backup_dir.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(rd) = fs::read_dir(&dir) else {
+            continue;
+        };
+        let mut entries: Vec<_> = rd.flatten().collect();
+        entries.sort_by_key(|e| e.path());
+        for e in entries {
+            let p = e.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else if p.is_file() {
+                files.push(p);
+            }
+        }
+    }
+    files.sort();
+    for src in files {
+        let Ok(rel) = src.strip_prefix(backup_dir) else {
+            continue;
+        };
+        let rel_posix = rel.to_string_lossy().replace('\\', "/");
+        if let Some(include) = include {
+            if !matches_include(&rel_posix, Some(include)) {
+                continue;
+            }
+        }
+        let dst = dest_folder.join(rel);
+        if let Some(parent) = dst.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        copy2(&src, &dst)?;
+        restored.push(rel_posix);
+    }
+    Ok(restored)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    fn write_file(path: &Path, content: &[u8]) {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).unwrap();
+        }
+        let mut f = fs::File::create(path).unwrap();
+        f.write_all(content).unwrap();
+    }
+
+    #[test]
+    fn sha256_conhecido() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("a.txt");
+        write_file(&p, b"hello");
+        assert_eq!(
+            sha256_of(&p).unwrap(),
+            "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+        );
+    }
+
+    #[test]
+    fn scan_ignora_ocultos_e_usa_include() {
+        let dir = tempfile::tempdir().unwrap();
+        write_file(&dir.path().join("a.sav"), b"1");
+        write_file(&dir.path().join(".oculto"), b"x");
+        write_file(&dir.path().join("sub/b.txt"), b"2");
+        // Como o Python (`rglob`): um arquivo DENTRO de uma pasta
+        // oculta entra — só o item com nome a começar por `.` é saltado.
+        write_file(&dir.path().join(".pasta/dentro.sav"), b"3");
+        let all = scan_folder(dir.path(), None);
+        assert_eq!(all.len(), 3);
+        assert!(!all.contains_key(".oculto"));
+        assert!(all.contains_key(".pasta/dentro.sav"));
+        let only_sav = scan_folder(dir.path(), Some(&["*.sav".to_string()]));
+        assert_eq!(only_sav.len(), 2);
+        assert!(only_sav.contains_key("a.sav"));
+    }
+
+    #[test]
+    fn plan_sync_newest_wins_e_hash_igual() {
+        let mk = |rel: &str, mtime: f64, sha: &str| {
+            FileEntry::new(rel.to_string(), 1, mtime, sha.to_string())
+        };
+        let mut local = HashMap::new();
+        let mut remote = HashMap::new();
+        local.insert("a".into(), mk("a", 100.0, "aaaa"));
+        remote.insert("a".into(), mk("a", 100.0, "aaaa")); // igual
+        local.insert("b".into(), mk("b", 200.0, "bbbb"));
+        remote.insert("b".into(), mk("b", 100.0, "cccc")); // local mais recente
+        local.insert("c".into(), mk("c", 100.0, "dddd"));
+        remote.insert("c".into(), mk("c", 100.0, "eeee")); // mtime igual, conteúdo dif.
+        local.insert("d".into(), mk("d", 100.0, "ffff")); // só local
+        remote.insert("e".into(), mk("e", 100.0, "gggg")); // só remoto
+        let plan = plan_sync(&local, &remote);
+        assert_eq!(plan.skipped_equal, 1);
+        assert_eq!(plan.actions.len(), 4);
+        let by_rel: HashMap<&str, &str> = plan
+            .actions
+            .iter()
+            .map(|a| (a.rel.as_str(), a.direction.as_str()))
+            .collect();
+        assert_eq!(by_rel["b"], "push");
+        assert_eq!(by_rel["c"], "pull");
+        assert_eq!(by_rel["d"], "push");
+        assert_eq!(by_rel["e"], "pull");
+    }
+
+    #[test]
+    fn backup_folder_e_restore() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("save");
+        write_file(&src.join("a.sav"), b"v1");
+        let backups = dir.path().join("backups");
+        let b = backup_folder(&src, &backups, "jogo", None).unwrap();
+        assert!(b.join("a.sav").is_file());
+        write_file(&src.join("a.sav"), b"v2");
+        let restored = restore_backup(&b, &src, &backups, "jogo", None).unwrap();
+        assert_eq!(restored, vec!["a.sav".to_string()]);
+        assert_eq!(fs::read(src.join("a.sav")).unwrap(), b"v1");
+        // O restore fez backup do estado v2 antes de restaurar.
+        assert_eq!(list_backups(&backups, "jogo").len(), 2);
+    }
+
+    #[test]
+    fn write_atomic_nao_deixa_a_meio() {
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("sub").join("f.bin");
+        write_atomic(b"abc", &dest).unwrap();
+        assert_eq!(fs::read(&dest).unwrap(), b"abc");
+        assert!(!dir.path().join("sub").join("f.bin.tmp").exists());
+    }
+
+    #[test]
+    fn fnmatch_basico() {
+        assert!(fnmatch_case("*", "a/b/c.sav"));
+        assert!(fnmatch_case("*.sav", "sub/x.sav"));
+        assert!(!fnmatch_case("*.sav", "sub/x.txt"));
+        assert!(fnmatch_case("profile*.jkr", "profile1.jkr"));
+        assert!(fnmatch_case("a?c", "abc"));
+        assert!(!fnmatch_case("a?c", "ac"));
+    }
+}
