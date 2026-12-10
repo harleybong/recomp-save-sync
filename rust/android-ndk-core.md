@@ -3,7 +3,11 @@
 > **Estado (10/12/2026): INTEGRADO, por testar no aparelho.** O
 > `RustCore.kt` existe, o `SyncEngine.sync()`/`syncForced()` já
 > decidem no Rust, e o Gradle compila o `.so` com `cargo-ndk`
-> (arm64-v8a). Falta: o teste no S25+ com Shizuku (ver §5.4).
+> (arm64-v8a). O limite da falha do plano está resolvido
+> (`IOException`, ver §8). Falta: o teste no S25+ com Shizuku
+> (ver §5.4) — **e antes dele o merge da `main` 1.1.11 na
+> `rust-rewrite`, porque o Android na branch está na 1.1.2 (ver
+> §9)**.
 
 ## 1. Princípio
 
@@ -240,12 +244,51 @@ O que mudou em relação ao desenho acima, e porquê:
   Rust muda. O `.so` não é commitado — é gerado a cada build. O
   `build.yml` do CI ainda precisa do passo `cargo-ndk` + NDK
   (fora do âmbito desta rodada; o workflow não foi tocado).
-- **Limite conhecido — falha do Rust vs. chamadores:** quando o
-  plano falha, o `sync()` devolve a mensagem de falha sem lançar,
-  como o desenho pede — mas o `GameMonitorService` (e os workers)
-  tratam o retorno como sucesso e registam "sincronizado". Se isto
-  for problema no teste no aparelho, o próximo passo é o
-  `SyncEngine` lançar `IOException` nesse caso (o `catch` dos
-  chamadores já marca o erro) ou os chamadores detetarem a
-  mensagem. Não foi mudado nesta rodada para não tocar nos
-  chamadores.
+
+## 9. Paridade com a 1.1.11 — ACHADO (10/12/2026, por resolver antes do teste no aparelho)
+
+A `rust-rewrite` nasceu da `main` no commit `841898de`, que é o
+estado da **1.1.2** — e nunca recebeu o merge das 1.1.3–1.1.11. O
+Android na `rust-rewrite` está por isso na 1.1.2, não na 1.1.11,
+apesar de a regra do projeto ser paridade com a 1.1.11. Evidência
+(lida no repo, branch `rust-rewrite` vs `main`):
+
+- `android/app/build.gradle.kts`: `versionCode = 13` /
+  `versionName = "1.1.2"` na `rust-rewrite` contra `22` / `"1.1.11"`
+  na `main` (corrigido para `23` / `"2.0.0"` nesta rodada — ver §8).
+- `MainActivity.kt` (rust-rewrite): zero ocorrências de Ko-fi /
+  "Apoie o projeto" (botão da 1.1.10) e zero de barra inferior /
+  `BottomNavigation` (barra fixa da 1.1.11); sem o limite de 300
+  linhas do Registro (1.1.10).
+- Sem o modo "só sincronizar manualmente" (1.1.9) nos workers.
+
+Isto não impede o CI de gerar o APK, mas o APK 2.0 que o Harley
+testar no S25+ vai estar sem as correções Android da 1.1.3–1.1.11
+— incluindo as que ele próprio pediu (modo manual, barra fixa).
+**Antes do teste no aparelho, fazer merge da `main` (1.1.11) na
+`rust-rewrite`** e resolver os conflitos (o `SyncEngine.kt` e o
+`build.gradle.kts` mudaram dos dois lados; o `RustCore.kt` é novo
+e não conflita). Não foi feito nesta rodada: é uma decisão de
+merge, fora do âmbito do trabalho de código, e precisa de revisão
+antes de empurrar.
+- **Limite conhecido — falha do Rust vs. chamadores: RESOLVIDO
+  (10/12/2026).** O `SyncEngine.sync()`/`syncForced()` agora lança
+  `IOException` quando o plano falha (biblioteca por carregar ou
+  plano `null`) — `planFailed(): Nothing` regista no Registro e
+  lança. Os 5 pontos de chamada foram verificados por leitura e já
+  apanham `Exception` e marcam erro: `GameMonitorService`
+  (`sync()` + `syncForced()`), `DailySyncWorker`, `DiscoveryWorker`
+  e `MainActivity` (sync manual + sync inicial). Com isto o sync
+  inicial falhado também já não é marcado como concluído (o
+  `markDone` vem depois do `syncForced`). Uma correção de leitura
+  junto: o log da segunda fase dizia "decide-se pelo mtime" quando
+  o hash não se lia — o Rust na verdade deixa o arquivo sem ação
+  nesse sync; o log agora diz "fica para o próximo sync".
+- **Versão do APK (10/12/2026):** o `build.gradle.kts` da
+  `rust-rewrite` estava em `versionCode = 13` / `versionName =
+  "1.1.2"` — com o `versionCode` 22 da 1.1.11 instalada, o APK 2.0
+  nem instalava por cima (`INSTALL_FAILED_VERSION_DOWNGRADE`) e
+  saía rotulado 1.1.2. Passou a `versionCode = 23` / `versionName
+  = "2.0.0"` (o passo "Renomear APK" do `build.yml` lê o
+  `versionName`, por isso o artefato passa a ser
+  `Recomp-Save-Sync-2.0.0.apk`).

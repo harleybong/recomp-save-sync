@@ -11,8 +11,8 @@ android {
         applicationId = "com.recompsavesync"
         minSdk = 26
         targetSdk = 34
-        versionCode = 13
-        versionName = "1.1.2"
+        versionCode = 23
+        versionName = "2.0.0"
     }
 
     // Assinatura do APK final (release) — lida de propriedades do Gradle
