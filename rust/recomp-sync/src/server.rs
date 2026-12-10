@@ -139,11 +139,11 @@ impl SyncServer {
     }
 
     fn serve_loop(&self, server: Arc<Server>) {
-        for mut req in server.incoming_requests() {
+        for req in server.incoming_requests() {
             if *self.stop.lock().unwrap() {
                 break;
             }
-            self.handle(&mut req);
+            self.handle(req);
         }
     }
 
@@ -155,7 +155,7 @@ impl SyncServer {
         }
     }
 
-    fn handle(&self, req: &mut tiny_http::Request) {
+    fn handle(&self, mut req: tiny_http::Request) {
         let method = req.method().clone();
         let url = req.url().to_string();
         let (path, query) = match url.split_once('?') {
@@ -167,7 +167,7 @@ impl SyncServer {
 
         // O Python verifica a autenticação ANTES de qualquer rota
         // (incluindo /api/ping).
-        if !self.check_auth(req) {
+        if !self.check_auth(&req) {
             let _ = req.respond(json_response(
                 401,
                 &serde_json::json!({"error": "token inválido"}),
