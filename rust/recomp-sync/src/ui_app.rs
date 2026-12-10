@@ -668,13 +668,18 @@ impl UiApp {
                         .color(pal.secondary),
                 );
                 ui.add_space(20.0);
+                // Sem ícones: os glifos ⌂ ⇄ ⚙ ≡ não existem na fonte
+                // do egui (só o ⚙ renderizava, via emoji-icon-font) e
+                // apareciam como quadrados vazios no print da 2.0 —
+                // e um ícone só num dos quatro itens ficava estranho.
+                // Só texto, como a barra inferior do Android.
                 let items = [
-                    (Screen::Home, "⌂", tr.tr("nav.home")),
-                    (Screen::Connection, "⇄", tr.tr("home.connection_title")),
-                    (Screen::Settings, "⚙", tr.tr("settings.title")),
-                    (Screen::Log, "≡", tr.tr("btn.log")),
+                    (Screen::Home, tr.tr("nav.home")),
+                    (Screen::Connection, tr.tr("home.connection_title")),
+                    (Screen::Settings, tr.tr("settings.title")),
+                    (Screen::Log, tr.tr("btn.log")),
                 ];
-                for (screen, icon, label) in items {
+                for (screen, label) in items {
                     let active = self.screen == screen;
                     let fill = if active {
                         pal.accent.gamma_multiply(0.25)
@@ -683,10 +688,7 @@ impl UiApp {
                     };
                     let text_color = if active { pal.accent } else { pal.text };
                     let btn = egui::Button::new(
-                        RichText::new(format!("{icon}  {label}"))
-                            .size(15.0)
-                            .strong()
-                            .color(text_color),
+                        RichText::new(label).size(15.0).strong().color(text_color),
                     )
                     .fill(fill)
                     .corner_radius(egui::CornerRadius::same(12))
@@ -961,16 +963,25 @@ impl UiApp {
                         bottom: 4,
                     })
                     .show(ui, |ui| {
-                        ui.label(
-                            RichText::new(format!("●  {}", self.status_text(tr, shown_status)))
-                                .size(13.0)
-                                .strong()
-                                .color(pill_fg),
-                        );
+                        // Ponto desenhado, não glifo: o "●" não existe
+                        // na fonte do egui e saía como quadrado vazio.
+                        ui.horizontal(|ui| {
+                            let (rect, _) =
+                                ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
+                            ui.painter().circle_filled(rect.center(), 4.0, pill_fg);
+                            ui.label(
+                                RichText::new(self.status_text(tr, shown_status))
+                                    .size(13.0)
+                                    .strong()
+                                    .color(pill_fg),
+                            );
+                        });
                     });
-                // Menu ⋮ (ações secundárias).
+                // Menu "…" (ações secundárias) — o "⋮" não existe na
+                // fonte do egui e saía como quadrado vazio; "…" existe
+                // (Ubuntu-Light) e rende o mesmo papel.
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::TOP), |ui| {
-                    ui.menu_button("⋮", |ui| {
+                    ui.menu_button("…", |ui| {
                         if ui.button(tr.tr("card.action_backups")).clicked() {
                             card_action = Some(CardAction::Backups);
                             ui.close();
@@ -1001,26 +1012,41 @@ impl UiApp {
             });
             ui.add_space(10.0);
             ui.horizontal(|ui| {
-                // Capa 72x72: inicial do nome em accent (sem capa).
+                // Capa 72x72 fixa à esquerda: inicial do nome em
+                // accent (sem capa). O `allocate_ui` é obrigatório —
+                // sem ele o `centered_and_justified` esticava o Frame
+                // por toda a largura da linha (a caixa preta larga do
+                // print) e espremia o título numa faixa de ~10px, que
+                // quebrava uma letra por linha e inchava o cartão.
                 let initial = profile.name.chars().next().unwrap_or('?').to_string();
-                egui::Frame::default()
-                    .fill(pal.bg)
-                    .stroke(egui::Stroke::new(1.0_f32, pal.border))
-                    .corner_radius(egui::CornerRadius::same(12))
-                    .inner_margin(egui::Margin::same(8))
-                    .show(ui, |ui| {
-                        ui.set_min_size(egui::vec2(56.0, 56.0));
-                        ui.centered_and_justified(|ui| {
-                            ui.label(RichText::new(initial).size(28.0).strong().color(pal.accent));
+                ui.allocate_ui(egui::vec2(72.0, 72.0), |ui| {
+                    egui::Frame::default()
+                        .fill(pal.bg)
+                        .stroke(egui::Stroke::new(1.0_f32, pal.border))
+                        .corner_radius(egui::CornerRadius::same(12))
+                        .inner_margin(egui::Margin::same(8))
+                        .show(ui, |ui| {
+                            ui.set_min_size(egui::vec2(56.0, 56.0));
+                            ui.centered_and_justified(|ui| {
+                                ui.label(
+                                    RichText::new(initial).size(28.0).strong().color(pal.accent),
+                                );
+                            });
                         });
-                    });
+                });
                 ui.add_space(8.0);
                 ui.vertical(|ui| {
-                    ui.label(
-                        RichText::new(&profile.name)
-                            .size(17.0)
-                            .strong()
-                            .color(pal.text),
+                    // Título na horizontal, com elipse se for comprido
+                    // (e tooltip ao passar o rato) — nunca quebrar
+                    // uma letra por linha, como no print.
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(&profile.name)
+                                .size(17.0)
+                                .strong()
+                                .color(pal.text),
+                        )
+                        .truncate(),
                     );
                     let last = self.fmt_last_sync(tr, state.last_sync);
                     let direction = self.direction_text(tr, state.direction.as_deref());

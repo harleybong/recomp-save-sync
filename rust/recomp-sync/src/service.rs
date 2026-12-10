@@ -792,7 +792,7 @@ impl Service {
         self.save();
         self.restart_game_services(&game_id);
         self.log(&format!(
-            "[app] ✓ {} salvo — a vigiar a pasta do jogo.",
+            "[app] {} salvo — a vigiar a pasta do jogo.",
             profile.name
         ));
     }
