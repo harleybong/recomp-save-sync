@@ -70,6 +70,20 @@ Em todo sync: backup com data e hora antes de sobrescrever, comparação por SHA
 
 [**Baixar a versão mais recente**](https://github.com/harleybong/recomp-save-sync/releases/latest) — APK para Android e instalador para Windows. O app avisa quando sai uma atualização nova e atualiza sem perder seus dados.
 
+## Novidades na 2.0.1
+
+- Nova opção “Iniciar minimizado” no Windows: em Configurações, o app passa a abrir escondido na bandeja do sistema, sem abrir a janela.
+
+## Novidades na 2.0
+
+- Reescrito em Rust: o app ficou bem mais leve e rápido, no PC e no celular, com o mesmo comportamento de antes.
+- O Windows ganhou a mesma cara do Android: cartões com a capa do jogo, navegação lateral e temas claro e escuro.
+- A capa do jogo agora vem do catálogo Recompa e aparece no cartão de cada jogo.
+- O botão Abrir na bandeja do Windows voltou a funcionar: o app reaparece quando você clica nele.
+- O instalador pergunta o que fazer quando já existe uma versão instalada: manter as configurações, instalar do zero (mantendo saves e backups), reparar ou remover a versão atual.
+- O botão de apagar o registro no Android agora limpa o registro todo — antes ele só apagava o registro de erro.
+- O núcleo de sincronização do Android também é Rust agora, com a mesma interface de antes.
+
 ## Novidades na 1.1.11
 
 - A barra de navegação agora fica fixa embaixo da tela: o conteúdo rola só até ela e nada fica coberto, em qualquer aparelho e tamanho de fonte.
@@ -94,3 +108,4 @@ O Recomp Save Sync é gratuito e feito por uma pessoa só. Se ele te ajuda, cons
 ## Para desenvolvedores
 
 Detalhes de compilação em `windows/README.md` e `android/README.md`. Licença MIT (`LICENSE`).
+
