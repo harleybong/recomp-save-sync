@@ -93,7 +93,7 @@ fn is_under(path: &Path, parent: &Path) -> bool {
 ///    que é a pasta de instalação quando o app arranca pelo atalho —
 ///    por isso NÃO pode ficar relativo: aponta para o novo local;
 /// 3. absoluto debaixo da pasta de instalação — a migração 1.0.0 -> 1.0.1.
-/// Caminhos absolutos fora da instalação ficam como estão.
+///    Caminhos absolutos fora da instalação ficam como estão.
 pub fn remap_legacy_paths(
     cfg: &mut serde_json::Map<String, serde_json::Value>,
     app_dir: &Path,
@@ -113,12 +113,7 @@ pub fn remap_legacy_paths(
             continue;
         }
         let p = PathBuf::from(&value);
-        if !p.is_absolute() {
-            cfg.insert(
-                key.to_string(),
-                serde_json::Value::String(new_dir.join(sub).to_string_lossy().into_owned()),
-            );
-        } else if is_under(&p, app_dir) {
+        if !p.is_absolute() || is_under(&p, app_dir) {
             cfg.insert(
                 key.to_string(),
                 serde_json::Value::String(new_dir.join(sub).to_string_lossy().into_owned()),

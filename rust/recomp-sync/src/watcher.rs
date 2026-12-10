@@ -53,7 +53,7 @@ pub fn is_process_running(names: &[String]) -> bool {
     }
     #[cfg(not(any(windows, target_os = "linux")))]
     {
-        return is_process_running_pgrep(&wanted);
+        is_process_running_pgrep(&wanted)
     }
 }
 

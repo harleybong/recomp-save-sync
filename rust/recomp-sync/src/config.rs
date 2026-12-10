@@ -308,8 +308,10 @@ mod tests {
     fn save_e_load_roundtrip() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.json");
-        let mut cfg = Config::default();
-        cfg.token = "abc".to_string();
+        let cfg = Config {
+            token: "abc".to_string(),
+            ..Default::default()
+        };
         cfg.save(&path).unwrap();
         let back = Config::load(&path);
         assert_eq!(back.token, "abc");

@@ -45,7 +45,7 @@ fn parse_dt(value: &str) -> Option<NaiveDateTime> {
 /// depois das 06:00 se o PC estava desligado. Antes das 06:00, nunca
 /// corre.
 pub fn should_run_daily(last_run: Option<NaiveDateTime>, now: NaiveDateTime) -> bool {
-    if now.hour() < DAILY_HOUR || (now.hour() == DAILY_HOUR && now.minute() < DAILY_MINUTE) {
+    if now.hour() < DAILY_HOUR {
         return false;
     }
     let Some(last) = last_run else {

@@ -13,7 +13,7 @@ use std::net::{SocketAddr, UdpSocket};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::log::LogFn;
+use crate::log::{LogFn, OnDiscoverFn, WifiOkFn};
 
 pub const DISCOVERY_PORT: u16 = 8766;
 pub const DISCOVER_MSG: &[u8] = b"RECOMP-SAVE-SYNC-DISCOVER";
@@ -80,8 +80,8 @@ pub struct DiscoveryResponder {
     pub games: Vec<String>,
     pub device: String,
     pub log: LogFn,
-    pub on_discover: Option<Arc<dyn Fn(&str) + Send + Sync>>,
-    pub wifi_ok: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
+    pub on_discover: OnDiscoverFn,
+    pub wifi_ok: WifiOkFn,
     stop: Arc<Mutex<bool>>,
 }
 
@@ -91,13 +91,13 @@ impl DiscoveryResponder {
         games: Vec<String>,
         device: Option<String>,
         log: LogFn,
-        on_discover: Option<Arc<dyn Fn(&str) + Send + Sync>>,
-        wifi_ok: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
+        on_discover: OnDiscoverFn,
+        wifi_ok: WifiOkFn,
     ) -> Arc<Self> {
         Arc::new(DiscoveryResponder {
             port,
             games,
-            device: device.unwrap_or_else(|| hostname()),
+            device: device.unwrap_or_else(hostname),
             log,
             on_discover,
             wifi_ok,
@@ -200,19 +200,14 @@ pub fn discover(timeout: Duration) -> Vec<serde_json::Value> {
         return found;
     }
     let mut buf = [0u8; 4096];
-    loop {
-        match sock.recv_from(&mut buf) {
-            Ok((n, _addr)) => {
-                let Ok(info) = serde_json::from_slice::<serde_json::Value>(&buf[..n]) else {
-                    continue;
-                };
-                if info.get("app").and_then(|v| v.as_str()) == Some("recomp-save-sync")
-                    && !found.contains(&info)
-                {
-                    found.push(info);
-                }
-            }
-            Err(_) => break,
+    while let Ok((n, _addr)) = sock.recv_from(&mut buf) {
+        let Ok(info) = serde_json::from_slice::<serde_json::Value>(&buf[..n]) else {
+            continue;
+        };
+        if info.get("app").and_then(|v| v.as_str()) == Some("recomp-save-sync")
+            && !found.contains(&info)
+        {
+            found.push(info);
         }
     }
     found

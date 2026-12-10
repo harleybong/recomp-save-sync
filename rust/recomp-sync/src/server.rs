@@ -29,7 +29,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use tiny_http::{Header, Method, Response, Server};
 
 use crate::initial;
-use crate::log::LogFn;
+use crate::log::{LogFn, OnMarkerFn};
 use crate::sync_core::{self, VERSION};
 
 /// Porta HTTP do servidor.
@@ -41,7 +41,7 @@ pub fn safe_rel(rel: &str) -> Option<String> {
         return None;
     }
     let parts: Vec<&str> = rel.split(['/', '\\']).collect();
-    if parts.iter().any(|p| *p == "..") {
+    if parts.contains(&"..") {
         return None;
     }
     Some(rel.replace('\\', "/"))
@@ -78,7 +78,7 @@ pub struct SyncServer {
     /// `on_marker(game_id)`: chamado quando o celular publica/apaga a
     /// escolha do sync inicial (POST /api/initial) — a UI do PC
     /// atualiza o cartão logo, sem esperar pelo tick do reconciler.
-    pub on_marker: Option<Arc<dyn Fn(&str) + Send + Sync>>,
+    pub on_marker: OnMarkerFn,
     server: Mutex<Option<Arc<Server>>>,
     stop: Mutex<bool>,
 }
@@ -89,7 +89,7 @@ impl SyncServer {
         token: String,
         games: Vec<String>,
         log: LogFn,
-        on_marker: Option<Arc<dyn Fn(&str) + Send + Sync>>,
+        on_marker: OnMarkerFn,
     ) -> Arc<Self> {
         Arc::new(SyncServer {
             store_root,
@@ -124,7 +124,7 @@ impl SyncServer {
         port: u16,
     ) -> std::io::Result<std::thread::JoinHandle<()>> {
         let server = Server::http(format!("{host}:{port}"))
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
+            .map_err(|e| std::io::Error::other(e.to_string()))?;
         let server = Arc::new(server);
         *self.server.lock().unwrap() = Some(server.clone());
         (self.log)(&format!(

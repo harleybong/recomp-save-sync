@@ -295,8 +295,10 @@ mod tests {
 
     #[test]
     fn pc_save_rel_absoluto_nao_cola_pasta() {
-        let mut g = GameProfile::default();
-        g.pc_save_rel = "D:/Saves/jogo".to_string();
+        let g = GameProfile {
+            pc_save_rel: "D:/Saves/jogo".to_string(),
+            ..Default::default()
+        };
         assert_eq!(
             g.pc_save_folder(Path::new("C:/Jogos/X")),
             PathBuf::from("D:/Saves/jogo")

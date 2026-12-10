@@ -573,8 +573,8 @@ impl LazyPlan {
 ///   conteúdo diferente: aplica-se o remoto; o backup protege o
 ///   local, como em `plan_sync`);
 /// - só existe de um lado: copia-se para o outro.
-/// Os dois manifestos já vêm filtrados — ou passam-se os padrões
-/// `include` do perfil e a filtragem é feita aqui.
+///   Os dois manifestos já vêm filtrados — ou passam-se os padrões
+///   `include` do perfil e a filtragem é feita aqui.
 pub fn plan_sync_lazy(
     local: &HashMap<String, MaybeHashedEntry>,
     remote: &HashMap<String, MaybeHashedEntry>,

@@ -290,7 +290,6 @@ impl Service {
                 // rodar: o nome está certo. Guarda-se na config.
                 if !st.process_seen {
                     st.process_seen = true;
-                    drop(st);
                     drop(states);
                     self.update_config(|cfg| {
                         if let Some(g) = cfg.entry_mut(game_id) {
@@ -299,7 +298,7 @@ impl Service {
                     });
                     self.save();
                     states = self.game_state.lock().unwrap();
-                    let _ = states;
+                    drop(states);
                     self.bump_ui();
                     return;
                 }
@@ -321,7 +320,6 @@ impl Service {
                     .map(|s| s.to_string());
                 st.message = String::new();
                 let direction = st.direction.clone();
-                drop(st);
                 drop(states);
                 self.persist_sync(game_id, now, direction.as_deref());
                 self.bump_ui();
@@ -354,7 +352,6 @@ impl Service {
                     .get("source")
                     .and_then(|v| v.as_str())
                     .map(|s| s.to_string());
-                drop(st);
                 drop(states);
                 self.set_initial(game_id, source.as_deref(), true);
                 let mut states = self.game_state.lock().unwrap();
@@ -375,7 +372,6 @@ impl Service {
             }
             _ => {}
         }
-        drop(st);
         drop(states);
         self.bump_ui();
     }

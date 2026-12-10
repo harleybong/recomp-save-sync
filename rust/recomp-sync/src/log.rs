@@ -11,6 +11,15 @@ use std::sync::Arc;
 /// Função de log partilhável entre threads.
 pub type LogFn = Arc<dyn Fn(&str) + Send + Sync>;
 
+/// Callback de descoberta na rede local (o celular encontrou o PC).
+pub type OnDiscoverFn = Option<Arc<dyn Fn(&str) + Send + Sync>>;
+
+/// Callback de verificação de Wi-Fi permitida.
+pub type WifiOkFn = Option<Arc<dyn Fn() -> bool + Send + Sync>>;
+
+/// Callback de mudança no marcador de sync inicial.
+pub type OnMarkerFn = Option<Arc<dyn Fn(&str) + Send + Sync>>;
+
 /// Log para o stdout (comportamento por omissão, como o `print` do Python).
 pub fn print_log() -> LogFn {
     Arc::new(|line: &str| println!("{line}"))
