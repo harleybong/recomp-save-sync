@@ -22,9 +22,11 @@
 ; C:\Program Files\. A pasta de instalação
 ; ({autopf}\Recomp Save Sync) é SÓ DE LEITURA (.exe + README).
 ; O instalador NUNCA toca no AppData, exceto o backup de precaução
-; do config.json em [Code] abaixo. O .exe do Rust é autónomo: a base
-; de recomps (~818 jogos) vai embutida no binário (include_str!), por
-; isso não há ficheiros de dados para instalar ao lado do .exe.
+; do config.json em [Code] abaixo — e, na opção "instalação limpa",
+; a remoção do config.json (ver a página de escolha abaixo).
+; O .exe do Rust é autónomo: a base de recomps (~818 jogos) vai
+; embutida no binário (include_str!), por isso não há ficheiros de
+; dados para instalar ao lado do .exe.
 ;
 ; Na desinstalação, o .exe e os atalhos são removidos, mas os dados em
 ; %APPDATA%\Recomp Save Sync são MANTIDOS de propósito — são os seus
@@ -38,7 +40,9 @@
 ;     automático), store/ (saves sincronizados, incluindo os
 ;     marcadores do sync inicial em store/.initial/) e save-backups/
 ;     NUNCA são apagados nem substituídos por este instalador — vivem
-;     no AppData, fora do alcance do instalador.
+;     no AppData, fora do alcance do instalador. Exceção: a opção
+;     "instalação limpa" da página de escolha apaga o config.json
+;     (e só ele), depois de fazer o backup de precaução.
 ;   - [Files] só instala o .exe e o README. Não há nenhuma entrada
 ;     de [Files] a apontar para config.json, store/ ou save-backups/.
 ;   - [InstallDelete] só remove o .exe ANTIGO (para não ficar um
@@ -58,33 +62,62 @@
 ;     app Rust lê-os no mesmo formato — ver
 ;     rust/recomp-sync/src/paths.rs (migrate_legacy_data).
 ;
-; INSTALADOR SOMENTE-ATUALIZAÇÃO — quando o app JÁ está instalado
-; neste PC, o instalador oferece APENAS a atualização:
+; VERSÃO JÁ INSTALADA — PÁGINA DE ESCOLHA — quando o app JÁ está
+; instalado neste PC, o instalador mostra uma página de escolha com
+; 4 opções (botões de rádio), logo a seguir às Boas-vindas:
+;   (a) Remover a versão atual — corre o desinstalador existente
+;       (silencioso) e termina o setup sem instalar nada. Os dados
+;       em %APPDATA%\Recomp Save Sync (config, saves, backups)
+;       NÃO são apagados na desinstalação — ver acima.
+;   (b) Instalar a nova versão mantendo as configurações — o
+;       comportamento de atualização de sempre: instala a 2.0.0 na
+;       mesma pasta, config.json preservado (com o backup de
+;       precaução config.json.bak.<data-hora>).
+;   (c) Instalação limpa — instala a 2.0.0 do zero e APAGA o
+;       config.json (configuração e lista de jogos). Os saves em
+;       store/ e os backups (save-backups/ e os config.json.bak.*)
+;       são MANTIDOS. Como o config.json guarda o token, depois de
+;       uma instalação limpa é preciso emparelhar o celular outra
+;       vez. Antes de apagar, o backup de precaução continua a ser
+;       feito — a configuração antiga fica guardada num
+;       config.json.bak.<data-hora>.
+;   (d) Reparar a instalação atual — reinstala os ficheiros da
+;       2.0.0 por cima da instalação atual, mantendo o config.json.
+;       Serve para quando o app não abre ou faltam ficheiros, e
+;       funciona mesmo que a versão instalada já seja a 2.0.0 (o
+;       bloqueio de downgrade não impede o reparo da mesma versão).
 ;   - Deteção: a chave de desinstalação do AppId (registo) + o
 ;     .exe na pasta instalada (InstallLocation). Se o registo existir
 ;     mas a pasta/.exe tiverem sido apagados à mão, trata-se como
-;     instalação nova (o utilizador volta a escolher a pasta).
-;   - Em modo de atualização, o assistente SALTA as páginas de
-;     pasta de instalação (wpSelectDir), de tarefas (wpSelectTasks)
-;     e de grupo (wpSelectProgramGroup) — não há como trocar a pasta
-;     nem "instalar de novo"; {app} é a pasta anterior
-;     (UsePreviousAppDir=yes). A página de boas-vindas diz que é uma
-;     atualização e onde ela vai ser feita.
+;     instalação nova (o utilizador volta a escolher a pasta) e a
+;     página de escolha não aparece.
 ;   - Se a versão instalada for MAIS RECENTE que a do instalador,
 ;     o instalador recusa-se a continuar (não faz downgrade
-;     silencioso) e diz para desinstalar primeiro, se for mesmo
-;     para voltar atrás.
+;     silencioso) e diz para desinstalar primeiro — como antes, a
+;     página de escolha nem chega a aparecer nesse caso (o reparo
+;     com um instalador mais antigo substituiria ficheiros mais
+;     recentes por ficheiros mais antigos).
+;   - Nas três opções de instalação (b, c, d), o assistente SALTA
+;     as páginas de pasta de instalação (wpSelectDir), de tarefas
+;     (wpSelectTasks) e de grupo (wpSelectProgramGroup) — {app} é a
+;     pasta anterior (UsePreviousAppDir=yes). Ficam Boas-vindas,
+;     Escolha, Pronto e Instalação.
+;   - Instalação silenciosa (/SILENT ou /VERYSILENT): a página não
+;     aparece e vale a opção (b) — atualizar mantendo as
+;     configurações, como sempre.
 ;   - O app em execução é detetado pelo mutex de instância única
 ;     (AppMutex=RecompSaveSyncSingleInstance, ver
 ;     rust/recomp-sync/src/single_instance.rs) e pelo Restart Manager
 ;     (CloseApplications=yes): o instalador pede para fechar o app
 ;     antes de substituir o .exe, em vez de falhar ou exigir reboot.
 ;   - Tudo o que vale para "atualizar sem perder nada" acima
-;     continua: os dados em %APPDATA% nunca são tocados, e o backup
+;     continua: os dados em %APPDATA% nunca são tocados (exceto o
+;     config.json na opção (c), depois do backup), e o backup
 ;     config.json.bak.<data-hora> continua a ser feito antes de
 ;     instalar.
 ;   - Sem instalação anterior, o instalador comporta-se como sempre:
-;     instalação nova completa (pasta à escolha, tarefas, atalhos).
+;     instalação nova completa (pasta à escolha, tarefas, atalhos) e
+;     a página de escolha não aparece.
 ;
 ; ARRANQUE COM O WINDOWS — a 1.1.x não tinha esta opção no
 ; instalador; a 2.0 tem (tarefa "autostart", desmarcada por
@@ -166,20 +199,39 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Code]
 // ------------------------------------------------------------------
-// Instalador somente-atualização — ver o cabeçalho do script.
+// Versão já instalada — página de escolha (ver o cabeçalho).
 // Deteção da instalação existente: chave de desinstalação do AppId
 // (registo) + .exe na pasta instalada. Sem instalação anterior, o
-// assistente corre completo, como uma instalação nova.
+// assistente corre completo, como uma instalação nova, e a página
+// de escolha não aparece (ver ShouldSkipPage).
 // ------------------------------------------------------------------
 const
   AppGuid = '{EC050B95-FD92-4BE0-9AF8-AEC28832A100}';
   UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\' + AppGuid + '_is1';
+  // Opções da página de escolha (valor de InstallChoice).
+  ChoiceRemove = 0;
+  ChoiceKeep = 1;
+  ChoiceClean = 2;
+  ChoiceRepair = 3;
 
 var
   // True quando já existe uma instalação válida neste PC (registo +
   // .exe na pasta); a versão instalada fica em InstalledVersion.
   IsUpdateMode: Boolean;
   InstalledVersion: String;
+  // O que fazer com a instalação existente (página de escolha).
+  // Omissão: ChoiceKeep — atualizar mantendo as configurações, que
+  // é também o que vale numa instalação silenciosa (/SILENT ou
+  // /VERYSILENT), onde a página nunca aparece.
+  InstallChoice: Integer;
+  // True quando a opção "Remover" já correu o desinstalador e o
+  // setup está a sair — o fecho não mostra a pergunta "Sair do
+  // instalador?" (ver CancelButtonClick).
+  RemoveAndExit: Boolean;
+  // Página de escolha e os seus controlos.
+  ChoicePage: TWizardPage;
+  RadioRemove, RadioKeep, RadioClean, RadioRepair: TRadioButton;
+  DescRemove, DescKeep, DescClean, DescRepair: TLabel;
 
 // Lê um valor da chave de desinstalação (HKLM 64 bits, HKLM 32 bits,
 // HKCU — por esta ordem; a instalação é admin, por isso o normal é
@@ -273,6 +325,8 @@ var
 begin
   Result := True;
   IsUpdateMode := False;
+  InstallChoice := ChoiceKeep;
+  RemoveAndExit := False;
   InstalledVersion := GetInstalledValue('DisplayVersion');
   if InstalledVersion <> '' then
   begin
@@ -289,7 +343,10 @@ begin
   if IsUpdateMode and (CompareVersions(InstalledVersion, '{#MyAppVersion}') > 0) then
   begin
     // Não fazer downgrade silencioso: uma versão mais recente já
-    // instalada nunca é substituída por uma mais antiga.
+    // instalada nunca é substituída por uma mais antiga. A página
+    // de escolha nem chega a aparecer neste caso — o reparo com um
+    // instalador mais antigo substituiria ficheiros mais recentes
+    // por ficheiros mais antigos.
     MsgBox('Já existe uma versão mais recente do Recomp Save Sync (' + InstalledVersion + ') instalada neste PC.' + #13#10 + #13#10 +
       'Este instalador é a versão {#MyAppVersion} e não pode substituir uma versão mais recente.' + #13#10 +
       'Para voltar a uma versão anterior, desinstale primeiro a versão atual no Painel de Controlo.',
@@ -298,13 +355,20 @@ begin
   end;
 end;
 
-// Em modo de atualização, saltar as páginas que só fazem sentido
-// numa instalação nova: pasta (não se troca), tarefas (não se
-// recriam atalhos/opções) e grupo. Ficam Boas-vindas, Pronto e
-// Instalação — e {app} é a pasta anterior (UsePreviousAppDir=yes).
+// A página de escolha só aparece quando há uma versão instalada.
+// Nas três opções de instalação, saltar as páginas que só fazem
+// sentido numa instalação nova: pasta (não se troca), tarefas
+// (não se recriam atalhos/opções) e grupo. Ficam Boas-vindas,
+// Escolha, Pronto e Instalação — e {app} é a pasta anterior
+// (UsePreviousAppDir=yes).
 function ShouldSkipPage(PageID: Integer): Boolean;
 begin
   Result := False;
+  if Assigned(ChoicePage) and (PageID = ChoicePage.ID) then
+  begin
+    Result := not IsUpdateMode;
+    Exit;
+  end;
   if IsUpdateMode then
   begin
     if (PageID = wpSelectDir) or (PageID = wpSelectTasks) or (PageID = wpSelectProgramGroup) then
@@ -313,15 +377,186 @@ begin
 end;
 
 procedure InitializeWizard();
+var
+  Intro: TLabel;
 begin
   if IsUpdateMode then
   begin
-    WizardForm.WelcomeLabel1.Caption := 'Atualizar o Recomp Save Sync';
+    WizardForm.WelcomeLabel1.Caption := 'Já existe uma versão instalada';
     WizardForm.WelcomeLabel2.Caption := 'Já existe uma instalação do Recomp Save Sync ' + InstalledVersion +
       ' neste PC.' + #13#10 + #13#10 +
-      'Este instalador vai ATUALIZAR essa instalação, na mesma pasta (' + GetInstalledDir() + ') — sem opção de instalação nova, sem trocar de pasta e sem apagar nada.' + #13#10 + #13#10 +
-      'Os seus dados (configuração, saves sincronizados e backups em %APPDATA%\Recomp Save Sync) ficam intactos.';
+      'Na próxima página, escolha o que fazer com ela: remover, atualizar mantendo as configurações, fazer uma instalação limpa ou reparar.' + #13#10 + #13#10 +
+      'Os saves sincronizados e os backups em %APPDATA%\Recomp Save Sync nunca são apagados por este instalador.';
   end;
+
+  // Página de escolha — criada sempre (mesmo numa instalação nova),
+  // para o ID existir quando o assistente pergunta se deve saltar a
+  // página (ver ShouldSkipPage). Só é mostrada quando há uma versão
+  // instalada. Fica logo a seguir às Boas-vindas (wpWelcome).
+  ChoicePage := CreateCustomPage(wpWelcome,
+    'Já existe uma versão instalada',
+    'Escolha o que fazer com a instalação atual do Recomp Save Sync.');
+
+  Intro := TLabel.Create(ChoicePage);
+  Intro.Parent := ChoicePage.Surface;
+  Intro.Caption := 'Foi encontrada a versão ' + InstalledVersion + ' do Recomp Save Sync neste PC.' + #13#10 +
+    'Escolha o que fazer com ela:';
+  Intro.Left := ScaleX(0);
+  Intro.Top := ScaleY(0);
+  Intro.Width := ScaleX(411);
+  Intro.Height := ScaleY(28);
+  Intro.AutoSize := False;
+  Intro.WordWrap := True;
+
+  RadioRemove := TRadioButton.Create(ChoicePage);
+  RadioRemove.Parent := ChoicePage.Surface;
+  RadioRemove.Caption := 'Remover a versão atual';
+  RadioRemove.Left := ScaleX(0);
+  RadioRemove.Top := ScaleY(32);
+  RadioRemove.Width := ScaleX(411);
+  RadioRemove.Height := ScaleY(17);
+  RadioRemove.TabOrder := 0;
+  RadioRemove.Checked := False;
+
+  DescRemove := TLabel.Create(ChoicePage);
+  DescRemove.Parent := ChoicePage.Surface;
+  DescRemove.Caption := 'Desinstala o Recomp Save Sync e termina o instalador sem instalar nada. Os saves e os backups em %APPDATA% não são apagados.';
+  DescRemove.Left := ScaleX(16);
+  DescRemove.Top := ScaleY(50);
+  DescRemove.Width := ScaleX(395);
+  DescRemove.Height := ScaleY(26);
+  DescRemove.AutoSize := False;
+  DescRemove.WordWrap := True;
+
+  RadioKeep := TRadioButton.Create(ChoicePage);
+  RadioKeep.Parent := ChoicePage.Surface;
+  RadioKeep.Caption := 'Instalar a versão {#MyAppVersion} mantendo as configurações';
+  RadioKeep.Left := ScaleX(0);
+  RadioKeep.Top := ScaleY(80);
+  RadioKeep.Width := ScaleX(411);
+  RadioKeep.Height := ScaleY(17);
+  RadioKeep.TabOrder := 1;
+  RadioKeep.Checked := True;
+
+  DescKeep := TLabel.Create(ChoicePage);
+  DescKeep.Parent := ChoicePage.Surface;
+  DescKeep.Caption := 'Instala a versão {#MyAppVersion} na mesma pasta. A configuração, os jogos, os saves e os backups ficam como estão (é feita uma cópia de segurança da configuração).';
+  DescKeep.Left := ScaleX(16);
+  DescKeep.Top := ScaleY(98);
+  DescKeep.Width := ScaleX(395);
+  DescKeep.Height := ScaleY(26);
+  DescKeep.AutoSize := False;
+  DescKeep.WordWrap := True;
+
+  RadioClean := TRadioButton.Create(ChoicePage);
+  RadioClean.Parent := ChoicePage.Surface;
+  RadioClean.Caption := 'Instalação limpa (sem manter as configurações)';
+  RadioClean.Left := ScaleX(0);
+  RadioClean.Top := ScaleY(128);
+  RadioClean.Width := ScaleX(411);
+  RadioClean.Height := ScaleY(17);
+  RadioClean.TabOrder := 2;
+  RadioClean.Checked := False;
+
+  DescClean := TLabel.Create(ChoicePage);
+  DescClean.Parent := ChoicePage.Surface;
+  DescClean.Caption := 'Instala a versão {#MyAppVersion} do zero e apaga o config.json (configuração e lista de jogos). Os saves em store/ e os backups são MANTIDOS — e fica uma cópia de segurança do config antigo. Depois será preciso emparelhar o celular outra vez (novo token).';
+  DescClean.Left := ScaleX(16);
+  DescClean.Top := ScaleY(146);
+  DescClean.Width := ScaleX(395);
+  DescClean.Height := ScaleY(40);
+  DescClean.AutoSize := False;
+  DescClean.WordWrap := True;
+
+  RadioRepair := TRadioButton.Create(ChoicePage);
+  RadioRepair.Parent := ChoicePage.Surface;
+  RadioRepair.Caption := 'Reparar a instalação atual';
+  RadioRepair.Left := ScaleX(0);
+  RadioRepair.Top := ScaleY(190);
+  RadioRepair.Width := ScaleX(411);
+  RadioRepair.Height := ScaleY(17);
+  RadioRepair.TabOrder := 3;
+  RadioRepair.Checked := False;
+
+  DescRepair := TLabel.Create(ChoicePage);
+  DescRepair.Parent := ChoicePage.Surface;
+  DescRepair.Caption := 'Reinstala os ficheiros da versão {#MyAppVersion} por cima da instalação atual, mantendo a configuração. Use se o app não abre ou se faltam ficheiros.';
+  DescRepair.Left := ScaleX(16);
+  DescRepair.Top := ScaleY(208);
+  DescRepair.Width := ScaleX(395);
+  DescRepair.Height := ScaleY(26);
+  DescRepair.AutoSize := False;
+  DescRepair.WordWrap := True;
+end;
+
+// "Avançar" na página de escolha: guarda a opção escolhida e, se for
+// "Remover", corre o desinstalador existente (silencioso) e sai do
+// setup sem instalar nada. Se o desinstalador não for encontrado ou
+// falhar, fica na página para o utilizador escolher outra opção.
+// O fecho não pede confirmação (ver CancelButtonClick /
+// RemoveAndExit). Numa instalação silenciosa esta função também é
+// chamada, mas os botões estão na omissão (manter as configurações).
+function NextButtonClick(CurPageID: Integer): Boolean;
+var
+  Uninstaller: String;
+  ResultCode: Integer;
+begin
+  Result := True;
+  if Assigned(ChoicePage) and (CurPageID = ChoicePage.ID) then
+  begin
+    if RadioKeep.Checked then
+      InstallChoice := ChoiceKeep
+    else if RadioClean.Checked then
+      InstallChoice := ChoiceClean
+    else if RadioRepair.Checked then
+      InstallChoice := ChoiceRepair
+    else
+      InstallChoice := ChoiceRemove;
+    if InstallChoice = ChoiceRemove then
+    begin
+      Uninstaller := GetInstalledDir() + '\unins000.exe';
+      if not FileExists(Uninstaller) then
+      begin
+        MsgBox('Não encontrei o desinstalador da versão atual (' + Uninstaller + ').' + #13#10 +
+          'Escolha outra opção ou remova a versão atual no Painel de Controlo.',
+          mbError, MB_OK);
+        Result := False;
+        Exit;
+      end;
+      if not Exec(Uninstaller, '/SILENT', '', SW_SHOW, ewWaitUntilTerminated, ResultCode) then
+      begin
+        MsgBox('Não consegui correr o desinstalador da versão atual.' + #13#10 +
+          'Escolha outra opção ou remova a versão atual no Painel de Controlo.',
+          mbError, MB_OK);
+        Result := False;
+      end
+      else if ResultCode <> 0 then
+      begin
+        MsgBox('A remoção da versão atual terminou com um erro (código ' + IntToStr(ResultCode) + ').' + #13#10 +
+          'Escolha outra opção ou remova a versão atual no Painel de Controlo.',
+          mbError, MB_OK);
+        Result := False;
+      end
+      else
+      begin
+        MsgBox('A versão ' + InstalledVersion + ' do Recomp Save Sync foi removida deste PC.' + #13#10 +
+          'O instalador vai fechar sem instalar nada.',
+          mbInformation, MB_OK);
+        RemoveAndExit := True;
+        WizardForm.Close;
+        Result := False;
+      end;
+    end;
+  end;
+end;
+
+// O fecho do assistente pede confirmação ("Sair do instalador?"),
+// exceto quando a opção "Remover" já correu o desinstalador e o
+// setup está a sair por si (RemoveAndExit) — aí sai direto, sem
+// perguntar outra vez.
+procedure CancelButtonClick(CurPageID: Integer; var Cancel, Confirm: Boolean);
+begin
+  Confirm := not RemoveAndExit;
 end;
 
 // Backup do config.json antes de instalar:
@@ -330,7 +565,9 @@ end;
 // na mesma pasta, por precaução. Corre no início da instalação
 // (ssInstall), antes de [InstallDelete] e de [Files] — por isso,
 // mesmo que a instalação falhe a meio, a config antiga continua
-// guardada. Nunca apaga nem substitui nada: só COPIA.
+// guardada. Nunca apaga nem substitui nada: só COPIA. Na instalação
+// limpa, este backup corre na mesma (ver DeleteConfig) — a
+// configuração antiga fica guardada, só deixa de ser a ativa.
 procedure BackupConfig();
 var
   ConfigPath, BackupPath, Stamp: String;
@@ -347,10 +584,36 @@ begin
   end;
 end;
 
+// Instalação limpa: apaga SÓ o config.json no AppData (configuração
+// e lista de jogos). Os saves em store/, os backups em
+// save-backups/, os config.json.bak.* e a cache de capas ficam.
+// Corre no início da instalação (ssInstall), DEPOIS do
+// BackupConfig() — por isso a configuração antiga fica sempre
+// guardada num config.json.bak.<data-hora>. Na primeira execução, o
+// app cria um config.json novo (com um token novo — é preciso
+// emparelhar o celular outra vez).
+procedure DeleteConfig();
+var
+  ConfigPath: String;
+begin
+  ConfigPath := ExpandConstant('{userappdata}\Recomp Save Sync\config.json');
+  if FileExists(ConfigPath) then
+  begin
+    if DeleteFile(ConfigPath) then
+      Log('Instalacao limpa: config.json apagado (' + ConfigPath + ')')
+    else
+      Log('AVISO: instalacao limpa nao conseguiu apagar ' + ConfigPath);
+  end;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssInstall then
+  begin
     BackupConfig();
+    if InstallChoice = ChoiceClean then
+      DeleteConfig();
+  end;
 end;
 
 [Icons]
