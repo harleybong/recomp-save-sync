@@ -86,3 +86,16 @@ jobs:
         with:
           name: recomp-sync-windows-exe
           path: rust/target/release/recomp-sync.exe
+
+      - name: Instalar Inno Setup
+        run: choco install innosetup -y
+
+      - name: Compilar instalador
+        shell: powershell
+        run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" rust\installer\Recomp-Save-Sync.iss'
+
+      - name: Upload instalador
+        uses: actions/upload-artifact@v4
+        with:
+          name: recomp-sync-windows-setup
+          path: rust/installer-output/Recomp-Save-Sync-Setup-2.0.0.exe
