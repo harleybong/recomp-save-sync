@@ -1,0 +1,22 @@
+[package]
+name = "recomp-sync-android"
+version = "2.0.0"
+edition = "2021"
+description = "Recomp Save Sync 2.0 — núcleo de sync do Android em Rust via NDK (ponte JNI; a UI continua Kotlin)"
+license = "MIT"
+
+# Biblioteca partilhada JNI: o Gradle carrega-a como
+# `librecompsavesync.so` (`System.loadLibrary("recompsavesync")`).
+[lib]
+name = "recompsavesync"
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[dependencies]
+# O núcleo Windows é a fonte da lógica de sync (plan_sync_lazy,
+# fnmatch, manifestos) — o Android reutiliza-o em vez de duplicar.
+recomp-sync = { path = "../recomp-sync" }
+jni = "0.21"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"

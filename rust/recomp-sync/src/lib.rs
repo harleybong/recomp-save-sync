@@ -22,16 +22,21 @@
 //! - `single_instance` <- `single_instance.py`
 //! - `service` <- `App` (`app.py`, sem GUI)
 //! - `log` <- o `log=print` dos módulos Python
+//! - `export` <- `build_backup_zip` (`app.py`, "Exportar backup")
+//! - `recompa` <- `RecompaCatalog` (Android, 1.1.0) — catálogo online
+//!   do Recompa com cache de 24 h e fallback para a base embutida
 
 pub mod autostart;
 pub mod config;
 pub mod daily;
 pub mod discovery;
+pub mod export;
 pub mod i18n;
 pub mod initial;
 pub mod log;
 pub mod paths;
 pub mod profiles;
+pub mod recompa;
 pub mod reconciler;
 pub mod server;
 pub mod service;

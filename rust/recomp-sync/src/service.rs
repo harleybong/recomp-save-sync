@@ -714,6 +714,143 @@ impl Service {
         self.save();
     }
 
+    // -- gestão de jogos (UI: adicionar/editar/remover) -----------------
+
+    /// Última vez que o celular foi visto na rede `(ip, epoch)`, ou
+    /// `None` se ainda não foi descoberto (tela Ligação).
+    pub fn phone_last_seen(&self) -> Option<(String, f64)> {
+        self.phone_last_seen.lock().unwrap().clone()
+    }
+
+    /// Liga/desliga o sync diário das 06:00 (Configurações).
+    pub fn set_daily_sync_enabled(&self, enabled: bool) {
+        self.update_config(|cfg| cfg.daily_sync_enabled = enabled);
+        self.save();
+    }
+
+    /// Guarda um perfil (adicionar ou editar) + a pasta do jogo.
+    ///
+    /// Espelho do `add_game` / `edit_game` do Python (`app.py`): o
+    /// perfil vai para `custom_games` (substitui o do mesmo
+    /// `game_id`, se houver) e a pasta para `games` (cria a entrada
+    /// se for jogo novo); depois os serviços do jogo são parados e
+    /// ligados de novo com a pasta e os processos novos, e o nome do
+    /// processo é confirmado (ver `restart_game_services` /
+    /// `check_process_names`). O `enabled` da entrada é preservado
+    /// ao editar (o diálogo do Python põe `enabled: true` no
+    /// perfil, mas não toca na entrada).
+    pub fn save_game_profile(self: &Arc<Self>, profile: GameProfile, game_folder: &str) {
+        let game_id = profile.game_id.clone();
+        let value = serde_json::to_value(&profile).unwrap_or(serde_json::Value::Null);
+        self.update_config(|cfg| {
+            let mut replaced = false;
+            for c in cfg.custom_games.iter_mut() {
+                if c.get("game_id").and_then(|v| v.as_str()) == Some(game_id.as_str()) {
+                    *c = value.clone();
+                    replaced = true;
+                    break;
+                }
+            }
+            if !replaced {
+                cfg.custom_games.push(value.clone());
+            }
+            if let Some(entry) = cfg.entry_mut(&game_id) {
+                entry.game_folder = game_folder.to_string();
+            } else {
+                cfg.games.push(GameEntry {
+                    game_id: game_id.clone(),
+                    enabled: true,
+                    game_folder: game_folder.to_string(),
+                    initial_source: None,
+                    initial_done: None,
+                    last_sync: None,
+                    last_direction: None,
+                    process_verified: None,
+                });
+            }
+        });
+        self.save();
+        self.restart_game_services(&game_id);
+        self.log(&format!(
+            "[app] ✓ {} salvo — a vigiar a pasta do jogo.",
+            profile.name
+        ));
+    }
+
+    /// Remove um jogo: pára os serviços e apaga a entrada + o perfil
+    /// personalizado (espelho do `remove_game` do Python). Não apaga
+    /// saves nem backups — só a configuração.
+    pub fn remove_game(self: &Arc<Self>, game_id: &str) {
+        self.stop_game_services(game_id);
+        self.update_config(|cfg| {
+            cfg.games.retain(|g| g.game_id != game_id);
+            cfg.custom_games
+                .retain(|c| c.get("game_id").and_then(|v| v.as_str()) != Some(game_id));
+        });
+        self.save();
+        self.bump_ui();
+        self.log(&format!("[app] jogo removido ({game_id})"));
+    }
+
+    /// Ativa/desativa o sync de um jogo (menu ⋮ do cartão — espelho
+    /// do `toggle_game` do Python).
+    pub fn set_game_enabled(self: &Arc<Self>, game_id: &str, enabled: bool) {
+        self.update_config(|cfg| {
+            if let Some(g) = cfg.entry_mut(game_id) {
+                g.enabled = enabled;
+            }
+        });
+        self.save();
+        self.restart_game_services(game_id);
+    }
+
+    // -- backups e exportação (UI) ---------------------------------------
+
+    /// Backups de um jogo, do mais recente ao mais antigo (diálogo
+    /// de backups — ver `sync_core::list_backups`).
+    pub fn list_backups(&self, game_id: &str) -> Vec<sync_core::BackupInfo> {
+        let backup_root = PathBuf::from(&self.config_snapshot().backup_root);
+        sync_core::list_backups(&backup_root, game_id)
+    }
+
+    /// Restaura um backup (por `stamp`) para a pasta do save do
+    /// jogo. Antes de sobrescrever, faz backup do save atual (ver
+    /// `sync_core::restore_backup`). Devolve os arquivos restaurados.
+    pub fn restore_backup(&self, game_id: &str, stamp: &str) -> Result<Vec<String>, String> {
+        let cfg = self.config_snapshot();
+        let backup_root = PathBuf::from(&cfg.backup_root);
+        let entry = self
+            .game_entries()
+            .into_iter()
+            .find(|e| e.game_id() == game_id)
+            .ok_or_else(|| "jogo não configurado".to_string())?;
+        let backup_dir = backup_root.join(game_id).join(stamp);
+        let dest = self.save_folder(&entry);
+        sync_core::restore_backup(
+            &backup_dir,
+            &dest,
+            &backup_root,
+            game_id,
+            Some(&entry.profile.include),
+        )
+        .map_err(|e| e.to_string())
+    }
+
+    /// Exporta config + índice do store + marcadores do sync inicial
+    /// para um zip em Downloads (espelho do `build_backup_zip` do
+    /// Python — tela Log, \"Exportar backup\"). Devolve
+    /// `(caminho, nº de jogos, nº de arquivos no índice)`.
+    pub fn export_backup(&self) -> Result<(PathBuf, usize, usize), String> {
+        let cfg = self.config_snapshot();
+        crate::export::build_backup_zip(
+            &self.config_path,
+            Path::new(&cfg.store_root),
+            &crate::updater::default_download_dir(),
+            crate::VERSION,
+        )
+        .map_err(|e| e.to_string())
+    }
+
     pub fn set_language(&self, code: Option<&str>) -> String {
         let code = code.unwrap_or("auto").to_string();
         self.update_config(|cfg| cfg.language = code.clone());

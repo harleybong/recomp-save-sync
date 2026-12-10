@@ -1,17 +1,16 @@
 # Rebrand Windows — espelho do Android
 
-> **Estado: PROPOSTA, pendente de prévia e aprovação do Harley.**
+> **Estado: IMPLEMENTADA (09–10/12/2026) — prévia aprovada pelo Harley.**
 > Prévia (09/12/2026): `rust/preview-rebrand-windows.html` — mockup
 > estático da Principal (tema escuro/claro) + esqueleto egui em
 > `rust/recomp-sync/src/ui_app.rs` (`--demo` mostra o cartão de
-> exemplo). Framework decidido (ver §6).
+> exemplo). Framework decidido (ver §6). **A UI completa foi
+> implementada a seguir** (4 telas + diálogos + bandeja — ver
+> `rust/README.md`, Passo 4); falta validar no Actions.
 > Direção confirmada por ele em 2026-12-09: a interface Windows da versão
 > Rust (2.0) tem de ficar **parecida com o app de Android**. A interface do
 > Android NÃO muda. O rebrand é visual — **não pode cortar recurso**
 > (regra permanente de paridade com a 1.1.x).
->
-> Antes de fechar o visual final, mostrar uma prévia ao Harley e só aplicar
-> depois da aprovação dele. Nada aqui é definitivo.
 
 ## 1. De onde vem o visual (fonte, não invenção)
 
@@ -149,7 +148,7 @@ de apoio (13sp, `secondary`), botão Ko-fi 48dp ("Apoiar no Ko-fi",
   com restauro, base de recomps, Wi-Fi permitida, verificação de
   atualização (com Setup.exe), deteção de processo, descoberta UDP,
   token, multi-jogo, compatibilidade de save.
-- Textos: as mesmas 177 chaves PT/EN/ES do `i18n.rs` (ES incluído na 2.0).
+- Textos: as mesmas 209 chaves PT/EN/ES do `i18n.rs` (ES incluído na 2.0).
 - O botão "Apoie o projeto" continua no fim das telas e no Windows também
   no fim da janela principal (1.1.10).
 
@@ -175,11 +174,17 @@ de apoio (13sp, `secondary`), botão Ko-fi 48dp ("Apoiar no Ko-fi",
   RAM do WebView2) — trocar depois é decisão dele, não desta rodada.
 - **Tray:** `tray-icon` 0.21 partilha o winit 0.30 com o eframe 0.32 e
   expõe eventos por canal (`TrayIconEvent::receiver()`), por isso dá
-  para integrar a sondar o canal a cada frame — não é bloqueador,
-  fica para a próxima rodada (esconder/mostrar, menu, `--tray`).
+  para integrar a sondar o canal a cada frame — **implementado**
+  (`src/ui_tray.rs`): menu Abrir / Sincronizar agora / Sair, fechar
+  (X) esconde a janela, `--tray` arranca escondido, 2ª instância
+  mostra a janela.
 - A UI lê o estado do `Service` (`game_state`, `log_lines`, `ui_version`)
   e chama `sync_now` / `choose_initial_sync` / `run_daily_sync` — nada da
   lógica de sync vive na UI.
-- **Próximo passo:** o Harley aprova (ou corrige) a prévia
-  (`rust/preview-rebrand-windows.html` + esqueleto egui com `--demo`)
-  e só depois se implementam as 4 telas completas.
+- **Diálogos não modais (diferença do egui):** o egui não tem janelas
+  modais — os diálogos são janelas centradas com X. O fluxo é o mesmo
+  do Python; a única diferença visível é que o resto da janela continua
+  clicável atrás do diálogo.
+- **Próximo passo:** validar no Actions (push aguarda aprovação do
+  Harley) e depois começar o núcleo Android via NDK
+  (`rust/android-ndk-core.md`).

@@ -35,6 +35,12 @@ winreg = "0.55"
 # crate fica aqui, mas nenhum módulo da lib o usa.
 eframe = "0.32"
 egui = "0.32"
+# Bandeja do sistema: `tray-icon` 0.21 partilha o winit 0.30 com o
+# eframe 0.32 e expõe os eventos por canal (`TrayIconEvent::receiver()`),
+# sondado a cada frame pela UI. Ver `ui_tray.rs` (módulo do binário).
+tray-icon = "0.21"
+# Seletor de pasta nativo (diálogo adicionar/editar jogo).
+rfd = "0.18"
 
 [dev-dependencies]
 tempfile = "3"

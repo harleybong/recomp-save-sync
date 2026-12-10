@@ -443,7 +443,7 @@ pub fn force_copy_folder(
 }
 
 /// Uma ação de sync decidida por `plan_sync`.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SyncAction {
     pub rel: String,
     /// `"pull"` (outro -> local) ou `"push"` (local -> outro).
@@ -488,6 +488,126 @@ pub fn plan_sync(
                     // dá para saber qual é o mais recente. Aplica o
                     // remoto e o backup protege o arquivo local (ver
                     // `apply_plan_local`).
+                    plan.actions.push(SyncAction {
+                        rel: rel.clone(),
+                        direction: "pull".to_string(),
+                        reason: "conteúdo diferente, mtime exatamente igual — remoto aplicado, local preservado em backup".to_string(),
+                    });
+                } else if a.mtime > b.mtime {
+                    plan.actions.push(SyncAction {
+                        rel: rel.clone(),
+                        direction: "push".to_string(),
+                        reason: format!("local mais recente ({:.0} > {:.0})", a.mtime, b.mtime),
+                    });
+                } else {
+                    plan.actions.push(SyncAction {
+                        rel: rel.clone(),
+                        direction: "pull".to_string(),
+                        reason: format!("remoto mais recente ({:.0} > {:.0})", b.mtime, a.mtime),
+                    });
+                }
+            }
+            (Some(_), None) => plan.actions.push(SyncAction {
+                rel: rel.clone(),
+                direction: "push".to_string(),
+                reason: "só existe no local".to_string(),
+            }),
+            (None, Some(_)) => plan.actions.push(SyncAction {
+                rel: rel.clone(),
+                direction: "pull".to_string(),
+                reason: "só existe no remoto".to_string(),
+            }),
+            (None, None) => {}
+        }
+    }
+    plan
+}
+
+/// Entrada de manifesto com hash opcional — o caso do Android.
+///
+/// No Android o hash lê o arquivo via Shizuku, o que é caro; por isso
+/// o manifesto local chega sem hash (`sha256: None`) e só se calcula
+/// quando o tamanho/mtime diferem (a otimização 1.0.1 do
+/// `SyncEngine` Kotlin: mesmo tamanho E mesmo mtime = nada a fazer,
+/// sem ler o arquivo). O manifesto remoto (servidor) traz sempre o
+/// hash.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MaybeHashedEntry {
+    pub rel: String,
+    pub size: u64,
+    pub mtime: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
+}
+
+/// Plano "preguiçoso": como o `SyncPlan`, mais a lista de arquivos
+/// cujo hash local ainda falta para decidir.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct LazyPlan {
+    pub actions: Vec<SyncAction>,
+    /// `rel`s com tamanho/mtime diferentes e hash local em falta (e
+    /// hash remoto presente): o chamador calcula o hash local e volta
+    /// a chamar `plan_sync_lazy` com ele preenchido. Sem hash remoto
+    /// também não há o que comparar — aí decide-se pelo mtime.
+    pub need_hash: Vec<String>,
+    pub skipped_equal: usize,
+}
+
+impl LazyPlan {
+    pub fn has_changes(&self) -> bool {
+        !self.actions.is_empty() || !self.need_hash.is_empty()
+    }
+}
+
+/// Como `plan_sync`, mas sem exigir o hash dos dois lados.
+///
+/// Regras (as mesmas do `SyncEngine.sync` do Kotlin):
+/// - mesmo tamanho E mesmo mtime: igual, sem ler o arquivo;
+/// - hashes presentes e iguais: igual;
+/// - hash local em falta (e remoto presente) com tamanho/mtime
+///   diferentes: vai para `need_hash` — o chamador calcula-o e
+///   repete a chamada;
+/// - no resto, vence o mais recente por mtime (mtime igual com
+///   conteúdo diferente: aplica-se o remoto; o backup protege o
+///   local, como em `plan_sync`);
+/// - só existe de um lado: copia-se para o outro.
+/// Os dois manifestos já vêm filtrados — ou passam-se os padrões
+/// `include` do perfil e a filtragem é feita aqui.
+pub fn plan_sync_lazy(
+    local: &HashMap<String, MaybeHashedEntry>,
+    remote: &HashMap<String, MaybeHashedEntry>,
+    include: Option<&[String]>,
+) -> LazyPlan {
+    let mut plan = LazyPlan::default();
+    let mut rels: Vec<&String> = local
+        .keys()
+        .chain(remote.keys())
+        .filter(|rel| matches_include(rel, include))
+        .collect();
+    rels.sort();
+    rels.dedup();
+    for rel in rels {
+        let a = local.get(rel);
+        let b = remote.get(rel);
+        match (a, b) {
+            (Some(a), Some(b)) => {
+                // Otimização 1.0.1 do Android: mesmo tamanho E mesmo
+                // mtime — não vale a pena ler o arquivo nem calcular
+                // o SHA-256.
+                if a.size == b.size && a.mtime == b.mtime {
+                    plan.skipped_equal += 1;
+                    continue;
+                }
+                if let (Some(ah), Some(bh)) = (&a.sha256, &b.sha256) {
+                    if ah == bh {
+                        plan.skipped_equal += 1;
+                        continue;
+                    }
+                } else if a.sha256.is_none() && b.sha256.is_some() {
+                    plan.need_hash.push(rel.clone());
+                    continue;
+                }
+                if a.mtime == b.mtime {
                     plan.actions.push(SyncAction {
                         rel: rel.clone(),
                         direction: "pull".to_string(),
@@ -844,5 +964,87 @@ mod tests {
         assert!(fnmatch_case("profile*.jkr", "profile1.jkr"));
         assert!(fnmatch_case("a?c", "abc"));
         assert!(!fnmatch_case("a?c", "ac"));
+    }
+
+    #[test]
+    fn plan_sync_lazy_sem_hash() {
+        // Manifesto do Android: local sem hash, remoto com hash.
+        let mk = |rel: &str, size: u64, mtime: f64, sha: Option<&str>| MaybeHashedEntry {
+            rel: rel.to_string(),
+            size,
+            mtime,
+            sha256: sha.map(|s| s.to_string()),
+        };
+        let mut local = HashMap::new();
+        let mut remote = HashMap::new();
+        // a: mesmo tamanho e mtime — igual sem hash.
+        local.insert("a".into(), mk("a", 10, 100.0, None));
+        remote.insert("a".into(), mk("a", 10, 100.0, Some("aaaa")));
+        // b: mtime diferente, hash local em falta — precisa do hash.
+        local.insert("b".into(), mk("b", 10, 200.0, None));
+        remote.insert("b".into(), mk("b", 10, 100.0, Some("bbbb")));
+        // c: mtime diferente, hash local presente e igual — igual.
+        local.insert("c".into(), mk("c", 10, 200.0, Some("cccc")));
+        remote.insert("c".into(), mk("c", 10, 100.0, Some("cccc")));
+        // d: hashes diferentes, local mais recente — push.
+        local.insert("d".into(), mk("d", 10, 200.0, Some("dddd")));
+        remote.insert("d".into(), mk("d", 10, 100.0, Some("eeee")));
+        // e: hashes diferentes, remoto mais recente — pull.
+        local.insert("e".into(), mk("e", 10, 100.0, Some("ffff")));
+        remote.insert("e".into(), mk("e", 10, 200.0, Some("gggg")));
+        // f: só local; g: só remoto.
+        local.insert("f".into(), mk("f", 10, 100.0, None));
+        remote.insert("g".into(), mk("g", 10, 100.0, Some("hhhh")));
+        let plan = plan_sync_lazy(&local, &remote, None);
+        assert_eq!(plan.skipped_equal, 2); // a e c
+        assert_eq!(plan.need_hash, vec!["b".to_string()]);
+        let by_rel: HashMap<&str, &str> = plan
+            .actions
+            .iter()
+            .map(|a| (a.rel.as_str(), a.direction.as_str()))
+            .collect();
+        assert_eq!(plan.actions.len(), 4);
+        assert_eq!(by_rel["d"], "push");
+        assert_eq!(by_rel["e"], "pull");
+        assert_eq!(by_rel["f"], "push");
+        assert_eq!(by_rel["g"], "pull");
+        // Segunda chamada com o hash de b preenchido: b decide-se.
+        local.insert("b".into(), mk("b", 10, 200.0, Some("bbbb")));
+        let plan2 = plan_sync_lazy(&local, &remote, None);
+        assert!(plan2.need_hash.is_empty());
+        assert_eq!(plan2.skipped_equal, 3); // a, b e c
+    }
+
+    #[test]
+    fn plan_sync_lazy_include_e_mtime_igual() {
+        let mk = |rel: &str, mtime: f64, sha: Option<&str>| MaybeHashedEntry {
+            rel: rel.to_string(),
+            size: 10,
+            mtime,
+            sha256: sha.map(|s| s.to_string()),
+        };
+        let mut local = HashMap::new();
+        let mut remote = HashMap::new();
+        // a.sav: mtime igual, conteúdo diferente — pull (remoto aplica).
+        local.insert("a.sav".into(), mk("a.sav", 100.0, Some("aaaa")));
+        remote.insert("a.sav".into(), mk("a.sav", 100.0, Some("bbbb")));
+        // b.txt: fora do include — ignorado.
+        local.insert("b.txt".into(), mk("b.txt", 200.0, None));
+        remote.insert("b.txt".into(), mk("b.txt", 100.0, Some("cccc")));
+        // c.sav: sem hash em nenhum dos lados, mtime diferente —
+        // decide-se pelo mtime (não há hash para comparar).
+        local.insert("c.sav".into(), mk("c.sav", 200.0, None));
+        remote.insert("c.sav".into(), mk("c.sav", 100.0, None));
+        let include = ["*.sav".to_string()];
+        let plan = plan_sync_lazy(&local, &remote, Some(&include));
+        assert!(plan.need_hash.is_empty());
+        assert_eq!(plan.actions.len(), 2);
+        let by_rel: HashMap<&str, &str> = plan
+            .actions
+            .iter()
+            .map(|a| (a.rel.as_str(), a.direction.as_str()))
+            .collect();
+        assert_eq!(by_rel["a.sav"], "pull");
+        assert_eq!(by_rel["c.sav"], "push");
     }
 }

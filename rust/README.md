@@ -19,8 +19,8 @@ linha 1.1.x. Versão alvo: 2.0.
   interface Windows da versão Rust tem de ficar **parecida com o app de
   Android** (mesma identidade visual, adaptada para desktop só onde for
   inevitável). A interface do Android NÃO muda. Ver a proposta em
-  `rust/rebrand-windows-android-mirror.md` — pendente de prévia e aprovação
-  dele antes de fechar o visual final.
+  `rust/rebrand-windows-android-mirror.md` — prévia aprovada pelo
+  Harley em 2026-12-09; UI completa implementada no Passo 4.
 
 ## Ordem do trabalho
 
@@ -58,7 +58,11 @@ Fonte portada: `windows/recomp_sync/` da main (1.1.11) + `App` de
 | `src/discovery.rs` | `discovery.py` | UDP 8766, resposta JSON, `local_ip` com cache de 60 s, gate de Wi-Fi |
 | `src/daily.rs` | `daily.py` | sync diário das 06:00 (hora local), `should_run_daily`, pendente |
 | `src/updater.rs` | `updater.py` | `check_for_update` (API GitHub), download com `.part`, `launch_installer` |
-| `src/i18n.rs` | `i18n.py` | 177 chaves PT+EN+ES (176 do Python + `games.title` da UI); `Translator` com fallback PT |
+| `src/i18n.rs` | `i18n.py` | 209 chaves PT+EN+ES (176 do Python + `games.title` da UI + 32 novas da UI completa); `Translator` com fallback PT |
+| `src/export.rs` | `build_backup_zip` (`app.py`) | exportar backup (zip com `config.json` + índice, sem saves); escritor ZIP mínimo próprio (só "stored", sem dependência nova) |
+| `src/recompa.rs` | `RecompaCatalog` (Android) | catálogo Recompa: 3 URLs, cache 24 h, fallback para `recomps.json` embutido (23 jogos); `to_game_profile` nasce desativado, sem caminhos |
+| `src/ui_app.rs` | `app.py` (UI) | UI egui completa (4 telas + diálogos) — ver Passo 4 |
+| `src/ui_tray.rs` | `tray.py` | bandeja do sistema (`tray-icon` 0.21): Abrir / Sincronizar agora / Sair; ícone desenhado em código (seta circular azul) |
 | `src/wifi.rs` | `wifi.py` | `parse_netsh_ssid`, `current_ssid`, `wifi_allowed` |
 | `src/paths.rs` | `paths.py` | dados em `%APPDATA%/Recomp Save Sync`, migração 1.0.1 |
 | `src/config.rs` | `app.py` (config) | `config.json`, defaults, migração single-game, token `token_hex(16)` |
@@ -76,7 +80,9 @@ Testes: unitários dentro dos módulos (`sync_core`, `config`, `profiles`,
 
 Dependências (só o essencial, crates estáveis): `serde`/`serde_json`, `sha2`,
 `chrono`, `tiny_http`, `getrandom`, `ureq`, `filetime`, `winreg` (só Windows),
-`tempfile` (só testes).
+`tempfile` (só testes). UI (só Windows): `eframe`/`egui` 0.32,
+`tray-icon` 0.21 (bandeja, partilha o winit 0.30 com o eframe 0.32),
+`rfd` 0.18 (seletor de pasta nativo).
 
 ### Passo 3 (09/12/2026): decisões do Harley + esqueleto da UI em egui. ✅ (prévia)
 
@@ -90,7 +96,7 @@ Decisões dele (2026-12-09), aplicadas nesta rodada:
    realmente faz (a docstring fala nela, o código não aplica). Confirmado
    em `sync_core.rs` (`plan_sync` compara o mtime exato); sai da lista
    de pendentes.
-3. **ES incluído** — a Rust já nasce com espanhol: 177 chaves PT+EN+ES
+3. **ES incluído** — a Rust já nasce com espanhol: 209 chaves PT+EN+ES
    em `i18n.rs` (ver "ES" abaixo). Idioma detetado/resolvido em PT/EN/ES.
 4. **VERSION 2.0.0 no `/api/ping`** — confirmado, o Android só exibe,
    não compara. Mantém-se a versão do pacote.
@@ -104,27 +110,96 @@ IP:porta + token + Wi-Fi + sync diário, Configurações com idioma
 300). `recomp-sync` sem argumentos abre a UI; `--service` corre só o
 serviço sem janela; `--demo` abre a UI com um cartão de exemplo.
 **Prévia:** `rust/preview-rebrand-windows.html` (mockup estático da
-Principal, com alternância escuro/claro) — mostrar ao Harley e só
-implementar as 4 telas completas depois da aprovação dele.
+Principal, com alternância escuro/claro) — **aprovada pelo Harley**;
+a UI completa foi implementada a seguir (Passo 4).
+
+### Passo 4 (09–10/12/2026): UI Windows completa + bandeja. ✅ (por validar no Actions)
+
+Prévia aprovada; as 4 telas foram implementadas em `src/ui_app.rs`
+(~2 800 linhas) sobre o `Service`, sem lógica de sync na UI:
+
+- **Início:** banner de atualização (só com versão nova), cartão
+  Ligação (servidor IP:porta + celular), cartão sync diário 06:00,
+  cartões de jogo (só instalados; pílula de estado, capa com inicial,
+  último sync + direção, compatibilidade, aviso de processo, pasta,
+  nota do sync inicial, botão 48dp), "+ Adicionar jogo" e
+  "Escolher jogo", "Apoie o projeto" no fim.
+- **Menu ⋮ do cartão:** Backups, Editar, Refazer sync inicial,
+  Ativar/Desativar, Remover (com confirmação).
+- **Diálogos:** adicionar/editar jogo (secções Jogo/PC/Android,
+  seletor de pasta nativo via `rfd`), sync inicial (PC/celular),
+  backups (lista + restauro com confirmação prévia), Wi-Fi
+  (SSIDs separados por vírgula, "usar a atual"), "Escolher jogo"
+  (busca + paginação de 50 em 50 — Space task 24 —, fonte
+  rede/cache/embutida, já configurado → abre edição, não
+  verificado → pede confirmação), atualização (verificar, notas
+  truncadas a 2000 chars, download + `launch_installer`),
+  confirmação genérica. Diferença face ao Python: **os diálogos
+  do egui não são modais** (o egui não tem janelas modais) — são
+  janelas centradas com X; o fluxo é o mesmo.
+- **Ligação:** servidor + token com "Copiar token", celular, Wi-Fi
+  ("Só nesta Wi-Fi" / "Qualquer rede" / "Editar Wi-Fi…").
+- **Configurações:** idioma, tema, arranque com o Windows
+  (`--tray`), sync diário, secção de atualização.
+- **Log:** "Exportar backup" (zip em Downloads) e "Copiar registro".
+- **Bandeja** (`src/ui_tray.rs`, `tray-icon` 0.21): menu
+  Abrir / Sincronizar agora / Sair; fechar (X) esconde a janela;
+  `--tray` arranca escondido; 2ª instância mostra a janela
+  (`SingleInstance` + canal). Sem bandeja (falha ao criar), a UI
+  continua normal, como o Python sem pystray.
+- **Novos métodos no `Service`** (para a UI): `phone_last_seen`,
+  `set_daily_sync_enabled`, `save_game_profile`, `remove_game`,
+  `set_game_enabled`, `list_backups`, `restore_backup`,
+  `export_backup`.
+- **`i18n.rs`: 177 → 209 chaves** (32 novas da UI completa, PT/EN/ES;
+  ES novo a rever pelo Harley — ver "ES" abaixo). Validado por
+  script: 209 únicas e ordenadas, sem vazias, mesmos
+  `{placeholders}` nas 3 línguas, sem `%1$s`; todas as chaves
+  usadas pela UI existem.
+- **Correção feita na revisão desta rodada:** o diálogo de
+  confirmação perdia título/corpo no 2.º frame (os textos eram
+  retirados com `take` para desenhar e nunca repostos) — agora
+  repõe o diálogo local no original quando continua aberto.
+
+### Passo 5 (10/12/2026): núcleo Android via NDK — COMEÇADO. ✅ (ponte pronta; Kotlin intocado)
+
+Desenho em `rust/android-ndk-core.md`. O Kotlin continua dono de
+tudo o que é Android (Shizuku, `SyncClient`, workers, UI); o Rust
+decide O QUÊ copiar:
+
+- **Crate novo `rust/recomp-sync-android/`** (cdylib
+  `librecompsavesync.so`): 5 funções JNI para a classe
+  `com.recompsavesync.sync.RustCore` (a criar) — `planSync`,
+  `planInitialSync`, `sha256Hex`, `globMatch`, `version`. Erros
+  devolvem `null` ao Kotlin. Lógica pura em `src/plan.rs` (4 testes).
+- **`sync_core.rs` (Windows): `plan_sync_lazy`** — como o `plan_sync`,
+  mas sem exigir o hash dos dois lados: mesmo tamanho+mtime = igual
+  sem ler o arquivo (a otimização 1.0.1 do `SyncEngine` Kotlin),
+  senão pede o hash local em `need_hash` e o Kotlin volta a chamar
+  com ele preenchido. 2 testes novos; o `plan_sync` do Windows não muda.
+- **`rust/Cargo.toml`** — workspace com os dois crates (o workflow
+  `rust.yml` corre em `rust/`; sem workspace o `cargo` nem
+  encontrava o manifesto).
+- Falta (próxima rodada): `RustCore.kt`, reescrever o
+  `SyncEngine.sync()`/`syncForced()` por cima do plano, integração
+  no Gradle (`cargo-ndk`, `arm64-v8a` primeiro), teste no aparelho.
 
 ### O que falta (próximas rodadas)
 
-1. **UI Windows completa (após a prévia aprovada)** — diálogos
-   (adicionar/editar jogo, sync inicial, backups, Wi-Fi), "Escolher
-   jogo" (base de recomps, com a otimização da Space task 24), menu ⋮
-   do cartão, verificação de atualização na UI. Tokens e mapa tela a
-   tela em `rust/rebrand-windows-android-mirror.md`.
-2. **Bandeja do sistema (tray)** — o Python usa `pystray` + ícone; em
-   Rust falta portar `tray.py` (esconder/mostrar janela, menu
-   Sincronizar/Sair, arranque `--tray`). Investigação desta rodada: o
-   `tray-icon` 0.21 partilha o winit 0.30 com o eframe 0.32 e expõe os
-   eventos por canal (`TrayIconEvent::receiver()`), por isso dá para a
-   integrar a sondar o canal a cada frame — NÃO é bloqueador, fica para
-   a próxima rodada.
-3. **Paridade fina a confirmar no Actions** — ver "Divergências e pendentes"
+1. **Validar no Actions** — o push desta rodada ainda não foi feito
+   (aguarda aprovação única do Harley); o CI corre `cargo fmt`,
+   `cargo clippy` (`-D warnings`) e `cargo test` no Windows e no
+   Ubuntu. Atenção: o `rustfmt` 1.11 local ordena imports ao
+   contrário do resto do código (ex.: `{print_log, LogFn}` em vez
+   de `{LogFn, print_log}`) — o código segue o estilo já existente
+   no repo; ficheiros pré-existentes (`service.rs`, `config.rs`,
+   `daily.rs`, `autostart.rs`) já divergem do `rustfmt` 1.11, por
+   isso o `cargo fmt --check` do CI merece um olhar quando correr.
+2. **Paridade fina a confirmar no Actions** — ver "Divergências e pendentes"
    abaixo; nada disto trava o núcleo, mas tem de ser resolvido antes do 2.0.
-4. **Núcleo Android via NDK** (fase 2, depois do Windows).
-5. **OpenRad como fase 2** (Space task 26) — depois do núcleo Windows a
+3. **Núcleo Android via NDK** (fase 2, em curso — Passo 5) — falta
+   o `RustCore.kt`, a migração do `SyncEngine` e o teste no aparelho.
+4. **OpenRad como fase 2** (Space task 26) — depois do núcleo Windows a
    sincronizar na LAN; modo opt-in "sync fora de casa (experimental)".
 
 ## Divergências e pendentes (não inventar — anotado, não chutado)
@@ -144,9 +219,9 @@ implementar as 4 telas completas depois da aprovação dele.
   ambiente; o Rust lê só as variáveis (`LANGUAGE`, `LC_ALL`, `LC_MESSAGES`,
   `LANG`). Refinamento futuro: `GetUserDefaultUILanguage` no Windows.
 - **ES (espanhol) — FEITO (decisão do Harley, 2026-12-09):** a Rust já
-  nasce com ES. `i18n.rs` tem 177 chaves PT+EN+ES: 74 vindas do
+  nasce com ES. `i18n.rs` tem 209 chaves PT+EN+ES: 74 vindas do
   `values-es` do Android (main 1.1.11) + 4 corrigidas à mão (ver abaixo)
-  + 98 traduções novas do PT + `games.title` ("Juegos", do Android).
+  + 130 traduções novas do PT + `games.title` ("Juegos", do Android).
   Terminologia seguida: a do `values-es` (teléfono, copia de seguridad,
   sincronización, save, PC). O `Translator` resolve PT/EN/ES com
   fallback para PT; `SUPPORTED_LANGUAGES` inclui Español.
@@ -156,7 +231,7 @@ implementar as 4 telas completas depois da aprovação dele.
     `%1$s` a mais — cortado para "Compatibilidad parcial"),
     `update.up_to_date` (o Android omite `{version}` — reposto),
     `btn.add_game` (reposto o `+` do PT).
-  - Traduções novas a rever pelo Harley (98 chaves — `ES_NEW_TRANSLATIONS`):
+  - Traduções novas a rever pelo Harley (130 chaves — `ES_NEW_TRANSLATIONS`):
     backups.restore, backups.restore_title, backups.title,
     btn.export_backup, btn.quit, btn.recomps, btn.theme_dark,
     btn.theme_light, btn.update_available, btn.wifi_any, btn.wifi_edit,
@@ -186,9 +261,32 @@ implementar as 4 telas completas depois da aprovação dele.
     update.downloaded, update.downloading, update.failed,
     update.installer_open, update.later, update.notes, wifi.any,
     wifi.blocked, wifi.body, wifi.current, wifi.current_unknown,
-    wifi.heading, wifi.ok, wifi.unknown_allowed, wifi.unknown_any.
-  - Validação feita por script (sem compilar): as 177 chaves têm ES
+    wifi.heading, wifi.ok, wifi.unknown_allowed, wifi.unknown_any,
+    mais 32 da UI completa (Passo 4): choose.already_added,
+    choose.count, choose.empty, choose.loading, choose.no_match,
+    choose.note_path, choose.refresh, choose.search, choose.show_more,
+    choose.source_cache, choose.source_embedded, choose.source_network,
+    choose.title, choose.unverified_body, choose.unverified_confirm,
+    choose.unverified_title, choose.use_game, dialog.close, dialog.no,
+    dialog.yes, home.choose_game, home.connection_title,
+    home.daily_title, log.copy, msg.game_removed, msg.log_copied,
+    msg.token_copied, nav.home, tray.open, tray.quit, tray.sync_now,
+    conn.copy_token.
+  - Validação feita por script (sem compilar): as 209 chaves têm ES
     não vazio e os mesmos `{placeholders}` do PT; sem `%1$s` restante.
+    25 chaves portadas do Python não são usadas pela UI Rust (a janela
+    "Base de recomps" foi substituída pelo "Escolher jogo", e há
+    rótulos de botão e mensagens de flash alternativas): `recomps.*` (7),
+    `btn.quit`, `btn.recomps`, `btn.settings`, `btn.theme_dark`,
+    `btn.theme_light`, `dialog.close`, `dialog.no`,
+    `msg.autostart_windows_only`, `msg.close_game_first`,
+    `msg.open_selector_failed`, `msg.state_read_failed`,
+    `confirm.export_body`, `confirm.export_failed_body`,
+    `backups.restored`, `choose.note_path`, `settings.cancel`,
+    `settings.save`, `update.downloaded`. Mantêm-se no dicionário
+    para o port ficar completo; se o Harley preferir, removem-se.
+    (As chaves `status.*` e `dir.*` parecem sem uso à primeira vista,
+    mas são usadas via `match` em `status_text`/`direction_text`.)
 - **Modo "só sincronizar manualmente" (1.1.9) e intervalo de visita do PC:**
   são do lado ANDROID — não existem na config do Windows Python e por isso
   não existem no Rust Windows. Nada a fazer aqui.
