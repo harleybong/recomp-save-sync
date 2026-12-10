@@ -1,0 +1,8 @@
+[workspace]
+# Workspace Rust do Recomp Save Sync 2.0. O workflow
+# `.github/workflows/rust.yml` corre `cargo fmt --all`,
+# `cargo clippy --all-targets` e `cargo test` com
+# `working-directory: rust` — por isso o workspace vive aqui e não
+# dentro de cada crate: sem ele o `cargo` não encontra o manifesto.
+members = ["recomp-sync", "recomp-sync-android"]
+resolver = "2"

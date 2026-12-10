@@ -64,6 +64,8 @@ class LogActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnClearCrash).setOnClickListener {
             try {
                 CrashLog.clearCrash()
+                CrashLog.clearLog()
+                LogStore.clear()
             } catch (_: Exception) {
             }
             Toast.makeText(this, "Registro de erro apagado.", Toast.LENGTH_SHORT).show()

@@ -1,0 +1,141 @@
+# Recomp Save Sync 2.0 (Rust) — validação e lançamento no GitHub Actions
+#
+# O Rust NÃO é compilado localmente (regra do projeto): é o Actions que
+# valida. Este workflow corre a cada push na branch `rust-rewrite`:
+#   - `cargo fmt --check` (formatação)
+#   - `cargo clippy -- -D warnings` (lint)
+#   - `cargo test` (testes unitários + integração)
+# em Windows e Ubuntu — o app é Windows, mas o núcleo é portátil e os
+# testes têm de passar nos dois.
+#
+# Na tag v* (lançamento): o job `build-windows` gera o exe e o
+# instalador, e o job `upload-release` sobe os dois direto para a
+# release com `gh release upload` — sem baixar zip nem anexar nada
+# manualmente. A linha 1.1.x (Python) está congelada: o job `windows`
+# do `build.yml` foi removido e a release 2.0 só publica os arquivos
+# do Rust e o APK.
+
+name: Rust (2.0)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - rust-rewrite
+    paths:
+      - "rust/**"
+      - ".github/workflows/rust.yml"
+    tags:
+      - "v*"
+  pull_request:
+    branches:
+      - rust-rewrite
+    paths:
+      - "rust/**"
+      - ".github/workflows/rust.yml"
+
+jobs:
+  rust:
+    name: Rust (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar Rust (stable)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      # Só leitura do cache (lookup-only): o run de validação
+      # reaproveita o cache, mas nunca grava nele — sem isso, o
+      # cache poderia ser envenenado e contaminar a release.
+      - name: Cache do cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('rust/**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+          lookup-only: true
+
+      - name: Formatação
+        run: cargo fmt --all -- --check
+        working-directory: rust
+
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
+        working-directory: rust
+
+      - name: Testes
+        run: cargo test
+        working-directory: rust
+
+  build-windows:
+    name: Build Windows exe
+    needs: rust
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar Rust (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build release
+        run: cargo build --release -p recomp-sync
+        working-directory: rust
+
+      - name: Upload exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: recomp-sync-windows-exe
+          path: rust/target/release/recomp-sync.exe
+
+      - name: Instalar Inno Setup
+        run: choco install innosetup -y
+
+      - name: Compilar instalador
+        shell: powershell
+        run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" rust\installer\Recomp-Save-Sync.iss'
+
+      - name: Upload instalador
+        uses: actions/upload-artifact@v4
+        with:
+          name: recomp-sync-windows-setup
+          path: rust/installer-output/Recomp-Save-Sync-Setup-2.0.1.exe
+
+  upload-release:
+    name: Upload Windows para a release
+    needs: build-windows
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG_NAME: ${{ github.ref_name }}
+    steps:
+      # O `gh release upload` resolve o repositório pelo git local:
+      # sem checkout ele falha com "fatal: not a git repository".
+      - uses: actions/checkout@v4
+
+      - name: Baixar exe
+        uses: actions/download-artifact@v4
+        with:
+          name: recomp-sync-windows-exe
+          path: dist
+
+      - name: Baixar instalador
+        uses: actions/download-artifact@v4
+        with:
+          name: recomp-sync-windows-setup
+          path: dist
+
+      - name: Subir exe e instalador para a release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG_NAME" dist/recomp-sync.exe dist/Recomp-Save-Sync-Setup-2.0.1.exe --clobber

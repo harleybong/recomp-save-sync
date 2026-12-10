@@ -59,4 +59,9 @@ object LogStore {
 
     @Synchronized
     fun snapshot(): List<String> = entries.toList()
+
+    @Synchronized
+    fun clear() {
+        entries.clear()
+    }
 }
