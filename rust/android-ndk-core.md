@@ -1,9 +1,9 @@
 # Núcleo Android em Rust via NDK — desenho
 
-> **Estado (10/12/2026): COMEÇADO.** O crate Rust existe e a ponte JNI
-> está definida; o Kotlin NÃO foi tocado nesta rodada. Falta: o
-> `RustCore.kt`, reescrever o `SyncEngine.sync()` por cima do plano
-> Rust, a integração no Gradle (`cargo-ndk`) e o teste no aparelho.
+> **Estado (10/12/2026): INTEGRADO, por testar no aparelho.** O
+> `RustCore.kt` existe, o `SyncEngine.sync()`/`syncForced()` já
+> decidem no Rust, e o Gradle compila o `.so` com `cargo-ndk`
+> (arm64-v8a). Falta: o teste no S25+ com Shizuku (ver §5.4).
 
 ## 1. Princípio
 
@@ -82,7 +82,7 @@ Hash de bytes (o Kotlin lê o arquivo via Shizuku e passa os bytes);
 glob estilo `fnmatch` (o mesmo do `matches_include` do Windows);
 versão do núcleo (2.0.0).
 
-## 3. Como o `SyncEngine` Kotlin vai usar (próxima rodada)
+## 3. Como o `SyncEngine` Kotlin usa (implementado nesta rodada)
 
 Esboço do novo `sync()` — a execução mantém-se, só a decisão muda:
 
@@ -141,20 +141,27 @@ só o interior do `SyncEngine` muda. `syncForced` passa a chamar
   `Deserialize` no `SyncAction` (para o JSON do plano). O `plan_sync`
   do Windows não muda.
 
-## 5. O que falta (próxima rodada, por ordem)
+## 5. O que falta (por ordem)
 
-1. `RustCore.kt` em
+1. ~~`RustCore.kt` em
    `android/app/src/main/java/com/recompsavesync/sync/` (declarações
    `external` do cabeçalho de `lib.rs` + `System.loadLibrary`) e
-   `try/catch` à volta dos `null`s.
-2. Reescrever `SyncEngine.sync()` / `syncForced()` por cima do plano
+   `try/catch` à volta dos `null`s.~~ **Feito (10/12/2026)** —
+   `external` públicas como no exemplo do `lib.rs`, mais a flag
+   `available` (ver §8).
+2. ~~Reescrever `SyncEngine.sync()` / `syncForced()` por cima do plano
    (§3), mantendo `lastDirection`/`lastChanged`, os logs e as mensagens
-   de resumo em português exatamente como hoje.
-3. Integração no Gradle: `cargo-ndk` (`arm64-v8a` primeiro — é o S25+
+   de resumo em português exatamente como hoje.~~ **Feito
+   (10/12/2026)** — ver §8 para os ajustes ao desenho.
+3. ~~Integração no Gradle: `cargo-ndk` (`arm64-v8a` primeiro — é o S25+
    do Harley; depois `armeabi-v7a`/`x86_64`), `.so` em
    `app/src/main/jniLibs/<abi>/`, NDK no CI (o workflow Android
    `build.yml` precisa do passo `cargo-ndk`; o `rust.yml` só valida o
-   Rust no host).
+   Rust no host).~~ **Feito em parte (10/12/2026)** — tarefa
+   `buildRustArm64` no `app/build.gradle.kts` (Exec `cargo ndk`,
+   ligada ao `preBuild`, com entradas/saídas declaradas). Falta o
+   passo `cargo-ndk` + NDK no `build.yml` do CI (workflow fora do
+   âmbito desta rodada) e os outros ABIs depois.
 4. Teste no aparelho: sync normal, sync inicial nas duas origens,
    `need_hash` (editar um save no PC e no celular), jogo sem
    alterações (plano vazio, sem leituras via Shizuku — confirmar que
@@ -192,3 +199,53 @@ só o interior do `SyncEngine` muda. `syncForced` passa a chamar
   integração no Gradle (§5.3).
 - **Kotlin intocado nesta rodada** — de propósito: a ponte existe, a
   migração do `SyncEngine` é a próxima rodada, com o aparelho para testar.
+  *(Atualização 10/12/2026: a migração foi feita — ver §8. A UI não mudou.)*
+
+## 8. Ajustes ao desenho (integração, 10/12/2026)
+
+O que mudou em relação ao desenho acima, e porquê:
+
+- **`RustCore.available` + `try/catch (Throwable)`:** as `external`
+  ficam públicas como no exemplo do `lib.rs`, mas o
+  `System.loadLibrary` pode falhar (o `.so` não estar no APK) e
+  chamar um método nativo sem a biblioteca lança
+  `UnsatisfiedLinkError` (um `Error`, não `Exception`). Por isso o
+  `RustCore` regista `available = false` nesse caso e o `SyncEngine`
+  nem tenta chamar — devolve "Núcleo Rust indisponível
+  (librecompsavesync.so não carregou) — ver Registro." em vez de
+  rebentar o app. Os `null`s da ponte continuam a ser tratados como
+  falha ("Falha ao calcular o plano (Rust) — ver Registro.").
+- **Hash da segunda fase com o `MessageDigest` do Kotlin:** o
+  `sha256Of` usa o `sha256()` privado que o `SyncEngine` já tinha,
+  em vez do `sha256Hex` do Rust — evita copiar o arquivo inteiro
+  por JNI só para o hash. O `sha256Hex` continua exposto no
+  `RustCore` para uso futuro. O desenho (§2) permitia os dois.
+- **`syncForced`: o lado que não é a origem vai como `"[]"`:** o
+  plano inicial só usa o lado da origem, e isto evita chamadas que
+  o código antigo nunca fazia — pedir o manifesto ao PC no ramo
+  `"android"` (que nunca falava com o PC antes dos uploads) e
+  listar os arquivos no ramo `"pc"`.
+- **Mensagens "só existe aqui / só existe no PC":** reconstruídas a
+  partir da pertença aos manifestos local/remoto, não do `reason`
+  do plano — as mensagens visíveis ficam exatamente as da 1.1.11
+  sem depender do texto do `reason` do Rust.
+- **`matches`/`globMatch` do Kotlin removidos:** o filtro de
+  `include` passou para o Rust (`matches_include`, que testa o rel
+  e o nome do arquivo como o Kotlin fazia). Diferença conhecida: o
+  Rust ainda aceita classes `[...]` nos padrões, o Kotlin tratava
+  `[` como literal. Os padrões reais são `*` e `*.sav`.
+- **Gradle:** tarefa Exec `buildRustArm64` ligada ao `preBuild`,
+  com entradas (fontes Rust dos dois crates) e saída
+  (`jniLibs/arm64-v8a`) declaradas, para só recompilar quando o
+  Rust muda. O `.so` não é commitado — é gerado a cada build. O
+  `build.yml` do CI ainda precisa do passo `cargo-ndk` + NDK
+  (fora do âmbito desta rodada; o workflow não foi tocado).
+- **Limite conhecido — falha do Rust vs. chamadores:** quando o
+  plano falha, o `sync()` devolve a mensagem de falha sem lançar,
+  como o desenho pede — mas o `GameMonitorService` (e os workers)
+  tratam o retorno como sucesso e registam "sincronizado". Se isto
+  for problema no teste no aparelho, o próximo passo é o
+  `SyncEngine` lançar `IOException` nesse caso (o `catch` dos
+  chamadores já marca o erro) ou os chamadores detetarem a
+  mensagem. Não foi mudado nesta rodada para não tocar nos
+  chamadores.

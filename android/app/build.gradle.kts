@@ -81,6 +81,46 @@ android {
     }
 }
 
+// Núcleo Rust via NDK (2.0) — `rust/recomp-sync-android` (lib
+// `recompsavesync`, ver `rust/android-ndk-core.md`). O `cargo-ndk`
+// compila o crate para arm64-v8a (o Galaxy S25+ do Harley é arm64;
+// os outros ABIs entram depois) e deixa o `.so` em
+// `src/main/jniLibs/arm64-v8a`, de onde o Android Gradle Plugin o
+// empacota no APK — sem isto o `RustCore` não carrega
+// (`System.loadLibrary("recompsavesync")` falha) e o sync devolve
+// "Núcleo Rust indisponível" em vez de rebentar o app.
+//
+// Pré-requisitos na máquina que compila (e no CI, ver `build.yml`):
+// Rust + `cargo install cargo-ndk`, o alvo `aarch64-linux-android`
+// (`rustup target add aarch64-linux-android`) e o NDK
+// (`ANDROID_NDK_HOME` ou `ndk.dir`). A tarefa só recompila quando o
+// Rust muda (entradas/saídas declaradas) e corre antes de cada build.
+val rustDir = rootProject.projectDir.resolve("../rust")
+val jniLibsDir = projectDir.resolve("src/main/jniLibs")
+
+val buildRustArm64 by tasks.registering(Exec::class) {
+    group = "build"
+    description = "Compila o núcleo Rust (recomp-sync-android) para arm64-v8a com cargo-ndk."
+    inputs.dir(rustDir.resolve("recomp-sync-android/src"))
+    inputs.file(rustDir.resolve("recomp-sync-android/Cargo.toml"))
+    inputs.dir(rustDir.resolve("recomp-sync/src"))
+    inputs.file(rustDir.resolve("recomp-sync/Cargo.toml"))
+    inputs.file(rustDir.resolve("Cargo.toml"))
+    outputs.dir(jniLibsDir.resolve("arm64-v8a"))
+    workingDir = rustDir
+    commandLine(
+        "cargo", "ndk",
+        "-t", "arm64-v8a",
+        "-o", jniLibsDir.absolutePath,
+        "build", "--release",
+        "-p", "recomp-sync-android",
+    )
+}
+
+tasks.named("preBuild") {
+    dependsOn(buildRustArm64)
+}
+
 dependencies {
     // Shizuku 13.1.5 é o artefato mais recente no Maven Central
     // (o app Shizuku em si está na v13.6.0; a biblioteca cliente é 13.1.5).
