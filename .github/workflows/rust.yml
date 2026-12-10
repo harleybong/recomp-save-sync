@@ -9,7 +9,8 @@
 # testes têm de passar nos dois.
 #
 # O job `windows` do `build.yml` (PyInstaller, 1.1.x) não é tocado:
-# este workflow só valida o Rust e não publica nada.
+# este workflow só valida o Rust e gera o exe do Windows como
+# artefato (ainda não é um release; ver pendente no README).
 
 name: Rust (2.0)
 
@@ -65,3 +66,23 @@ jobs:
       - name: Testes
         run: cargo test
         working-directory: rust
+
+  build-windows:
+    name: Build Windows exe
+    needs: rust
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar Rust (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build release
+        run: cargo build --release -p recomp-sync
+        working-directory: rust
+
+      - name: Upload exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: recomp-sync-windows-exe
+          path: rust/target/release/recomp-sync.exe
