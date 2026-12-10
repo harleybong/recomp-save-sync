@@ -70,6 +70,11 @@ Em todo sync: backup com data e hora antes de sobrescrever, comparação por SHA
 
 [**Baixar a versão mais recente**](https://github.com/harleybong/recomp-save-sync/releases/latest) — APK para Android e instalador para Windows. O app avisa quando sai uma atualização nova e atualiza sem perder seus dados.
 
+## Novidades na 2.0.2
+
+- Correção do “Iniciar minimizado” no Windows: o app agora abre escondido na bandeja sem piscar a janela — antes, a janela aparecia sempre no arranque, mesmo com a opção ligada ou pelo arranque com o Windows.
+- Limpeza do código antigo: saíram menções pessoais dos comentários e dos testes da versão antiga em Python (o app em Rust já estava limpo).
+
 ## Novidades na 2.0.1
 
 - Nova opção “Iniciar minimizado” no Windows: em Configurações, o app passa a abrir escondido na bandeja do sistema, sem abrir a janela.
