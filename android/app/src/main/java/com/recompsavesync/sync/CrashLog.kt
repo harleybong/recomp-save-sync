@@ -222,4 +222,17 @@ object CrashLog {
             }
         }
     }
+
+    /** Apaga o registro persistente (app-log.txt) — o que a tela
+     *  Registro mostra. Sem isto, o botão de apagar só limpava o
+     *  crash-log e o registro continuava na tela. */
+    fun clearLog() {
+        val ctx = appContext ?: return
+        for (f in files(ctx)) {
+            try {
+                if (f.exists()) f.delete()
+            } catch (_: Exception) {
+            }
+        }
+    }
 }
