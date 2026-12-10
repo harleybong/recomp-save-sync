@@ -84,7 +84,7 @@ mtime. `source "android"` → push de todos os arquivos locais;
 
 Hash de bytes (o Kotlin lê o arquivo via Shizuku e passa os bytes);
 glob estilo `fnmatch` (o mesmo do `matches_include` do Windows);
-versão do núcleo (2.0.0).
+versão do núcleo (2.0.1).
 
 ## 3. Como o `SyncEngine` Kotlin usa (implementado nesta rodada)
 

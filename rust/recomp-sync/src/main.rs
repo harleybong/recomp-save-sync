@@ -186,7 +186,8 @@ fn main() {
         svc.start();
         #[cfg(windows)]
         {
-            if let Err(e) = ui_app::run_gui(Arc::clone(&svc), demo, tray_mode, show_rx) {
+            let start_hidden = tray_mode || svc.config_snapshot().start_minimized;
+            if let Err(e) = ui_app::run_gui(Arc::clone(&svc), demo, start_hidden, show_rx) {
                 err_line(&format!(
                     "[app] não consegui abrir a UI: {e} — a correr só o serviço."
                 ));

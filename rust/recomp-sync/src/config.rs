@@ -87,6 +87,10 @@ pub struct Config {
     /// próxima descoberta do celular na rede.
     #[serde(default)]
     pub daily_sync_pending: bool,
+    /// Arrancar minimizado: com o arranque normal (sem `--tray`), a
+    /// janela abre escondida na bandeja (ver `main.rs`).
+    #[serde(default)]
+    pub start_minimized: bool,
     /// Wi-Fi permitida (lista de SSIDs): vazia = qualquer rede.
     #[serde(default)]
     pub allowed_wifis: Vec<String>,
@@ -132,6 +136,7 @@ impl Default for Config {
             daily_sync_enabled: true,
             last_daily_sync: String::new(),
             daily_sync_pending: false,
+            start_minimized: false,
             allowed_wifis: Vec::new(),
             compat_confirmed: Vec::new(),
         }

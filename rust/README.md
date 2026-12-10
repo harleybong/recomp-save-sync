@@ -98,7 +98,7 @@ Decisões dele (2026-12-09), aplicadas nesta rodada:
    de pendentes.
 3. **ES incluído** — a Rust já nasce com espanhol: 209 chaves PT+EN+ES
    em `i18n.rs` (ver "ES" abaixo). Idioma detetado/resolvido em PT/EN/ES.
-4. **VERSION 2.0.0 no `/api/ping`** — confirmado, o Android só exibe,
+4. **VERSION 2.0.1 no `/api/ping`** — confirmado, o Android só exibe,
    não compara. Mantém-se a versão do pacote.
 
 UI Windows (`src/ui_app.rs`, `eframe` 0.32 / `egui` 0.32, só no Windows —
@@ -305,7 +305,7 @@ decide O QUÊ copiar:
   mas o código compara o mtime exato e o Rust faz o mesmo.
 - **`VERSION` no `/api/ping` — CONFIRMADO (Harley, 2026-12-09):** o
   Android só exibe a versão, não compara. O Rust usa a versão do
-  pacote (2.0.0); o `sync_core.py` tinha `VERSION = "1.1.2"`
+  pacote (2.0.1); o `sync_core.py` tinha `VERSION = "1.1.2"`
   desatualizado.
 - **Limites honestos do egui (UI):** não há widgets nativos — cartões,
   pílulas e botões são desenhados com `Frame`/`Button` e os tokens do

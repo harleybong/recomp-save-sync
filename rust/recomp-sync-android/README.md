@@ -14,7 +14,7 @@ transferências. Desenho completo em `rust/android-ndk-core.md`.
 | `planInitialSync(localJson, remoteJson, source, includeJson): String?` | Plano do sync inicial forçado (`"android"` = envia tudo; `"pc"` = recebe tudo) |
 | `sha256Hex(data: ByteArray): String?` | SHA-256 hexadecimal de bytes |
 | `globMatch(pattern, text): Boolean` | Glob estilo `fnmatch`, igual ao `matches_include` do Windows |
-| `version(): String?` | Versão do núcleo (2.0.0) |
+| `version(): String?` | Versão do núcleo (2.0.1) |
 
 Erros (JSON inválido, JNI) devolvem `null` — o Kotlin trata `null`
 como falha e regista-a no Registro.

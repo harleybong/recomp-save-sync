@@ -1641,6 +1641,15 @@ impl UiApp {
                     self.autostart = Some(autostart::get_autostart());
                 }
             }
+            // Iniciar minimizado.
+            let mut minimized = cfg.start_minimized;
+            if ui
+                .checkbox(&mut minimized, tr.tr("settings.start_minimized"))
+                .changed()
+            {
+                self.svc.set_start_minimized(minimized);
+                self.flash(tr.tr("msg.settings_saved"));
+            }
             // Sync diário às 06:00.
             let mut daily_on = cfg.daily_sync_enabled;
             if ui

@@ -748,6 +748,13 @@ impl Service {
         self.save();
     }
 
+    /// Liga/desliga o arranque minimizado (Configurações): com o
+    /// arranque normal (sem `--tray`), a janela abre escondida.
+    pub fn set_start_minimized(&self, enabled: bool) {
+        self.update_config(|cfg| cfg.start_minimized = enabled);
+        self.save();
+    }
+
     /// Guarda um perfil (adicionar ou editar) + a pasta do jogo.
     ///
     /// Espelho do `add_game` / `edit_game` do Python (`app.py`): o
