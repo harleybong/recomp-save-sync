@@ -37,6 +37,9 @@
     <string name="status_shizuku_no_perm">Shizuku: sem permissão</string>
     <string name="status_shizuku_off">Shizuku: não está rodando</string>
     <string name="btn_connection">Ligação</string>
+    <string name="nav_home">Início</string>
+    <string name="nav_log">Log</string>
+    <string name="cover_desc">Capa do jogo</string>
     <string name="connection_title">Ligação</string>
     <string name="connection_subtitle">O app encontra o PC sozinho na mesma Wi-Fi. Se falhar, digite o IP.</string>
     <string name="label_pc_ip">IP do PC</string>
@@ -225,4 +228,25 @@
     <string name="compat_warn_confirm">Entendo, ativar mesmo assim</string>
     <string name="compat_warn_sync_message">A compatibilidade do save de %1$s entre PC e Android não foi verificada — o formato do save pode ser diferente e o sync pode não funcionar ou estragar o save. Confirme o formato do save antes de sincronizar. Quer sincronizar mesmo assim?</string>
     <string name="compat_warn_sync_confirm">Entendo, sincronizar mesmo assim</string>
+
+    <!-- Só o PC dispara o sync (1.1.3) -->
+    <string name="pc_trigger_title">Só o PC dispara o sync</string>
+    <string name="pc_trigger_hint">Economia de bateria: desliga o monitoramento contínuo no celular. O celular só visita o PC de tempos em tempos para sincronizar — o sync ao fechar um jogo no celular passa a levar até o intervalo da visita. O PC, sempre na tomada, continua vigiando os jogos dele.</string>
+    <string name="pc_trigger_label">Só o PC dispara o sync</string>
+    <string name="manual_only_title">Só sincronizar manualmente</string>
+    <string name="manual_only_hint">O app nunca roda em segundo plano: sem monitoramento, sem visitas ao PC e sem sync diário. A sincronização só acontece quando você tocar em Sincronizar com o app aberto.</string>
+    <string name="manual_only_label">Só sincronizar manualmente</string>
+    <string name="checkin_label">Intervalo da visita ao PC</string>
+    <string name="checkin_15">A cada 15 minutos</string>
+    <string name="checkin_30">A cada 30 minutos</string>
+    <string name="checkin_60">De hora em hora</string>
+    <string name="checkin_360">A cada 6 horas</string>
+    <string name="checkin_720">A cada 12 horas</string>
+    <string name="checkin_1440">Uma vez por dia</string>
+
+    <!-- Apoie o projeto (1.1.10) -->
+    <string name="support_title">Apoie o projeto</string>
+    <string name="support_text">O Recomp Save Sync é gratuito e feito por uma pessoa só. Se ele te ajuda, considere pagar um café para o desenvolvedor.</string>
+    <string name="support_button">Apoiar no Ko-fi</string>
+    <string name="support_url">ko-fi.com/harleynascimento</string>
 </resources>

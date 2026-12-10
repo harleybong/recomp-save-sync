@@ -122,7 +122,7 @@ from recomp_sync.sync_core import (
 from recomp_sync.watcher import GameWatcher, is_process_running
 from recomp_sync.wifi import current_ssid, normalize_allowed_wifis, wifi_allowed
 
-APP_VERSION = "1.1.2"
+APP_VERSION = "1.1.11"
 
 
 def _app_dir() -> Path:
@@ -643,8 +643,8 @@ class App:
         # Registro só é lida quando está aberta; sem teto, semanas de
         # execução enchiam a memória com linhas que ninguém lê (a
         # fila crescia sem fim). Descarta as mais antigas; a janela
-        # mostra sempre as últimas 500 linhas.
-        while self.log_q.qsize() > 500:
+        # mostra sempre as últimas 300 linhas.
+        while self.log_q.qsize() > 300:
             try:
                 self.log_q.get_nowait()
             except queue.Empty:
@@ -2510,6 +2510,7 @@ def run_gui(app: App, single=None, start_hidden: bool = False):
     def render_all():
         nonlocal palette
         p = palette
+        from recomp_sync.support_section import add_support_section
         canvas.configure(background=p["bg"])
         for child in cards_frame.winfo_children():
             child.destroy()
@@ -2588,6 +2589,7 @@ def run_gui(app: App, single=None, start_hidden: bool = False):
             tk.Button(inner, text=tr.t("btn.add_first_game"), command=add_game,
                       bg=p["accent"], fg=p["accent_fg"], relief="flat",
                       font=("Segoe UI", 11, "bold"), padx=14, pady=9).pack(anchor="w")
+            add_support_section(cards_frame, p, tr)
             return
         # Fora da Wi-Fi permitida, o sync de rede está em pausa — o
         # cartão mostra-o no estado (ver effective_card_status) e numa
@@ -2618,6 +2620,8 @@ def run_gui(app: App, single=None, start_hidden: bool = False):
             # painel: verde = sincronizado, âmbar = pendente/aberto,
             # vermelho = erro. Sem ela, o estado era só texto.
             tk.Frame(card, bg=color, width=4).pack(side="left", fill="y")
+            from recomp_sync.card_cover import add_cover
+            add_cover(card, profile, gid, root, p)
             inner = tk.Frame(card, bg=p["surface"])
             inner.pack(side="left", fill="both", expand=True,
                        padx=18, pady=14)
@@ -2889,6 +2893,7 @@ def run_gui(app: App, single=None, start_hidden: bool = False):
                     link.bind("<Leave>", lambda _e, b=link: b.configure(
                         font=("Segoe UI", 10)))
 
+        add_support_section(cards_frame, p, tr)
     def poll_ui():
         # A UI reage ao estado (que muda nas threads do watcher/reconciler).
         if getattr(root, "_last_ui_version", -1) != app._ui_version:

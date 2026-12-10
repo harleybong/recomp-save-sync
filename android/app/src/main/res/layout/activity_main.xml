@@ -1,10 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Tela principal — limpa: cabeçalho, ligação, cartões dos jogos.
-     Sem logs aqui: o registro vive na tela "Registro". -->
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+     Sem logs aqui: o registro vive na tela "Registro".
+     Barra de navegação fixa embaixo (1.1.11): o conteúdo rola só até ela. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/bg"
+    android:orientation="vertical">
+
+<ScrollView
+    android:layout_width="match_parent"
+    android:layout_height="0dp"
+    android:layout_weight="1"
     android:fillViewport="true">
 
     <LinearLayout
@@ -147,42 +154,8 @@
             android:textSize="14sp"
             android:textStyle="bold" />
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
-            android:orientation="horizontal">
-
-            <Button
-                android:id="@+id/btnConnection"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:background="@android:color/transparent"
-                android:text="@string/btn_connection"
-                android:textColor="@color/accent"
-                android:textSize="13sp" />
-
-            <Button
-                android:id="@+id/btnLog"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:background="@android:color/transparent"
-                android:text="@string/log_title"
-                android:textColor="@color/accent"
-                android:textSize="13sp" />
-
-            <Button
-                android:id="@+id/btnSettings"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:background="@android:color/transparent"
-                android:text="@string/btn_settings"
-                android:textColor="@color/accent"
-                android:textSize="13sp" />
-        </LinearLayout>
+        <!-- A barra flutuante (1.1.7) substitui os botões de
+             Ligação / Registro / Configurações que ficavam aqui. -->
 
         <!-- Sync diário das 06:00 (1.0) -->
         <LinearLayout
@@ -254,5 +227,17 @@
             android:textColor="@color/secondary"
             android:textSize="12sp" />
 
+        <!-- Apoie o projeto (1.1.10): no fim da tela. -->
+        <include layout="@layout/support_section" />
     </LinearLayout>
 </ScrollView>
+
+    <!-- Barra de navegação fixa embaixo (1.1.11). -->
+    <include
+        layout="@layout/bottom_nav"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="16dp"
+        android:layout_marginEnd="16dp"
+        android:layout_marginBottom="16dp" />
+</LinearLayout>

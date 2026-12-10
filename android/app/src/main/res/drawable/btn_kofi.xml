@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Botão do Ko-fi (1.1.10): vermelho sólido, igual ao da marca. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#FF5E5B" />
+    <corners android:radius="12dp" />
+</shape>

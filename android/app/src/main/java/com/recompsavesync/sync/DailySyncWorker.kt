@@ -207,6 +207,12 @@ object DailySyncScheduler {
      *  24 em 24 h. UPDATE: se já existir um trabalho com o mesmo
      *  nome, substitui-o (evita duplicar ao reabrir o app). */
     fun schedule(ctx: Context) {
+        // Modo só manual (1.1.9): nada em 2º plano — cancela o
+        // sync diário em vez de agendar.
+        if (DiscoveryScheduler.isManualOnlyMode(ctx)) {
+            cancel(ctx)
+            return
+        }
         try {
             val now = Calendar.getInstance()
             val next = Calendar.getInstance().apply {
@@ -246,8 +252,10 @@ object DailySyncScheduler {
         }
     }
 
-    /** Agenda se ativado (chamado ao abrir o app). */
+    /** Agenda se ativado (chamado ao abrir o app). Com o modo só
+     *  manual (1.1.9), cancela sempre — nada em 2º plano. */
     fun ensureScheduled(ctx: Context) {
-        if (isEnabled(ctx)) schedule(ctx) else cancel(ctx)
+        if (DiscoveryScheduler.isManualOnlyMode(ctx)) cancel(ctx)
+        else if (isEnabled(ctx)) schedule(ctx) else cancel(ctx)
     }
 }

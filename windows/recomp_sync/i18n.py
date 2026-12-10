@@ -91,6 +91,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "en": "Recompiled game saves · PC ↔ Android · local network only",
     },
     "btn.log": {"pt": "Registro", "en": "Log"},
+    "support.title": {"pt": "Apoie o projeto", "en": "Support the project"},
+    "support.text": {
+        "pt": "O Recomp Save Sync é gratuito e feito por uma pessoa só. Se ele te ajuda, considere pagar um café para o desenvolvedor.",
+        "en": "Recomp Save Sync is free and made by one person. If it helps you, consider buying the developer a coffee.",
+    },
+    "support.button": {"pt": "Apoiar no Ko-fi", "en": "Support on Ko-fi"},
     "btn.recomps": {"pt": "Base de recomps", "en": "Recomp database"},
     "btn.export_backup": {"pt": "Exportar backup", "en": "Export backup"},
     "btn.settings": {"pt": "Configurações", "en": "Settings"},

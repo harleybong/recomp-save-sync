@@ -31,6 +31,15 @@ class BootReceiver : BroadcastReceiver() {
         if (action != Intent.ACTION_BOOT_COMPLETED &&
             action != Intent.ACTION_MY_PACKAGE_REPLACED
         ) return
+        // Modo só manual (1.1.9): nada em 2º plano — nem reagendar
+        // trabalhos, nem arrancar o serviço no boot.
+        if (DiscoveryScheduler.isManualOnlyMode(context)) {
+            try {
+                LogStore.log("Modo só manual: nada retomado no boot.")
+            } catch (_: Exception) {
+            }
+            return
+        }
         try {
             LogStore.log("Recuperação após ${if (action == Intent.ACTION_BOOT_COMPLETED) "reinício do celular" else "atualização do app"}: a retomar.")
         } catch (_: Exception) {
@@ -43,18 +52,25 @@ class BootReceiver : BroadcastReceiver() {
             DiscoveryScheduler.ensureScheduled(context)
         } catch (_: Exception) {
         }
-        try {
-            ContextCompat.startForegroundService(
-                context, Intent(context, GameMonitorService::class.java))
-        } catch (e: Exception) {
-            // Android 12+ pode recusar o arranque em 2º plano — o
-            // DiscoveryWorker (WorkManager) retoma a descoberta e o
-            // sync na mesma; o serviço volta quando o app abrir.
+        // Correção (1.1.6): com o modo "só o PC dispara" ligado, o
+        // serviço nem é arrancado no boot — arrancá-lo para ele se
+        // parar logo dá ForegroundServiceDidNotStartInTimeException
+        // e fecha o app. A visita periódica ao PC (DiscoveryWorker)
+        // continua a fazer o sync.
+        if (!DiscoveryScheduler.isPcTriggerMode(context)) {
             try {
-                LogStore.log("Recuperação: o serviço não arrancou no boot "
-                    + "(${e.javaClass.simpleName}) — a descoberta periódica "
-                    + "continua pelo WorkManager.")
-            } catch (_: Exception) {
+                ContextCompat.startForegroundService(
+                    context, Intent(context, GameMonitorService::class.java))
+            } catch (e: Exception) {
+                // Android 12+ pode recusar o arranque em 2º plano — o
+                // DiscoveryWorker (WorkManager) retoma a descoberta e o
+                // sync na mesma; o serviço volta quando o app abrir.
+                try {
+                    LogStore.log("Recuperação: o serviço não arrancou no boot "
+                        + "(${e.javaClass.simpleName}) — a descoberta periódica "
+                        + "continua pelo WorkManager.")
+                } catch (_: Exception) {
+                }
             }
         }
         try {

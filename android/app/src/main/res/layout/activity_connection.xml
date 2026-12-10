@@ -1,9 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Tela de ligação: PC, token, Shizuku e acesso de uso. -->
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/bg">
+    android:background="@color/bg"
+    android:orientation="vertical">
+
+<ScrollView
+    android:layout_width="match_parent"
+    android:layout_height="0dp"
+    android:layout_weight="1"
+    android:fillViewport="true">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -16,7 +23,7 @@
             android:layout_height="wrap_content"
             android:text="@string/connection_title"
             android:textColor="@color/text"
-            android:textSize="20sp"
+            android:textSize="22sp"
             android:textStyle="bold" />
 
         <TextView
@@ -93,7 +100,7 @@
             android:layout_marginTop="24dp"
             android:text="@string/wifi_section"
             android:textColor="@color/text"
-            android:textSize="15sp"
+            android:textSize="16sp"
             android:textStyle="bold" />
 
         <TextView
@@ -149,7 +156,7 @@
             android:layout_marginTop="24dp"
             android:text="@string/shizuku_title"
             android:textColor="@color/text"
-            android:textSize="15sp"
+            android:textSize="16sp"
             android:textStyle="bold" />
 
         <TextView
@@ -220,7 +227,7 @@
             android:layout_marginTop="24dp"
             android:text="@string/usage_title"
             android:textColor="@color/text"
-            android:textSize="15sp"
+            android:textSize="16sp"
             android:textStyle="bold" />
 
         <TextView
@@ -251,5 +258,18 @@
             android:textColor="@color/accent_fg"
             android:textSize="14sp"
             android:textStyle="bold" />
+
+        <!-- Apoie o projeto (1.1.10): no fim da tela. -->
+        <include layout="@layout/support_section" />
     </LinearLayout>
 </ScrollView>
+
+    <!-- Barra de navegação fixa embaixo (1.1.11). -->
+    <include
+        layout="@layout/bottom_nav"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="16dp"
+        android:layout_marginEnd="16dp"
+        android:layout_marginBottom="16dp" />
+</LinearLayout>

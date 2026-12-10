@@ -9,12 +9,17 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.widget.Button
 import android.widget.RadioGroup
+import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import com.recompsavesync.BuildConfig
 import com.recompsavesync.R
 import com.recompsavesync.sync.ApkInstaller
+import com.recompsavesync.sync.DailySyncScheduler
+import com.recompsavesync.sync.DiscoveryScheduler
+import com.recompsavesync.sync.GameMonitorService
 import com.recompsavesync.sync.LocaleHelper
 import com.recompsavesync.sync.LogStore
 import com.recompsavesync.sync.ThemeHelper
@@ -31,6 +36,10 @@ import com.recompsavesync.sync.UpdateChecker
  *  Recuperação: orientação para desativar a otimização de bateria,
  *  sem a qual o Android pode atrasar (ou impedir) o reinício do
  *  monitoramento depois de o sistema matar o app.
+ *  Só o PC dispara (1.1.3): desliga o monitoramento contínuo e o
+ *  celular só visita o PC no intervalo escolhido — economia de
+ *  bateria; o sync ao fechar um jogo no celular passa a levar até
+ *  esse intervalo.
  */
 class SettingsActivity : AppCompatActivity() {
 
@@ -44,6 +53,10 @@ class SettingsActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_settings)
+        // Barra flutuante (1.1.7): Configurações é a aba ativa aqui.
+        BottomNav.bind(this, BottomNav.Tab.SETTINGS)
+        SupportSection.bind(this)
+        // Apoie o projeto (1.1.10): seção no fim da tela.
 
         tvUpdateStatus = findViewById(R.id.tvUpdateStatus)
         tvBatteryOpt = findViewById(R.id.tvBatteryOpt)
@@ -92,6 +105,98 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
 
+        // Só o PC dispara o sync (1.1.3) — modo de economia de
+        // bateria: desliga o monitoramento contínuo e o celular só
+        // visita o PC de tempos em tempos (DiscoveryWorker). A troca
+        // aplica-se logo: ao ligar, o serviço para e a visita é
+        // agendada no intervalo escolhido; ao desligar, o serviço
+        // volta e a visita volta aos 30 min.
+        val swPcTrigger = findViewById<Switch>(R.id.swPcTrigger)
+        val rgCheckin = findViewById<RadioGroup>(R.id.rgCheckin)
+        swPcTrigger.isChecked = DiscoveryScheduler.isPcTriggerMode(this)
+        // Com o modo só manual ligado, o modo só-PC e o intervalo
+        // da visita ficam desativados — nada roda em 2º plano.
+        swPcTrigger.isEnabled = !DiscoveryScheduler.isManualOnlyMode(this)
+        rgCheckin.check(
+            checkinRadioId(DiscoveryScheduler.checkinIntervalMin(this)))
+        setCheckinEnabled(rgCheckin, swPcTrigger.isChecked &&
+            !DiscoveryScheduler.isManualOnlyMode(this))
+        swPcTrigger.setOnCheckedChangeListener { _, checked ->
+            DiscoveryScheduler.setPcTriggerMode(this, checked)
+            setCheckinEnabled(rgCheckin, checked)
+            if (checked) {
+                try {
+                    stopService(Intent(this, GameMonitorService::class.java))
+                } catch (_: Exception) {
+                }
+                DiscoveryScheduler.ensureScheduled(this)
+                LogStore.log("Modo só-PC ativado: monitoramento contínuo "
+                    + "parado; visita ao PC a cada "
+                    + "${DiscoveryScheduler.checkinIntervalMin(this)} min.")
+            } else {
+                DiscoveryScheduler.ensureScheduled(this)
+                try {
+                    ContextCompat.startForegroundService(
+                        this, Intent(this, GameMonitorService::class.java))
+                } catch (_: Exception) {
+                }
+                LogStore.log("Modo só-PC desligado: monitoramento "
+                    + "contínuo retomado.")
+            }
+        }
+        rgCheckin.setOnCheckedChangeListener { _, checkedId ->
+            val minutes = when (checkedId) {
+                R.id.rbCheckin30 -> 30L
+                R.id.rbCheckin60 -> 60L
+                R.id.rbCheckin360 -> 360L
+                R.id.rbCheckin720 -> 720L
+                R.id.rbCheckin1440 -> 1440L
+                else -> 15L
+            }
+            if (minutes != DiscoveryScheduler.checkinIntervalMin(this)) {
+                DiscoveryScheduler.setCheckinIntervalMin(this, minutes)
+                DiscoveryScheduler.ensureScheduled(this)
+                LogStore.log("Intervalo da visita ao PC: $minutes min.")
+            }
+        }
+
+        // Só sincronizar manualmente (1.1.9) — o app nunca roda em
+        // 2º plano: sem monitoramento, sem visita ao PC e sem sync
+        // diário. O sync só acontece ao tocar em Sincronizar com o
+        // app aberto. A troca aplica-se logo: ao ligar, o serviço
+        // para e os trabalhos periódicos são cancelados; ao
+        // desligar, tudo volta conforme as outras configurações.
+        val swManualOnly = findViewById<Switch>(R.id.swManualOnly)
+        swManualOnly.isChecked = DiscoveryScheduler.isManualOnlyMode(this)
+        swManualOnly.setOnCheckedChangeListener { _, checked ->
+            DiscoveryScheduler.setManualOnlyMode(this, checked)
+            swPcTrigger.isEnabled = !checked
+            setCheckinEnabled(rgCheckin, swPcTrigger.isChecked && !checked)
+            if (checked) {
+                try {
+                    stopService(Intent(this, GameMonitorService::class.java))
+                } catch (_: Exception) {
+                }
+                DiscoveryScheduler.ensureScheduled(this)
+                DailySyncScheduler.ensureScheduled(this)
+                LogStore.log("Modo só manual ativado: nada roda em "
+                    + "2º plano; o sync só acontece ao tocar em "
+                    + "Sincronizar.")
+            } else {
+                DiscoveryScheduler.ensureScheduled(this)
+                DailySyncScheduler.ensureScheduled(this)
+                if (!DiscoveryScheduler.isPcTriggerMode(this)) {
+                    try {
+                        ContextCompat.startForegroundService(
+                            this, Intent(this, GameMonitorService::class.java))
+                    } catch (_: Exception) {
+                    }
+                }
+                LogStore.log("Modo só manual desligado: monitoramento "
+                    + "e trabalhos periódicos retomados.")
+            }
+        }
+
         findViewById<Button>(R.id.btnCheckUpdate).setOnClickListener {
             checkUpdate()
         }
@@ -104,6 +209,23 @@ class SettingsActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         refreshBatteryOpt()
+    }
+
+    /** Botão do intervalo da visita ao PC para um dado valor. */
+    private fun checkinRadioId(minutes: Long): Int = when (minutes) {
+        30L -> R.id.rbCheckin30
+        60L -> R.id.rbCheckin60
+        360L -> R.id.rbCheckin360
+        720L -> R.id.rbCheckin720
+        1440L -> R.id.rbCheckin1440
+        else -> R.id.rbCheckin15
+    }
+
+    /** Ativa/desativa os botões do intervalo — só fazem sentido com
+     *  o modo só-PC ligado. (O RadioGroup não propaga o enabled aos
+     *  filhos, por isso o ciclo.) */
+    private fun setCheckinEnabled(rg: RadioGroup, enabled: Boolean) {
+        for (i in 0 until rg.childCount) rg.getChildAt(i).isEnabled = enabled
     }
 
     private fun refreshBatteryOpt() {

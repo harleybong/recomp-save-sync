@@ -3,6 +3,7 @@ package com.recompsavesync.sync
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.os.Build
@@ -42,6 +43,30 @@ import com.recompsavesync.ui.MainActivity
  *    novo chega antes de abrir o jogo. Se o sync diário das 06:00
  *    ficou pendente, este sync cobre-o (sem um segundo sync).
  *
+ *  Modo "só o PC dispara" (1.1.3): com ele ligado, este serviço
+ *  nem arranca (ver onCreate) — o sync fica por conta da visita
+ *  periódica ao PC (DiscoveryWorker), no intervalo escolhido nas
+ *  Configurações. É o modo de economia de bateria.
+ *
+ *  Hibernação por Wi-Fi (1.1.4): fora da Wi-Fi permitida o serviço
+ *  não faz mais nada — nem UsageStats, nem leitura de saves via
+ *  Shizuku, nem descoberta UDP. O poll passa a acordar só de 15 em
+ *  15 min para ler o SSID (barato) e, quando a rede voltar a ser
+ *  permitida, o checkAll seguinte corre completo: o fecho do jogo
+ *  não se perde (foregroundByGame/snapshots ficam intactos durante
+ *  a hibernação) e a mudança no save é apanhada pelo gatilho 2.
+ *  O Shizuku só é ligado quando a Wi-Fi é permitida.
+ *
+ *  Correção (1.1.5): o portão de Wi-Fi NUNCA pode fechar o app.
+ *  O serviço vive no mesmo processo da tela principal — um erro
+ *  sem tratamento aqui (por exemplo, ao ler a rede) mata o
+ *  processo inteiro e o app fecha ao abrir, sem o utilizador
+ *  conseguir sequer chegar às Configurações para mudar as redes
+ *  permitidas. Por isso o portão é fail-open: se a leitura da
+ *  rede falhar, o monitoramento corre normal. E, hibernado, a
+ *  notificação diz "Pausado" e abre o app ao tocar — a tela
+ *  principal abre sempre, com ou sem Wi-Fi permitida.
+ *
  *  Limitação conhecida: o UsageStats só registra o app em primeiro plano;
  *  se o Android matar este serviço, o sync automático para até o nosso
  *  app voltar a abrir. Nesse caso o botão manual "Sincronizar agora"
@@ -66,6 +91,15 @@ class GameMonitorService : Service() {
     /** Transição do portão de Wi-Fi já registada? (uma linha ao
      *  bloquear e uma ao retomar, não uma por poll.) */
     private var wifiBlockedLogged = false
+    /** Hibernação por Wi-Fi (1.1.4): fora da Wi-Fi permitida o
+     *  poll só lê o SSID — sem UsageStats, Shizuku ou rede. */
+    private var wifiHibernate = false
+    /** Shizuku já ligado nesta vida do serviço? (1.1.4: a ligação
+     *  é adiada até a Wi-Fi ser permitida.) */
+    private var shizukuBound = false
+    /** Notificação de "Pausado" já mostrada? (1.1.5: só se
+     *  atualiza a notificação na transição, não a cada poll.) */
+    private var wifiPausedNotified = false
 
     /** Estado por jogo: estava em primeiro plano? snapshot? mudança desde? */
     private val foregroundByGame = mutableMapOf<String, Boolean>()
@@ -90,7 +124,14 @@ class GameMonitorService : Service() {
             // atividade repõe os 30 s. Teto de 120 s: a janela de
             // eventos do UsageStats é de 5 min, por isso o fecho do
             // jogo continua a ser detetado no poll seguinte.
-            val delay = if (checkActive) {
+            // Hibernação por Wi-Fi (1.1.4): fora da rede permitida
+            // o poll só acorda de 15 em 15 min para ler o SSID —
+            // sem UsageStats, Shizuku ou broadcast. Quando a rede
+            // voltar, o checkAll seguinte corre completo.
+            val delay = if (wifiHibernate) {
+                quietPolls = 0
+                WIFI_BLOCKED_POLL_MS
+            } else if (checkActive) {
                 quietPolls = 0
                 POLL_MS
             } else {
@@ -103,6 +144,34 @@ class GameMonitorService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        // Modo "só o PC dispara" (1.1.3): o monitoramento contínuo
+        // está desligado — o sync corre na visita periódica ao PC
+        // (DiscoveryWorker). Se o serviço arrancar na mesma (abertura
+        // do app, boot), para-se logo, sem ligar o poll nem a
+        // notificação — é isto que poupa a bateria.
+        // Correção (1.1.6): NUNCA parar antes do startForeground().
+        // Um serviço arrancado por startForegroundService() TEM de
+        // chamar startForeground() — parar antes dá
+        // ForegroundServiceDidNotStartInTimeException e mata o app
+        // inteiro (mesmo processo da tela). Foi o crash da 1.1.3/
+        // 1.1.4 com o modo só-PC ligado (ver crash-log 07/12
+        // 14:41:57). Por isso a notificação liga-se primeiro e só
+        // depois se para. A MainActivity e o BootReceiver também já
+        // nem arrancam o serviço com o modo ligado. O modo só manual
+        // (1.1.9) segue a mesma regra.
+        if (DiscoveryScheduler.isPcTriggerMode(this) ||
+            DiscoveryScheduler.isManualOnlyMode(this)) {
+            try {
+                createChannel()
+                startForeground(NOTIF_ID,
+                    notification(if (DiscoveryScheduler.isManualOnlyMode(this))
+                        "Só sincronização manual."
+                    else "Só o PC dispara o sync."))
+            } catch (_: Exception) {
+            }
+            stopSelf()
+            return
+        }
         // Se o foreground service não arrancar (Android 14+/One UI
         // pode recusar, ou a notificação falhar), o serviço morre
         // sozinho em vez de derrubar o processo inteiro do app —
@@ -118,9 +187,34 @@ class GameMonitorService : Service() {
             stopSelf()
             return
         }
+        // Hibernação por Wi-Fi (1.1.4, correção 1.1.5): fora da rede
+        // permitida o Shizuku nem é ligado — a ligação fica para o
+        // primeiro checkAll com Wi-Fi permitida (ver checkAll).
+        // Isto NUNCA pode derrubar o serviço (e com ele o app
+        // inteiro, no mesmo processo): qualquer erro na leitura da
+        // rede abre o portão (fail-open) e o monitoramento corre
+        // normal, para o utilizador conseguir sempre abrir o app
+        // e mudar as redes permitidas nas Configurações.
         try {
-            ShizukuShell.bindAsync() // liga o UserService cedo
+            if (wifiAllowed()) {
+                try {
+                    ShizukuShell.bindAsync() // liga o UserService cedo
+                    shizukuBound = true
+                } catch (_: Exception) {
+                }
+            } else {
+                wifiHibernate = true
+                LogStore.log("Fora da Wi-Fi permitida — monitoramento "
+                    + "hibernado (só verifica a rede de 15 em 15 min).")
+                updatePausedNotification()
+            }
         } catch (_: Exception) {
+            wifiHibernate = false
+            try {
+                ShizukuShell.bindAsync()
+                shizukuBound = true
+            } catch (_: Exception) {
+            }
         }
         // Migração 0.1.6 (ver MainActivity.onCreate): o serviço
         // também pode ser o primeiro a correr depois da atualização.
@@ -156,13 +250,51 @@ class GameMonitorService : Service() {
         }
     }
 
-    private fun notification(text: String): Notification =
-        NotificationCompat.Builder(this, CHANNEL)
+    private fun notification(text: String): Notification {
+        // (1.1.5) Tocar na notificação abre sempre o app — mesmo
+        // hibernado, o utilizador chega às Configurações para mudar
+        // as redes permitidas.
+        val openApp = try {
+            PendingIntent.getActivity(
+                this, 0,
+                Intent(this, MainActivity::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        } catch (_: Exception) {
+            null
+        }
+        val builder = NotificationCompat.Builder(this, CHANNEL)
             .setContentTitle("Save Sync — Jogos Recompilados")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.ic_menu_save)
             .setOngoing(true)
-            .build()
+        if (openApp != null) builder.setContentIntent(openApp)
+        return builder.build()
+    }
+
+    /** Notificação de "Pausado" (1.1.5): só na transição para
+     *  hibernado — tocar abre o app. Nunca lança exceção. */
+    private fun updatePausedNotification() {
+        if (wifiPausedNotified) return
+        wifiPausedNotified = true
+        try {
+            getSystemService(NotificationManager::class.java)
+                ?.notify(NOTIF_ID,
+                    notification("Pausado — fora da Wi-Fi permitida. Toque para abrir."))
+        } catch (_: Exception) {
+        }
+    }
+
+    /** Volta a notificação normal ao retomar a Wi-Fi (1.1.5). */
+    private fun updateResumedNotification() {
+        if (!wifiPausedNotified) return
+        wifiPausedNotified = false
+        try {
+            getSystemService(NotificationManager::class.java)
+                ?.notify(NOTIF_ID, notification("Vigiando seus jogos…"))
+        } catch (_: Exception) {
+        }
+    }
 
     private fun games(): List<GameProfile> =
         GameProfiles.enabled(MainActivity.prefs(this))
@@ -203,6 +335,31 @@ class GameMonitorService : Service() {
 
     private fun checkAll() {
         checkActive = false
+        // Hibernação por Wi-Fi (1.1.4): fora da Wi-Fi permitida
+        // não se faz NADA — nem UsageStats, nem leitura de saves
+        // via Shizuku, nem descoberta. Só o SSID é lido (em
+        // wifiAllowed) e o poll volta daqui a 15 min. O estado por
+        // jogo fica intacto, por isso nada se perde: ao voltar a
+        // rede, o fecho do jogo e a mudança no save são apanhados
+        // nos gatilhos 1 e 2 do checkAll seguinte.
+        // (1.1.5) Fail-open: se a leitura da rede falhar, o portão
+        // abre-se em vez de hibernar para sempre — o portão nunca
+        // pode fechar o app nem impedir as Configurações.
+        val wifiOk = try { wifiAllowed() } catch (_: Exception) { true }
+        if (!wifiOk) {
+            wifiHibernate = true
+            updatePausedNotification()
+            return
+        }
+        wifiHibernate = false
+        updateResumedNotification()
+        if (!shizukuBound) {
+            try {
+                ShizukuShell.bindAsync()
+                shizukuBound = true
+            } catch (_: Exception) {
+            }
+        }
         val enabled = games()
         if (enabled.isEmpty()) return
         val now = System.currentTimeMillis()
@@ -486,5 +643,8 @@ class GameMonitorService : Service() {
         const val MAX_DISCOVERY_MS = 30 * 60_000L
         /** Arquivo tem de ficar sem mudar por 2 polls (~60 s). */
         const val SAVE_DEBOUNCE_MS = 60_000L
+        /** Intervalo do poll em hibernação por Wi-Fi (1.1.4):
+         *  fora da rede permitida, só se lê o SSID de 15 em 15 min. */
+        const val WIFI_BLOCKED_POLL_MS = 15 * 60_000L
     }
 }

@@ -51,6 +51,11 @@ object RecompaCatalog {
         val game: String,
         val androidPackage: String?,
         val repo: String?,
+        /** Capa do jogo (SteamGridDB, via `art.cover` do
+         *  index.json) — usada nos cartões da home (1.1.7). Pode
+         *  ser nula: nem todo port tem arte, e a base embutida
+         *  não tem capa — aí o cartão mostra a inicial do jogo. */
+        val coverUrl: String?,
         /** Save verificado na NOSSA camada (não no Recompa). */
         val verified: Boolean,
         /** Id do jogo na nossa base (`recomps.json` / perfis), se
@@ -162,7 +167,10 @@ object RecompaCatalog {
                     repo = fork.optString("repo").takeIf { it.isNotBlank() }
                 }
                 val (verified, localGameId) = verifiedLayer(pkg)
-                Port(id, name, game, pkg, repo, verified, localGameId)
+                val art = o.optJSONObject("art")
+                val coverUrl = art?.optString("cover")
+                    ?.takeIf { it.isNotBlank() }
+                Port(id, name, game, pkg, repo, coverUrl, verified, localGameId)
             }
             Loaded(ports, Source.NETWORK, generatedAt)
         } catch (_: Exception) {
@@ -181,6 +189,7 @@ object RecompaCatalog {
                 game = entry.name,
                 androidPackage = entry.androidPackage,
                 repo = entry.url.takeIf { it.isNotBlank() },
+                coverUrl = null,
                 verified = verified || entry.verified,
                 localGameId = localGameId ?: entry.id,
             )
