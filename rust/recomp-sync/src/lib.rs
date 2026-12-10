@@ -28,6 +28,7 @@
 
 pub mod autostart;
 pub mod config;
+pub mod covers;
 pub mod daily;
 pub mod discovery;
 pub mod export;

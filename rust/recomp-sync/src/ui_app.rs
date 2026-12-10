@@ -25,14 +25,17 @@
 //! Refazer sync inicial, Ativar/Desativar, Remover.
 //!
 //! Bandeja do sistema: ver `ui_tray.rs` — `tray-icon` 0.21, eventos
-//! por canal sondados a cada frame; fechar (X) esconde a janela,
-//! `--tray` arranca escondido.
+//! por canal lidos por uma thread dedicada (a janela escondida não
+//! gera frames, por isso o `poll()` no `update()` não bastava);
+//! fechar (X) esconde a janela, `--tray` arranca escondido.
 //!
 //! Limites honestos do egui (ver README): não há widgets nativos —
 //! cartões, pílulas e botões são desenhados com `Frame`/`Button` e os
 //! tokens do Android são aproximados (ex.: a aba ativa usa o accent
 //! com 25% em vez dos 20% exatos; os cantos são os do doc, 16dp/12dp).
 
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -42,6 +45,7 @@ use egui::{Color32, RichText};
 
 use recomp_sync::autostart;
 use recomp_sync::config::Config;
+use recomp_sync::covers;
 use recomp_sync::daily;
 use recomp_sync::discovery;
 use recomp_sync::i18n::{available_languages, Translator};
@@ -54,7 +58,7 @@ use recomp_sync::sync_core::BackupInfo;
 use recomp_sync::updater::{self, UpdateInfo};
 use recomp_sync::wifi;
 
-use crate::ui_tray::{Tray, TrayAction};
+use crate::ui_tray::{Tray, TrayAction, WINDOW_TITLE};
 
 /// Tokens do rebrand (espelho do Android) — ver
 /// `rust/rebrand-windows-android-mirror.md`.
@@ -142,6 +146,20 @@ enum CatalogState {
     Idle,
     Loading,
     Loaded(recompa::Loaded),
+}
+
+/// Estado da capa de um jogo no cartão da Principal.
+struct CoverEntry {
+    /// URL da capa resolvida no catálogo (`None` = ainda por
+    /// resolver, ou sem correspondência).
+    url: Option<String>,
+    /// Textura pronta a mostrar (`None` = mostrar a inicial).
+    texture: Option<egui::TextureHandle>,
+    /// `true` depois de a URL ter sido procurada no catálogo (com
+    /// ou sem resultado) — evita voltar a procurar a cada frame.
+    resolved: bool,
+    /// `true` enquanto há um download desta capa a correr.
+    downloading: bool,
 }
 
 /// Quantos jogos mostrar de cada vez na lista do catálogo (lazy
@@ -346,13 +364,16 @@ pub struct UiApp {
     update_checked_once: bool,
     download_state: Arc<Mutex<DownloadState>>,
     catalog: Arc<Mutex<CatalogState>>,
+    /// Capas dos jogos (cartão da Principal), por `game_id`.
+    covers: HashMap<String, CoverEntry>,
     tray: Option<Tray>,
     /// `true` enquanto a janela está visível (a bandeja esconde-a).
-    visible: bool,
+    /// Partilhado com a thread da bandeja, que o põe a `true` ao
+    /// mostrar a janela — o `update()` não corre com ela escondida.
+    visible: Arc<AtomicBool>,
     /// `true` quando "Sair" foi pedido (bandeja) — aí o X fecha mesmo.
-    quit_requested: bool,
-    /// Pedidos de "mostrar a janela" (2ª instância, via `SingleInstance`).
-    show_rx: mpsc::Receiver<()>,
+    /// Partilhado com a thread da bandeja pelo mesmo motivo.
+    quit_requested: Arc<AtomicBool>,
     /// Resultado do sync inicial a correr numa thread
     /// `(origem, done)`.
     initial_pending: Option<(String, Arc<Mutex<Option<bool>>>)>,
@@ -409,9 +430,9 @@ impl UiApp {
     pub fn new(
         svc: Arc<Service>,
         demo: bool,
-        start_hidden: bool,
-        show_rx: mpsc::Receiver<()>,
         tray: Option<Tray>,
+        quit_requested: Arc<AtomicBool>,
+        visible: Arc<AtomicBool>,
     ) -> Self {
         // `applied_theme` vazio de propósito: o primeiro `update()`
         // aplica os visuals do tema guardado na config.
@@ -426,10 +447,10 @@ impl UiApp {
             update_checked_once: false,
             download_state: Arc::new(Mutex::new(DownloadState::Idle)),
             catalog: Arc::new(Mutex::new(CatalogState::Idle)),
+            covers: HashMap::new(),
             tray,
-            visible: !start_hidden,
-            quit_requested: false,
-            show_rx,
+            visible,
+            quit_requested,
             initial_pending: None,
             export_result: Arc::new(Mutex::new(None)),
             autostart: None,
@@ -911,6 +932,80 @@ impl UiApp {
         }
     }
 
+    /// Textura da capa de um jogo (ou `None` = mostrar a inicial).
+    ///
+    /// Resolve a URL no catálogo Recompa (quando carregado), usa o
+    /// cache em disco e baixa em segundo plano quando falta — a UI
+    /// nunca bloqueia: enquanto baixa, o cartão mostra a letra.
+    fn cover_texture(
+        &mut self,
+        ctx: &egui::Context,
+        game_id: &str,
+        profile: &GameProfile,
+    ) -> Option<egui::TextureHandle> {
+        let entry = self
+            .covers
+            .entry(game_id.to_string())
+            .or_insert_with(|| CoverEntry {
+                url: None,
+                texture: None,
+                resolved: false,
+                downloading: false,
+            });
+        if let Some(tex) = &entry.texture {
+            return Some(tex.clone());
+        }
+        // 1. Resolver a URL no catálogo (uma só vez por arranque).
+        if !entry.resolved {
+            match &*self.catalog.lock().unwrap() {
+                CatalogState::Loaded(loaded) => {
+                    entry.url = covers::cover_url_for_profile(profile, loaded);
+                    entry.resolved = true;
+                }
+                // Catálogo ainda a carregar — a letra fica até lá.
+                _ => return None,
+            }
+        }
+        let url = entry.url.clone()?;
+        // 2. Cache em disco -> textura.
+        let path = covers::cache_path_for_url(&url);
+        if path.exists() {
+            if let Some(tex) = Self::load_cover_texture(ctx, &path, &url) {
+                entry.texture = Some(tex.clone());
+                return Some(tex);
+            }
+            // Ficheiro inválido (ex.: formato que o descodificador
+            // não lê): fica a letra; o ficheiro fica em disco para
+            // uma versão futura o ler.
+            return None;
+        }
+        // 3. Sem cache: baixar em segundo plano (uma só vez por jogo).
+        if !entry.downloading {
+            entry.downloading = true;
+            std::thread::spawn(move || {
+                let _ = covers::download_cover(&url);
+            });
+        }
+        None
+    }
+
+    /// Lê o ficheiro de capa em cache, reduz para caber em 144x144 e
+    /// cria a textura (ou `None` se o ficheiro for inválido).
+    fn load_cover_texture(
+        ctx: &egui::Context,
+        path: &std::path::Path,
+        url: &str,
+    ) -> Option<egui::TextureHandle> {
+        let bytes = std::fs::read(path).ok()?;
+        let img = image::load_from_memory(&bytes).ok()?;
+        let thumb = img.thumbnail(144, 144);
+        let rgba = thumb.to_rgba8();
+        let (w, h) = rgba.dimensions();
+        let color =
+            egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], rgba.as_raw());
+        Some(ctx.load_texture(format!("cover:{url}"), color, egui::TextureOptions::LINEAR))
+    }
+
     /// Cartão de um jogo (Principal) — o `item_game_card.xml` do
     /// Android: capa (inicial), nome, último sync, aviso, pílula de
     /// estado, linha de compatibilidade, botão "Sincronizar agora"
@@ -1012,27 +1107,45 @@ impl UiApp {
             });
             ui.add_space(10.0);
             ui.horizontal(|ui| {
-                // Capa 72x72 fixa à esquerda: inicial do nome em
-                // accent (sem capa). O `allocate_ui` é obrigatório —
-                // sem ele o `centered_and_justified` esticava o Frame
-                // por toda a largura da linha (a caixa preta larga do
-                // print) e espremia o título numa faixa de ~10px, que
+                // Capa 72x72 fixa à esquerda: a imagem do Recompa
+                // quando já está em cache (ou a inicial do nome em
+                // accent, enquanto baixa ou sem capa). O
+                // `allocate_ui` é obrigatório — sem ele o
+                // `centered_and_justified` esticava o Frame por toda
+                // a largura da linha (a caixa preta larga do print)
+                // e espremia o título numa faixa de ~10px, que
                 // quebrava uma letra por linha e inchava o cartão.
-                let initial = profile.name.chars().next().unwrap_or('?').to_string();
+                let cover = self.cover_texture(ui.ctx(), &gid, profile);
                 ui.allocate_ui(egui::vec2(72.0, 72.0), |ui| {
-                    egui::Frame::default()
-                        .fill(pal.bg)
-                        .stroke(egui::Stroke::new(1.0_f32, pal.border))
-                        .corner_radius(egui::CornerRadius::same(12))
-                        .inner_margin(egui::Margin::same(8))
-                        .show(ui, |ui| {
-                            ui.set_min_size(egui::vec2(56.0, 56.0));
-                            ui.centered_and_justified(|ui| {
-                                ui.label(
-                                    RichText::new(initial).size(28.0).strong().color(pal.accent),
-                                );
+                    if let Some(tex) = cover {
+                        let size = tex.size();
+                        ui.add(
+                            egui::Image::from_texture(egui::load::SizedTexture::new(
+                                tex.id(),
+                                egui::vec2(size[0] as f32, size[1] as f32),
+                            ))
+                            .fit_to_exact_size(egui::vec2(72.0, 72.0))
+                            .corner_radius(egui::CornerRadius::same(12)),
+                        );
+                    } else {
+                        let initial = profile.name.chars().next().unwrap_or('?').to_string();
+                        egui::Frame::default()
+                            .fill(pal.bg)
+                            .stroke(egui::Stroke::new(1.0_f32, pal.border))
+                            .corner_radius(egui::CornerRadius::same(12))
+                            .inner_margin(egui::Margin::same(8))
+                            .show(ui, |ui| {
+                                ui.set_min_size(egui::vec2(56.0, 56.0));
+                                ui.centered_and_justified(|ui| {
+                                    ui.label(
+                                        RichText::new(initial)
+                                            .size(28.0)
+                                            .strong()
+                                            .color(pal.accent),
+                                    );
+                                });
                             });
-                        });
+                    }
                 });
                 ui.add_space(8.0);
                 ui.vertical(|ui| {
@@ -1642,23 +1755,30 @@ impl UiApp {
         });
     }
 
+    /// Arranca o carregamento do catálogo Recompa em segundo plano
+    /// (uma só vez) — as capas dos cartões precisam dele; o
+    /// "Escolher jogo" usa o mesmo estado.
+    fn ensure_catalog_loading(&mut self) {
+        if !matches!(*self.catalog.lock().unwrap(), CatalogState::Idle) {
+            return;
+        }
+        *self.catalog.lock().unwrap() = CatalogState::Loading;
+        let slot = Arc::clone(&self.catalog);
+        std::thread::spawn(move || {
+            let loaded = recompa::load(&paths::data_dir().join("catalog"), false);
+            *slot.lock().unwrap() = CatalogState::Loaded(loaded);
+        });
+    }
+
     /// Abre o "Escolher jogo" e arranca o carregamento do catálogo
     /// (thread em segundo plano — o `index.json` tem ~9 MB).
     fn open_choose_dialog(&mut self) {
-        let start_load = matches!(*self.catalog.lock().unwrap(), CatalogState::Idle);
+        self.ensure_catalog_loading();
         self.dialog = Dialog::Choose(ChooseDialog {
             search: String::new(),
             shown: CATALOG_PAGE,
             catalog: Arc::clone(&self.catalog),
         });
-        if start_load {
-            *self.catalog.lock().unwrap() = CatalogState::Loading;
-            let slot = Arc::clone(&self.catalog);
-            std::thread::spawn(move || {
-                let loaded = recompa::load(&paths::data_dir().join("catalog"), false);
-                *slot.lock().unwrap() = CatalogState::Loaded(loaded);
-            });
-        }
     }
 }
 
@@ -2685,24 +2805,26 @@ impl eframe::App for UiApp {
                         });
                     }
                     TrayAction::Quit => {
-                        self.quit_requested = true;
+                        self.quit_requested.store(true, Ordering::SeqCst);
                         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                     }
                 }
             }
         }
-        while self.show_rx.try_recv().is_ok() {
-            self.show_window(ctx);
-        }
+        // Capas dos cartões: o catálogo Recompa (cache 24 h, rede
+        // só se estiver velho) carrega em segundo plano no primeiro
+        // frame — sem ele não há URL de capa para os jogos já
+        // configurados. O "Escolher jogo" usa o mesmo estado.
+        self.ensure_catalog_loading();
         // Fechar (X) esconde na bandeja em vez de sair — só "Sair"
         // (bandeja) fecha mesmo. Sem bandeja, o X sai normalmente.
         if ctx.input(|i| i.viewport().close_requested())
             && self.tray.is_some()
-            && !self.quit_requested
+            && !self.quit_requested.load(Ordering::SeqCst)
         {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
-            self.visible = false;
+            self.visible.store(false, Ordering::SeqCst);
         }
 
         // --- resultados das threads ------------------------------------
@@ -2786,7 +2908,7 @@ impl UiApp {
         ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
         ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
-        self.visible = true;
+        self.visible.store(true, Ordering::SeqCst);
     }
 }
 
@@ -2801,16 +2923,32 @@ pub fn run_gui(
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1120.0, 720.0])
             .with_visible(!start_hidden)
-            .with_title("Recomp Save Sync 2.0"),
+            .with_title(WINDOW_TITLE),
         ..Default::default()
     };
     eframe::run_native(
         "Recomp Save Sync 2.0",
         options,
-        Box::new(move |_cc| {
+        Box::new(move |cc| {
             let tr = Translator::new(Some(&svc.config_snapshot().language));
-            let tray = Tray::build(&tr);
-            Ok(Box::new(UiApp::new(svc, demo, start_hidden, show_rx, tray)))
+            let ctx = cc.egui_ctx.clone();
+            let quit_requested = Arc::new(AtomicBool::new(false));
+            let visible = Arc::new(AtomicBool::new(!start_hidden));
+            let tray = Tray::build(
+                &tr,
+                ctx,
+                Arc::clone(&svc),
+                Arc::clone(&quit_requested),
+                Arc::clone(&visible),
+                show_rx,
+            );
+            Ok(Box::new(UiApp::new(
+                svc,
+                demo,
+                tray,
+                quit_requested,
+                visible,
+            )))
         }),
     )
 }
