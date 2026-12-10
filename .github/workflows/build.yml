@@ -42,6 +42,23 @@ jobs:
       - name: Dar permissão ao Gradle wrapper
         run: chmod +x android/gradlew
 
+      # Núcleo Rust via NDK (2.0): o `build.gradle.kts` compila
+      # `rust/recomp-sync-android` com `cargo-ndk` antes de cada
+      # build — sem Rust/NDK aqui o APK sairia sem o `.so` e o sync
+      # devolveria "Núcleo Rust indisponível" em vez de sincronizar.
+      - name: Instalar Rust (stable) + alvo Android
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Instalar cargo-ndk
+        run: cargo install cargo-ndk
+
+      - name: Instalar Android NDK
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r27
+
       # Assinatura do APK final: se o Secret KEYSTORE_BASE64 existir,
       # decodifica o keystore para android/keystore.jks. Sem o Secret,
       # este passo não faz nada e o APK sai não assinado (o build.gradle.kts
