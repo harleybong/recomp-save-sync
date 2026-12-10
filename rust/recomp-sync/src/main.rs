@@ -151,6 +151,8 @@ fn main() {
                     std::thread::sleep(std::time::Duration::from_secs(3600));
                 }
             }
+            svc.stop();
+            return;
         }
         #[cfg(not(windows))]
         {
@@ -160,8 +162,6 @@ fn main() {
                 std::thread::sleep(std::time::Duration::from_secs(3600));
             }
         }
-        svc.stop();
-        return;
     }
 
     svc.start();

@@ -593,21 +593,29 @@ pub fn plan_sync_lazy(
         let b = remote.get(rel);
         match (a, b) {
             (Some(a), Some(b)) => {
-                // Otimização 1.0.1 do Android: mesmo tamanho E mesmo
-                // mtime — não vale a pena ler o arquivo nem calcular
-                // o SHA-256.
-                if a.size == b.size && a.mtime == b.mtime {
-                    plan.skipped_equal += 1;
-                    continue;
-                }
+                // Hashes conhecidos dos dois lados decidem primeiro:
+                // se forem iguais, o conteúdo é igual; se diferirem,
+                // o conteúdo difere mesmo com tamanho e mtime iguais
+                // (nesse caso cai na decisão por mtime abaixo, como o
+                // `plan_sync` — remoto aplicado, local em backup).
                 if let (Some(ah), Some(bh)) = (&a.sha256, &b.sha256) {
                     if ah == bh {
                         plan.skipped_equal += 1;
                         continue;
                     }
-                } else if a.sha256.is_none() && b.sha256.is_some() {
-                    plan.need_hash.push(rel.clone());
-                    continue;
+                } else {
+                    // Otimização 1.0.1 do Android: mesmo tamanho E mesmo
+                    // mtime — não vale a pena ler o arquivo nem calcular
+                    // o SHA-256. Só vale quando não se sabe que o
+                    // conteúdo difere (ver o ramo acima).
+                    if a.size == b.size && a.mtime == b.mtime {
+                        plan.skipped_equal += 1;
+                        continue;
+                    }
+                    if a.sha256.is_none() && b.sha256.is_some() {
+                        plan.need_hash.push(rel.clone());
+                        continue;
+                    }
                 }
                 if a.mtime == b.mtime {
                     plan.actions.push(SyncAction {

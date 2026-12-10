@@ -45,11 +45,11 @@ pub fn is_process_running(names: &[String]) -> bool {
     }
     #[cfg(windows)]
     {
-        return is_process_running_tasklist(&wanted);
+        is_process_running_tasklist(&wanted)
     }
     #[cfg(target_os = "linux")]
     {
-        return is_process_running_proc(&wanted);
+        is_process_running_proc(&wanted)
     }
     #[cfg(not(any(windows, target_os = "linux")))]
     {

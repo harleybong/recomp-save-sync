@@ -103,7 +103,7 @@ pub fn current_ssid() -> Option<String> {
             return None;
         }
         let text = decode_netsh(&out.stdout);
-        return parse_netsh_ssid(&text);
+        parse_netsh_ssid(&text)
     }
     #[cfg(not(windows))]
     {

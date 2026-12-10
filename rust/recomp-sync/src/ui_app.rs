@@ -149,6 +149,11 @@ enum CatalogState {
 /// vez congelava a tela ao abrir).
 const CATALOG_PAGE: usize = 50;
 
+/// Resultado de um restauro a correr numa thread.
+type RestoreResultSlot = Arc<Mutex<Option<Result<Vec<String>, String>>>>;
+/// Resultado de uma exportação de backup a correr numa thread.
+type ExportResultSlot = Arc<Mutex<Option<Result<(std::path::PathBuf, usize, usize), String>>>>;
+
 enum Dialog {
     None,
     Game(GameDialog),
@@ -160,7 +165,7 @@ enum Dialog {
         items: Vec<BackupInfo>,
         selected: Option<usize>,
         restoring: bool,
-        restore_result: Arc<Mutex<Option<Result<Vec<String>, String>>>>,
+        restore_result: RestoreResultSlot,
     },
     Wifi {
         text: String,
@@ -262,7 +267,7 @@ impl GameDialog {
     /// Pré-preenchimento a partir de um jogo do catálogo Recompa:
     /// o perfil base do catálogo (sempre desativado, sem caminhos)
     /// + os valores conhecidos do perfil local, quando há (ex.:
-    /// Wind Waker tem `pc_save_rel` e processos conhecidos).
+    ///   Wind Waker tem `pc_save_rel` e processos conhecidos).
     fn from_port(port: &recompa::Port, svc: &Service) -> Self {
         let base = recompa::to_game_profile(port);
         let local = profiles::get_game(&base.game_id, &svc.config_snapshot().custom_games);
@@ -352,7 +357,7 @@ pub struct UiApp {
     /// `(origem, done)`.
     initial_pending: Option<(String, Arc<Mutex<Option<bool>>>)>,
     /// Resultado da exportação de backup a correr numa thread.
-    export_result: Arc<Mutex<Option<Result<(std::path::PathBuf, usize, usize), String>>>>,
+    export_result: ExportResultSlot,
     /// Arranque automático lido do registo (`None` = ainda não lido).
     autostart: Option<bool>,
 }
@@ -466,10 +471,10 @@ impl UiApp {
         ctx.set_visuals(visuals);
     }
 
-    fn card_frame<'a>(&self, pal: Palette) -> egui::Frame<'a> {
+    fn card_frame(&self, pal: Palette) -> egui::Frame {
         egui::Frame::default()
             .fill(pal.surface)
-            .stroke(egui::Stroke::new(1.0, pal.border))
+            .stroke(egui::Stroke::new(1.0_f32, pal.border))
             .corner_radius(egui::CornerRadius::same(16))
             .inner_margin(egui::Margin::same(16))
     }
@@ -480,7 +485,7 @@ impl UiApp {
         ui.add(
             egui::Button::new(RichText::new(text).size(14.0).strong().color(pal.accent))
                 .fill(Color32::TRANSPARENT)
-                .stroke(egui::Stroke::new(1.0, pal.accent))
+                .stroke(egui::Stroke::new(1.0_f32, pal.accent))
                 .corner_radius(egui::CornerRadius::same(12))
                 .min_size(egui::vec2(ui.available_width(), 48.0)),
         )
@@ -813,8 +818,9 @@ impl UiApp {
         let src = source.to_string();
         let slot: Arc<Mutex<Option<bool>>> = Arc::new(Mutex::new(None));
         let slot2 = Arc::clone(&slot);
+        let src2 = src.clone();
         std::thread::spawn(move || {
-            let done = svc.choose_initial_sync(&gid, &src);
+            let done = svc.choose_initial_sync(&gid, &src2);
             *slot2.lock().unwrap() = Some(done);
         });
         self.initial_pending = Some((src, slot));
@@ -967,15 +973,15 @@ impl UiApp {
                     ui.menu_button("⋮", |ui| {
                         if ui.button(tr.tr("card.action_backups")).clicked() {
                             card_action = Some(CardAction::Backups);
-                            ui.close_menu();
+                            ui.close();
                         }
                         if ui.button(tr.tr("card.action_edit")).clicked() {
                             card_action = Some(CardAction::Edit);
-                            ui.close_menu();
+                            ui.close();
                         }
                         if ui.button(tr.tr("card.action_reset_initial")).clicked() {
                             card_action = Some(CardAction::ResetInitial);
-                            ui.close_menu();
+                            ui.close();
                         }
                         let toggle_label = if enabled {
                             tr.tr("card.action_disable")
@@ -984,11 +990,11 @@ impl UiApp {
                         };
                         if ui.button(toggle_label).clicked() {
                             card_action = Some(CardAction::ToggleEnabled);
-                            ui.close_menu();
+                            ui.close();
                         }
                         if ui.button(tr.tr("card.action_remove")).clicked() {
                             card_action = Some(CardAction::Remove);
-                            ui.close_menu();
+                            ui.close();
                         }
                     });
                 });
@@ -999,7 +1005,7 @@ impl UiApp {
                 let initial = profile.name.chars().next().unwrap_or('?').to_string();
                 egui::Frame::default()
                     .fill(pal.bg)
-                    .stroke(egui::Stroke::new(1.0, pal.border))
+                    .stroke(egui::Stroke::new(1.0_f32, pal.border))
                     .corner_radius(egui::CornerRadius::same(12))
                     .inner_margin(egui::Margin::same(8))
                     .show(ui, |ui| {
@@ -1447,7 +1453,7 @@ impl UiApp {
                         tr.tr("settings.language_auto"),
                     );
                     for (code, name) in available_languages() {
-                        ui.selectable_value(&mut lang, code.to_string(), *name);
+                        ui.selectable_value(&mut lang, code.to_string(), name);
                     }
                 });
             if lang != cfg.language {
@@ -1693,7 +1699,7 @@ impl UiApp {
                     *dialog = Dialog::Backups {
                         game_id,
                         items,
-                        selected: selected,
+                        selected,
                         restoring,
                         restore_result,
                     };
@@ -1742,12 +1748,13 @@ impl UiApp {
         } else {
             tr.tr("game.add_title")
         };
-        let mut open = true;
+        let mut win_open = true;
+        let mut close = false;
         let mut save = false;
         egui::Window::new(title)
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
             .default_size(egui::vec2(520.0, 620.0))
-            .open(&mut open)
+            .open(&mut win_open)
             .collapsible(false)
             .resizable(true)
             .show(ctx, |ui| {
@@ -1809,7 +1816,7 @@ impl UiApp {
                 }
                 ui.horizontal(|ui| {
                     if ui.button(tr.tr("game.cancel")).clicked() {
-                        open = false;
+                        close = true;
                     }
                     if self
                         .primary_button(ui, pal, &tr.tr("game.save"), true)
@@ -1819,6 +1826,7 @@ impl UiApp {
                     }
                 });
             });
+        let open = win_open && !close;
         if save {
             // Validação (a do Python): nome e pasta obrigatórios —
             // sem pasta o jogo fica invisível na Início e o diálogo
@@ -1858,12 +1866,13 @@ impl UiApp {
             .find(|e| e.game_id() == game_id)
             .map(|e| e.profile.name)
             .unwrap_or_else(|| game_id.to_string());
-        let mut open = true;
+        let mut win_open = true;
+        let mut close = false;
         let mut choice: Option<String> = None;
         egui::Window::new(tr.t("initial.title", &[("name", &name)]))
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
             .default_size(egui::vec2(480.0, 470.0))
-            .open(&mut open)
+            .open(&mut win_open)
             .collapsible(false)
             .resizable(true)
             .show(ctx, |ui| {
@@ -1895,7 +1904,7 @@ impl UiApp {
                 }
                 ui.add_space(8.0);
                 if ui.button(tr.tr("initial.cancel")).clicked() {
-                    open = false;
+                    close = true;
                 }
                 ui.add_space(14.0);
                 ui.label(
@@ -1904,6 +1913,7 @@ impl UiApp {
                         .color(pal.secondary),
                 );
             });
+        let open = win_open && !close;
         if let Some(source) = choice {
             self.svc.log(&format!(
                 "[ui] sync inicial ({name}): origem escolhida — {source}"
@@ -1914,6 +1924,7 @@ impl UiApp {
         open
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn render_backups_dialog(
         &mut self,
         ctx: &egui::Context,
@@ -1923,7 +1934,7 @@ impl UiApp {
         items: &mut Vec<BackupInfo>,
         selected: &mut Option<usize>,
         restoring: &mut bool,
-        restore_result: &Arc<Mutex<Option<Result<Vec<String>, String>>>>,
+        restore_result: &RestoreResultSlot,
     ) -> bool {
         // Resultado do restauro a correr numa thread.
         if let Some(result) = restore_result.lock().unwrap().take() {
@@ -2039,13 +2050,14 @@ impl UiApp {
         text: &mut String,
         current: &Option<String>,
     ) -> bool {
-        let mut open = true;
+        let mut win_open = true;
+        let mut close = false;
         let mut save = false;
         let mut use_current = false;
         egui::Window::new(tr.tr("wifi.title"))
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
             .default_size(egui::vec2(480.0, 360.0))
-            .open(&mut open)
+            .open(&mut win_open)
             .collapsible(false)
             .resizable(true)
             .show(ctx, |ui| {
@@ -2092,7 +2104,7 @@ impl UiApp {
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
                     if ui.button(tr.tr("wifi.cancel")).clicked() {
-                        open = false;
+                        close = true;
                     }
                     if self
                         .primary_button(ui, pal, &tr.tr("wifi.save"), true)
@@ -2102,6 +2114,7 @@ impl UiApp {
                     }
                 });
             });
+        let open = win_open && !close;
         if use_current {
             if let Some(ssid) = current {
                 *text = ssid.clone();
@@ -2353,7 +2366,8 @@ impl UiApp {
     }
 
     fn render_update_dialog(&mut self, ctx: &egui::Context, pal: Palette, tr: &Translator) -> bool {
-        let mut open = true;
+        let mut win_open = true;
+        let mut close = false;
         let mut download_clicked = false;
         let state = self.update_state.lock().unwrap();
         let (info, error, checking) = match &*state {
@@ -2366,7 +2380,7 @@ impl UiApp {
         egui::Window::new(tr.tr("update.title"))
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
             .default_size(egui::vec2(520.0, 480.0))
-            .open(&mut open)
+            .open(&mut win_open)
             .collapsible(false)
             .resizable(true)
             .show(ctx, |ui| {
@@ -2457,7 +2471,7 @@ impl UiApp {
                 ui.add_space(14.0);
                 ui.horizontal(|ui| {
                     if ui.button(tr.tr("update.later")).clicked() {
-                        open = false;
+                        close = true;
                     }
                     if info.is_some() {
                         let downloading = matches!(
@@ -2478,6 +2492,7 @@ impl UiApp {
                     }
                 });
             });
+        let open = win_open && !close;
         if download_clicked {
             if let Some(info) = info {
                 *self.download_state.lock().unwrap() = DownloadState::Downloading;
@@ -2518,12 +2533,13 @@ impl UiApp {
         tr: &Translator,
         confirm: &mut ConfirmDialog,
     ) -> bool {
-        let mut open = true;
+        let mut win_open = true;
+        let mut close = false;
         let mut confirmed = false;
         egui::Window::new(confirm.title.clone())
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
             .default_size(egui::vec2(460.0, 240.0))
-            .open(&mut open)
+            .open(&mut win_open)
             .collapsible(false)
             .resizable(true)
             .show(ctx, |ui| {
@@ -2531,7 +2547,7 @@ impl UiApp {
                 ui.add_space(16.0);
                 ui.horizontal(|ui| {
                     if ui.button(tr.tr("game.cancel")).clicked() {
-                        open = false;
+                        close = true;
                     }
                     if self
                         .primary_button(ui, pal, &confirm.confirm_label, true)
@@ -2541,6 +2557,7 @@ impl UiApp {
                     }
                 });
             });
+        let open = win_open && !close;
         if confirmed {
             self.run_confirm_action(tr, confirm);
             return false;
@@ -2589,11 +2606,11 @@ impl UiApp {
                 let svc = Arc::clone(&self.svc);
                 let gid = game_id.clone();
                 let stamp = stamp.clone();
-                let slot: Arc<Mutex<Option<Result<Vec<String>, String>>>> =
-                    Arc::new(Mutex::new(None));
+                let slot: RestoreResultSlot = Arc::new(Mutex::new(None));
                 let slot2 = Arc::clone(&slot);
+                let gid2 = gid.clone();
                 std::thread::spawn(move || {
-                    let r = svc.restore_backup(&gid, &stamp);
+                    let r = svc.restore_backup(&gid2, &stamp);
                     *slot2.lock().unwrap() = Some(r);
                 });
                 self.dialog = Dialog::Backups {
@@ -2653,29 +2670,33 @@ impl eframe::App for UiApp {
         }
         // Fechar (X) esconde na bandeja em vez de sair — só "Sair"
         // (bandeja) fecha mesmo. Sem bandeja, o X sai normalmente.
-        if ctx.input(|i| i.viewport().close_requested()) {
-            if self.tray.is_some() && !self.quit_requested {
-                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-                ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
-                self.visible = false;
-            }
+        if ctx.input(|i| i.viewport().close_requested())
+            && self.tray.is_some()
+            && !self.quit_requested
+        {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            self.visible = false;
         }
 
         // --- resultados das threads ------------------------------------
-        if let Some((source, slot)) = &self.initial_pending {
-            if let Some(done) = slot.lock().unwrap().take() {
-                let tr = self.tr();
-                if done && source == "pc" {
-                    self.flash(tr.tr("msg.first_sync_done_pc"));
-                } else if done {
-                    self.flash(tr.tr("msg.first_sync_done_phone"));
-                } else {
-                    self.flash(tr.tr("msg.first_sync_waiting"));
-                }
-                self.initial_pending = None;
+        let initial_done = self
+            .initial_pending
+            .as_ref()
+            .map(|(source, slot)| (source.clone(), slot.lock().unwrap().take()));
+        if let Some((source, Some(done))) = initial_done {
+            let tr = self.tr();
+            if done && source == "pc" {
+                self.flash(tr.tr("msg.first_sync_done_pc"));
+            } else if done {
+                self.flash(tr.tr("msg.first_sync_done_phone"));
+            } else {
+                self.flash(tr.tr("msg.first_sync_waiting"));
             }
+            self.initial_pending = None;
         }
-        if let Some(result) = self.export_result.lock().unwrap().take() {
+        let export_result = self.export_result.lock().unwrap().take();
+        if let Some(result) = export_result {
             let tr = self.tr();
             match result {
                 Ok((path, n_games, n_files)) => {

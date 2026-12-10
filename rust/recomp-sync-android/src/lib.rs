@@ -111,7 +111,7 @@ pub extern "system" fn Java_com_recompsavesync_sync_RustCore_planInitialSync(
 /// Devolve `null` se o array for `null` ou a JNI falhar.
 #[no_mangle]
 pub extern "system" fn Java_com_recompsavesync_sync_RustCore_sha256Hex(
-    mut env: JNIEnv,
+    env: JNIEnv,
     _class: JClass,
     data: JByteArray,
 ) -> jstring {

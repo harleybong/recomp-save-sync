@@ -84,14 +84,22 @@ impl GameProfile {
 }
 
 /// `true` se o caminho tem âncora (unidade `C:` ou raiz `/`).
-/// Equivalente ao teste de `Path.anchor` do Python.
+/// Equivalente ao teste de `Path.anchor` do Python. No Linux o
+/// `Path::is_absolute()` não reconhece a unidade do Windows
+/// (`D:/...`), por isso a letra de unidade é detetada à mão —
+/// o teste corre no Linux mas o alvo é o Windows.
 fn has_anchor(p: &Path) -> bool {
     if p.is_absolute() {
         return true;
     }
     // Caminho enraizado sem unidade (ex.: `/jogos/x/save` no Windows).
     let s = p.to_string_lossy();
-    s.starts_with('/') || s.starts_with('\\')
+    if s.starts_with('/') || s.starts_with('\\') {
+        return true;
+    }
+    // Unidade do Windows (`D:/...`, `D:\...`, `C:foo`).
+    let b = s.as_bytes();
+    b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':'
 }
 
 impl Default for GameProfile {
