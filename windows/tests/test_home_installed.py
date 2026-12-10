@@ -1,6 +1,6 @@
 """Testes da home só com jogos instalados (1.1.1).
 
-Regra (pedido do Harley): na tela inicial só aparecem os jogos
+Regra: na tela inicial só aparecem os jogos
 instalados — os não instalados não poluem a home, mas continuam
 na biblioteca ("Escolher jogo") e no sync. Instalado, no Windows,
 = pasta do jogo configurada e existente no disco (ou o executável

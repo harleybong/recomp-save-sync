@@ -180,7 +180,7 @@ Tarefas do Windows: funciona com o modo bandeja (o app já está a
 correr em segundo plano) e não precisa de nenhuma configuração no
 sistema.
 
-- **Fuso horário: hora local do PC.** O PC do Harley está em
+- **Fuso horário: hora local do PC.** O PC está em
   America/Sao_Paulo, por isso as 06:00 são as 06:00 dele. Não há
   conversão de fuso: se o relógio do PC mudar de fuso, a hora do sync
   muda com ele.
@@ -208,7 +208,7 @@ só de leitura: os jogos entram na janela principal pelo “Adicionar
 jogo” como antes.
 
 **Só o Wind Waker HD Recomp está verificado** — pacote Android, caminho
-do save e compatibilidade do save confirmados pelo Harley no primeiro
+do save e compatibilidade do save confirmados no primeiro
 sync (2026-12-05). Todos os outros têm pacote, caminhos e processos a
 confirmar (`verified: false`, `note: "a confirmar"`): **nenhum dado
 foi inventado** — os dois sites não dizem qual é o pacote Android, o
@@ -289,7 +289,7 @@ O ícone da bandeja usa o `pystray` (+ `pillow`), dependência
 Sem ela, o app funciona na mesma, só sem ícone na bandeja — fechar
 esconde a janela e o atalho volta a abri-la (instância única).
 
-## Correções 2026-12-05 (bugs reportados pelo Harley)
+## Correções 2026-12-05 (bugs reportados)
 
 - **Salvar invisível no diálogo Adicionar/Editar:** o conteúdo pedia
   686 px de altura numa janela de 640 px, sem scroll, e o rodapé com
@@ -413,7 +413,7 @@ instalação antiga — token, jogos, saves e backups são preservados; o
 desinstalador também não os apaga.**
 
 Onde vivem os dados (1.0.1): **em `%APPDATA%\Recomp Save Sync`**
-(ex.: `C:\Users\Harley\AppData\Roaming\Recomp Save Sync`) —
+(ex.: `C:\Users\Utilizador\AppData\Roaming\Recomp Save Sync`) —
 **não** na pasta de instalação. A 1.0.0 guardava tudo ao lado do
 `.exe` em `C:\Program Files\`, que um utilizador normal não pode
 escrever — o app rebentava ao arrancar com `PermissionError:

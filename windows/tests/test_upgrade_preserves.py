@@ -1,6 +1,6 @@
 """Testes da preservação de dados na atualização (versões 1.0 / 1.0.1).
 
-Regra (pedido do Harley): atualizar o app NÃO pode apagar nada dele —
+Regra: atualizar o app NÃO pode apagar nada dele —
 config.json (token, jogos, pastas, sync diário, arranque automático),
 store/ (saves sincronizados + marcadores do sync inicial em
 store/.initial/) e save-backups/ têm de sobreviver a uma reinstalação
@@ -124,7 +124,7 @@ def _fake_install(tmp_path: Path) -> tuple[Path, Path]:
     (data_dir / "save-backups" / "windwaker-hd" / "2026-12-05_060000").mkdir(parents=True)
     (app_dir / "Recomp-Save-Sync.exe").write_bytes(b"EXE-ANTIGO-0.1.6")
     (app_dir / "README.md").write_text("readme antigo", encoding="utf-8")
-    config = {"token": "segredo-do-harley", "daily_sync_enabled": True,
+    config = {"token": "segredo-de-teste", "daily_sync_enabled": True,
               "autostart": True,
               "games": [{"game_id": "windwaker-hd", "enabled": True,
                          "game_folder": "C:/Jogos/WindWakerHD"}],
@@ -174,7 +174,7 @@ def test_atualizacao_por_cima_preserva_tudo(tmp_path):
     assert (app_dir / "Recomp-Save-Sync.exe").read_bytes() == b"EXE-NOVO-1.0.1"
     assert (app_dir / "config.example.json").read_text() == "{}"
     assert json.loads((data_dir / "config.json").read_text())["token"] == \
-        "segredo-do-harley"
+        "segredo-de-teste"
     # Marcador do sync inicial e backups intactos.
     assert json.loads((data_dir / "store" / ".initial"
                        / "windwaker-hd.json").read_text())["done"] is True
@@ -232,7 +232,7 @@ def _store_com_save(tmp_path: Path):
     (store / "windwaker-hd" / "cking.sav").write_bytes(b"SAVE-PC")
     (store / ".initial" / "windwaker-hd.json").write_text(
         json.dumps({"done": True, "source": "android"}), encoding="utf-8")
-    config = {"token": "segredo-do-harley", "daily_sync_enabled": True}
+    config = {"token": "segredo-de-teste", "daily_sync_enabled": True}
     cfg_path = tmp_path / "config.json"
     cfg_path.write_text(json.dumps(config), encoding="utf-8")
     return cfg_path, store, config

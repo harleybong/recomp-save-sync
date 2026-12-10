@@ -32,7 +32,7 @@ Há 1 interface no sistema:
     GUID                   : 00000000-0000-0000-0000-000000000000
     Endereço físico        : aa:bb:cc:dd:ee:ff
     Estado                 : conectado
-    SSID                   : CasaDoHarley
+    SSID                   : MinhaRede
     BSSID                  : 11:22:33:44:55:66
     Tipo de rede           : Infraestrutura
 """
@@ -75,7 +75,7 @@ Há 2 interfaces no sistema:
 # -- parse do netsh --------------------------------------------------------
 
 def test_parse_netsh_pt_conectado():
-    assert parse_netsh_ssid(NETSH_PT_CONECTADO) == "CasaDoHarley"
+    assert parse_netsh_ssid(NETSH_PT_CONECTADO) == "MinhaRede"
 
 
 def test_parse_netsh_en_connected():
@@ -123,7 +123,7 @@ def test_current_ssid_usa_o_run_injetado(monkeypatch):
         seen["flags"] = kwargs.get("creationflags")
         return _Proc(NETSH_PT_CONECTADO.encode("utf-8"))
 
-    assert current_ssid(run=_fake_run) == "CasaDoHarley"
+    assert current_ssid(run=_fake_run) == "MinhaRede"
     assert seen["cmd"][:3] == ["netsh", "wlan", "show"]
     # Sem janela de cmd a piscar (o bug do tasklist, ver watcher.py):
     # no Windows, passa CREATE_NO_WINDOW; noutros SO, não há flag.
@@ -150,15 +150,15 @@ def test_wifi_allowed_lista_vazia_e_qualquer_rede():
 
 
 def test_wifi_allowed_rede_permitida_e_outra():
-    assert wifi_allowed(["CasaDoHarley"], "CasaDoHarley") is True
-    assert wifi_allowed(["CasaDoHarley"], "WifiDoVizinho") is False
+    assert wifi_allowed(["MinhaRede"], "MinhaRede") is True
+    assert wifi_allowed(["MinhaRede"], "WifiDoVizinho") is False
     assert wifi_allowed(["Casa", "Trabalho"], "Trabalho") is True
 
 
 def test_wifi_allowed_ssid_desconhecido_nao_bloqueia():
     # Cabo/Ethernet ou netsh falhou: não se pode bloquear um PC que
     # nem sequer tem SSID (ver wifi.py).
-    assert wifi_allowed(["CasaDoHarley"], None) is True
+    assert wifi_allowed(["MinhaRede"], None) is True
 
 
 def test_normalize_allowed_wifis_limpa_e_tira_duplicados():
@@ -199,14 +199,14 @@ def test_app_wifi_ok_sem_lista_e_sempre_true(tmp_path, monkeypatch):
 
 def test_app_wifi_ok_bloqueia_fora_da_rede_e_regista_uma_vez(
         tmp_path, monkeypatch):
-    app = _app(tmp_path, allowed=["CasaDoHarley"])
+    app = _app(tmp_path, allowed=["MinhaRede"])
     monkeypatch.setattr(app_mod, "current_ssid", lambda: "WifiDoVizinho")
     assert app.wifi_ok() is False
     assert app.wifi_ok() is False  # segunda verificação: sem log repetido
     blocked = [m for m in app._test_logs if "fora da Wi-Fi permitida" in m]
     assert len(blocked) == 1
     # De volta à rede permitida: regista a transição e liberta.
-    monkeypatch.setattr(app_mod, "current_ssid", lambda: "CasaDoHarley")
+    monkeypatch.setattr(app_mod, "current_ssid", lambda: "MinhaRede")
     app._wifi_cache = None
     assert app.wifi_ok() is True
     assert any("de volta à Wi-Fi permitida" in m
@@ -214,7 +214,7 @@ def test_app_wifi_ok_bloqueia_fora_da_rede_e_regista_uma_vez(
 
 
 def test_app_wifi_ok_ssid_desconhecido_nao_bloqueia(tmp_path, monkeypatch):
-    app = _app(tmp_path, allowed=["CasaDoHarley"])
+    app = _app(tmp_path, allowed=["MinhaRede"])
     monkeypatch.setattr(app_mod, "current_ssid", lambda: None)
     assert app.wifi_ok() is True
 
@@ -223,12 +223,12 @@ def test_app_current_ssid_cached_evita_chamar_o_netsh(tmp_path, monkeypatch):
     app = _app(tmp_path)
     calls = []
     monkeypatch.setattr(app_mod, "current_ssid",
-                        lambda: calls.append("x") or "CasaDoHarley")
-    assert app.current_ssid_cached() == "CasaDoHarley"
-    assert app.current_ssid_cached() == "CasaDoHarley"
+                        lambda: calls.append("x") or "MinhaRede")
+    assert app.current_ssid_cached() == "MinhaRede"
+    assert app.current_ssid_cached() == "MinhaRede"
     assert len(calls) == 1  # segunda leitura veio da cache
     app._wifi_cache = None
-    assert app.current_ssid_cached() == "CasaDoHarley"
+    assert app.current_ssid_cached() == "MinhaRede"
     assert len(calls) == 2
 
 
@@ -242,7 +242,7 @@ def test_set_allowed_wifis_guarda_e_limpa(tmp_path):
 
 
 def test_sync_manual_fora_da_wifi_avisa_e_nao_corre(tmp_path, monkeypatch):
-    app2 = _app(tmp_path, allowed=["CasaDoHarley"])
+    app2 = _app(tmp_path, allowed=["MinhaRede"])
     monkeypatch.setattr(app_mod, "current_ssid", lambda: "WifiDoVizinho")
     assert app2.sync_now() is False
     assert any("fora da Wi-Fi permitida" in m for m in app2._test_logs)
@@ -250,7 +250,7 @@ def test_sync_manual_fora_da_wifi_avisa_e_nao_corre(tmp_path, monkeypatch):
 
 def test_descoberta_fora_da_wifi_nao_dispara_o_reconciler(
         tmp_path, monkeypatch):
-    app = _app(tmp_path, allowed=["CasaDoHarley"])
+    app = _app(tmp_path, allowed=["MinhaRede"])
     monkeypatch.setattr(app_mod, "current_ssid", lambda: "WifiDoVizinho")
     triggered = []
     app.reconcilers = {"windwaker-hd": type("R", (), {
@@ -259,7 +259,7 @@ def test_descoberta_fora_da_wifi_nao_dispara_o_reconciler(
     assert triggered == []  # bloqueado: nem o reconciler dispara
     assert app.phone_last_seen is None
     # Na rede permitida, dispara normalmente.
-    monkeypatch.setattr(app_mod, "current_ssid", lambda: "CasaDoHarley")
+    monkeypatch.setattr(app_mod, "current_ssid", lambda: "MinhaRede")
     app._wifi_cache = None
     app._on_discover("192.168.0.5")
     assert triggered == ["x"]

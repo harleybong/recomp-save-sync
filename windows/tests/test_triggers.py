@@ -1,4 +1,4 @@
-"""Testes dos 3 gatilhos (correção do Harley, 2026-12-05).
+"""Testes dos 3 gatilhos (correção de 2026-12-05).
 
 Regra de ouro: NUNCA sincronizar com o jogo aberto/rodando, e NUNCA
 sincronizar ao abrir o app ou o jogo. Corre com: python -m pytest tests/ -v

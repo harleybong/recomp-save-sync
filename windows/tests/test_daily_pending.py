@@ -161,7 +161,7 @@ def test_sync_inicial_por_fazer_nao_marca_pendente(tmp_path, monkeypatch):
 
 def test_wifi_fora_da_permitida_marca_pendente(tmp_path, monkeypatch):
     app = _app(tmp_path)
-    app.cfg["allowed_wifis"] = ["CasaDoHarley"]
+    app.cfg["allowed_wifis"] = ["MinhaRede"]
     _set_initial_done(app)
     calls: list[str] = []
     monkeypatch.setattr(app, "sync_now", lambda gid=None: calls.append(gid) or True)

@@ -1,6 +1,6 @@
 """Sync inicial — escolha da origem do primeiro sync (2026-12-05).
 
-Pedido do Harley: escolher, inicialmente, de qual aparelho vem o save
+escolher, inicialmente, de qual aparelho vem o save
 — PC (Windows) ou celular (Android) — em vez de o primeiro sync
 decidir sozinho pelo mtime mais recente.
 

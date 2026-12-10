@@ -1,6 +1,6 @@
 """Watcher do jogo no PC — sync SÓ quando o jogo FECHA.
 
-Regra de ouro (correção do Harley, 2026-12-05): NUNCA sincronizar
+Regra de ouro (correção de 2026-12-05): NUNCA sincronizar
 enquanto o jogo estiver aberto/rodando. Por isso este watcher:
   parado -> rodando  = jogo ABRIU: NÃO faz nada (só registra).
                         O save certo já está na pasta, porque a última
@@ -48,7 +48,7 @@ def is_process_running(names: list[str]) -> bool:
         # build-installer junto com o PyInstaller. Só usa tasklist
         # como fallback, e sempre com CREATE_NO_WINDOW: sem essa flag
         # o Windows abre (e pisca) uma janela de cmd a cada poll
-        # (2 s), que era o bug relatado pelo Harley em 2026-12-05.
+        # (2 s), que era o bug relatado em 2026-12-05.
         try:
             import psutil  # type: ignore
             for p in psutil.process_iter(["name"]):

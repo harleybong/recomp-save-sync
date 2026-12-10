@@ -16,7 +16,7 @@
 ; ONDE VIVEM OS DADOS (1.0.1 — correção do crash "Permission denied"):
 ; os dados graváveis (config.json, store/, save-backups/) vivem em
 ; %APPDATA%\Recomp Save Sync
-; (ex.: C:\Users\Harley\AppData\Roaming\Recomp Save Sync), NUNCA
+; (ex.: C:\Users\Utilizador\AppData\Roaming\Recomp Save Sync), NUNCA
 ; em Program Files — um utilizador normal não pode escrever em
 ; C:\Program Files\, e o app 1.0.0 rebentava aí com
 ; "Permission denied: config.json". A pasta de instalação

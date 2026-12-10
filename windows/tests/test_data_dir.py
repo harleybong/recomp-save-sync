@@ -1,6 +1,6 @@
 """Testes do diretório de dados gravável (versão 1.0.1).
 
-BUG 1.0.1 (crash real no PC do Harley): o app guardava config.json,
+BUG 1.0.1 (crash real no PC): o app guardava config.json,
 store/ e save-backups/ na pasta de instalação (C:\\Program Files\\),
 que um utilizador normal não pode escrever — o primeiro save_config
 rebentava com PermissionError e o PyInstaller mostrava "Failed to
@@ -24,20 +24,20 @@ from recomp_sync import paths as paths_mod  # noqa: E402
 
 def test_data_dir_windows_e_appdata(monkeypatch):
     monkeypatch.setattr(paths_mod.platform, "system", lambda: "Windows")
-    monkeypatch.setenv("APPDATA", r"C:\Users\Harley\AppData\Roaming")
+    monkeypatch.setenv("APPDATA", r"C:\Users\Utilizador\AppData\Roaming")
     # Comparado com a mesma construção (numa VM Linux o Path usa "/"
     # como separador — o que importa é APPDATA + nome da pasta).
     assert paths_mod.data_dir() == Path(
-        r"C:\Users\Harley\AppData\Roaming") / "Recomp Save Sync"
+        r"C:\Users\Utilizador\AppData\Roaming") / "Recomp Save Sync"
 
 
 def test_data_dir_windows_sem_appdata_cai_no_roaming(monkeypatch):
     monkeypatch.setattr(paths_mod.platform, "system", lambda: "Windows")
     monkeypatch.delenv("APPDATA", raising=False)
     monkeypatch.setattr(paths_mod.Path, "home",
-                        classmethod(lambda cls: Path("/home/harley")))
+                        classmethod(lambda cls: Path("/home/utilizador")))
     assert paths_mod.data_dir() == Path(
-        "/home/harley/AppData/Roaming/Recomp Save Sync")
+        "/home/utilizador/AppData/Roaming/Recomp Save Sync")
 
 
 def test_data_dir_linux_e_xdg(monkeypatch, tmp_path):
@@ -46,16 +46,16 @@ def test_data_dir_linux_e_xdg(monkeypatch, tmp_path):
     assert paths_mod.data_dir() == tmp_path / ".config" / "recomp-save-sync"
     monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
     monkeypatch.setattr(paths_mod.Path, "home",
-                        classmethod(lambda cls: Path("/home/harley")))
-    assert paths_mod.data_dir() == Path("/home/harley/.config/recomp-save-sync")
+                        classmethod(lambda cls: Path("/home/utilizador")))
+    assert paths_mod.data_dir() == Path("/home/utilizador/.config/recomp-save-sync")
 
 
 def test_data_dir_macos(monkeypatch):
     monkeypatch.setattr(paths_mod.platform, "system", lambda: "Darwin")
     monkeypatch.setattr(paths_mod.Path, "home",
-                        classmethod(lambda cls: Path("/Users/harley")))
+                        classmethod(lambda cls: Path("/Users/utilizador")))
     assert paths_mod.data_dir() == Path(
-        "/Users/harley/Library/Application Support/Recomp Save Sync")
+        "/Users/utilizador/Library/Application Support/Recomp Save Sync")
 
 
 # -- migração ---------------------------------------------------------------
@@ -64,7 +64,7 @@ def _legado(install: Path) -> dict:
     (install / "store" / "windwaker-hd").mkdir(parents=True)
     (install / "store" / ".initial").mkdir(parents=True)
     (install / "save-backups" / "windwaker-hd" / "2026-12-05_060000").mkdir(parents=True)
-    cfg = {"token": "segredo-do-harley", "daily_sync_enabled": True,
+    cfg = {"token": "segredo-de-teste", "daily_sync_enabled": True,
            "store_root": str(install / "store"),
            "backup_root": str(install / "save-backups"),
            "games": [{"game_id": "windwaker-hd", "enabled": True,
@@ -88,7 +88,7 @@ def test_migracao_copia_sem_apagar_originais(tmp_path):
     assert sorted(migrated) == ["config.json", "save-backups", "store"]
     # Tudo copiado byte a byte…
     assert json.loads((data / "config.json").read_text())["token"] == \
-        "segredo-do-harley"
+        "segredo-de-teste"
     assert (data / "store" / "windwaker-hd" / "cking.sav").read_bytes() == b"SAVE-PC"
     assert json.loads((data / "store" / ".initial"
                        / "windwaker-hd.json").read_text())["done"] is True
@@ -201,7 +201,7 @@ def test_app_usa_data_dir_e_migra_config_antiga(monkeypatch, tmp_path):
     monkeypatch.setattr(app_mod, "DATA_DIR", data)
     app = app_mod.App(config_path=data / "config.json")
     # O token, os jogos e a pasta do jogo sobreviveram à migração.
-    assert app.cfg["token"] == "segredo-do-harley"
+    assert app.cfg["token"] == "segredo-de-teste"
     assert app.cfg["games"][0]["game_folder"] == "C:/Jogos/WindWakerHD"
     assert app.cfg["daily_sync_enabled"] is True
     # E os caminhos de store/backup já não apontam para Program Files.
@@ -222,7 +222,7 @@ def test_app_save_nao_rebenta_com_permissionerror(monkeypatch, tmp_path):
 
     monkeypatch.setattr(app_mod, "save_config", _boom)
     app.cfg["theme"] = "dark"
-    app.save()  # não pode lançar — é o crash do Harley (1.0.1)
+    app.save()  # não pode lançar — é o crash (1.0.1)
     assert app.save_error.startswith(
         "Não consegui gravar a configuração em ")
     assert "verifique as permissões" in app.save_error

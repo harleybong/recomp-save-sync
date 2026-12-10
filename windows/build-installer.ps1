@@ -5,7 +5,7 @@
 #
 # SEGURANCA AO RECONSTRUIR (1.0) - correr este script de novo NAO
 # apaga nada do utilizador:
-#   - Os dados do Harley (config.json com o token/jogos/pastas/sync
+#   - Os dados (config.json com o token/jogos/pastas/sync
 #     diario/arranque automatico, store/ com os saves sincronizados e
 #     os marcadores do sync inicial, save-backups/) vivem em
 #     %APPDATA%\Recomp Save Sync (1.0.1 - antes viviam na pasta de
