@@ -82,9 +82,7 @@ pub fn status(
 ) -> (String, Option<String>) {
     // Já sincronizou alguma vez -> done (migração de jogos antigos).
     if let Some(e) = entry {
-        if e.initial_done.unwrap_or(false)
-            || !e.last_sync.as_deref().unwrap_or("").is_empty()
-        {
+        if e.initial_done.unwrap_or(false) || !e.last_sync.as_deref().unwrap_or("").is_empty() {
             return (STATE_DONE.to_string(), e.initial_source.clone());
         }
         if let Some(source) = &e.initial_source {
@@ -142,7 +140,10 @@ mod tests {
             status(Some(&e), None),
             (STATE_AWAITING.to_string(), Some("pc".to_string()))
         );
-        let m = Marker { done: false, source: Some("android".to_string()) };
+        let m = Marker {
+            done: false,
+            source: Some("android".to_string()),
+        };
         assert_eq!(
             status(None, Some(&m)),
             (STATE_AWAITING.to_string(), Some("android".to_string()))
@@ -151,7 +152,10 @@ mod tests {
 
     #[test]
     fn marcador_done_vence() {
-        let m = Marker { done: true, source: Some("android".to_string()) };
+        let m = Marker {
+            done: true,
+            source: Some("android".to_string()),
+        };
         assert_eq!(
             status(None, Some(&m)),
             (STATE_DONE.to_string(), Some("android".to_string()))

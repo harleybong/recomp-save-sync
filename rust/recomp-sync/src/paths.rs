@@ -175,7 +175,10 @@ fn copy_missing(src: &Path, dst: &Path, log: &LogFn) -> Vec<String> {
             }
             match fs::copy(&item, &target) {
                 Ok(_) => copied.push(rel.to_string_lossy().replace('\\', "/")),
-                Err(e) => log(&format!("[migração] não consegui copiar {item}: {e}", item = item.display())),
+                Err(e) => log(&format!(
+                    "[migração] não consegui copiar {item}: {e}",
+                    item = item.display()
+                )),
             }
         }
     }

@@ -232,10 +232,7 @@ pub fn load_recomps(path: Option<&Path>) -> Vec<serde_json::Value> {
 /// Fonte de verdade: `recomps.json`, quando o jogo lá está. Senão, o
 /// perfil (jogos personalizados guardam `save_compatibility` /
 /// `compatibility_note` no config.json). Sem nada: `("unknown", ...)`.
-pub fn compatibility_for(
-    game_id: &str,
-    custom_games: &[serde_json::Value],
-) -> (String, String) {
+pub fn compatibility_for(game_id: &str, custom_games: &[serde_json::Value]) -> (String, String) {
     for entry in load_recomps(None) {
         if entry.get("id").and_then(|v| v.as_str()) == Some(game_id) {
             let status = entry
@@ -273,10 +270,7 @@ pub fn compatibility_for(
         }
         return (status.to_string(), note);
     }
-    (
-        COMPAT_UNKNOWN.to_string(),
-        COMPAT_UNKNOWN_NOTE.to_string(),
-    )
+    (COMPAT_UNKNOWN.to_string(), COMPAT_UNKNOWN_NOTE.to_string())
 }
 
 #[cfg(test)]

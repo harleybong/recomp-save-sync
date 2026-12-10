@@ -118,7 +118,9 @@ impl DiscoveryResponder {
         let sock = match UdpSocket::bind(("0.0.0.0", DISCOVERY_PORT)) {
             Ok(s) => s,
             Err(e) => {
-                self.log(&format!("[discovery] não consegui ouvir UDP {DISCOVERY_PORT}: {e}"));
+                self.log(&format!(
+                    "[discovery] não consegui ouvir UDP {DISCOVERY_PORT}: {e}"
+                ));
                 return;
             }
         };
@@ -158,12 +160,7 @@ impl DiscoveryResponder {
                 wifi_blocked_logged = false;
                 self.log("[discovery] de volta à Wi-Fi permitida");
             }
-            let payload = discovery_payload(
-                &local_ip(),
-                self.port,
-                &self.device,
-                &self.games,
-            );
+            let payload = discovery_payload(&local_ip(), self.port, &self.device, &self.games);
             let _ = sock.send_to(payload.as_bytes(), addr);
             self.log(&format!("[discovery] respondido a {}", addr.ip()));
             if let Some(cb) = &self.on_discover {
@@ -232,7 +229,12 @@ mod tests {
 
     #[test]
     fn payload_tem_os_campos_do_protocolo() {
-        let p = discovery_payload("192.168.0.10", 8765, "PC-do-Harley", &["windwaker-hd".to_string()]);
+        let p = discovery_payload(
+            "192.168.0.10",
+            8765,
+            "PC-do-Harley",
+            &["windwaker-hd".to_string()],
+        );
         let v: serde_json::Value = serde_json::from_str(&p).unwrap();
         assert_eq!(v["app"], "recomp-save-sync");
         assert_eq!(v["host"], "192.168.0.10");

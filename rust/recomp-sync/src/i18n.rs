@@ -21,7 +21,8 @@ pub const AUTO: &str = "auto";
 pub const DEFAULT_LANGUAGE: &str = "pt";
 
 /// Idiomas suportados: (código, nome para mostrar).
-pub const SUPPORTED_LANGUAGES: &[(&str, &str)] = &[("pt", "Português"), ("en", "English"), ("es", "Español")];
+pub const SUPPORTED_LANGUAGES: &[(&str, &str)] =
+    &[("pt", "Português"), ("en", "English"), ("es", "Español")];
 
 /// (chave, texto em PT, texto em EN, texto em ES). PT/EN gerados a partir do Python — não editar à mão.
 pub static STRINGS: &[(&str, &str, &str, &str)] = &[
@@ -391,4 +392,3 @@ impl Translator {
 pub fn get_translator(config_value: Option<&str>) -> Translator {
     Translator::new(config_value)
 }
-

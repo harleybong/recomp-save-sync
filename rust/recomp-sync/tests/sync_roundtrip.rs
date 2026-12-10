@@ -35,15 +35,8 @@ fn sync_ida_e_volta_com_backup() {
         &sync_core::scan_folder(&store, None),
         &sync_core::scan_folder(&game, None),
     );
-    let changed = sync_core::apply_plan_local(
-        &plan,
-        &store,
-        &game,
-        &backups,
-        "windwaker-hd",
-        &log,
-        None,
-    );
+    let changed =
+        sync_core::apply_plan_local(&plan, &store, &game, &backups, "windwaker-hd", &log, None);
     assert_eq!(changed.len(), 2);
     assert_eq!(fs::read(store.join("slot1.sav")).unwrap(), b"pc-v1");
 
@@ -51,28 +44,19 @@ fn sync_ida_e_volta_com_backup() {
     // simula-se escrevendo no store com mtime mais recente.
     write_file(&store.join("slot1.sav"), b"celular-v2");
     let mtime = filetime::FileTime::from_unix_time(1_800_000_000, 0);
-    filetime::set_file_times(
-        store.join("slot1.sav"),
-        mtime,
-        mtime,
-    )
-    .unwrap();
+    filetime::set_file_times(store.join("slot1.sav"), mtime, mtime).unwrap();
 
     // Reconciler: store -> pasta do jogo, com backup do save do PC.
     let plan = sync_core::plan_sync(
         &sync_core::scan_folder(&game, None),
         &sync_core::scan_folder(&store, None),
     );
-    assert!(plan.actions.iter().any(|a| a.rel == "slot1.sav" && a.direction == "pull"));
-    let changed = sync_core::apply_plan_local(
-        &plan,
-        &game,
-        &store,
-        &backups,
-        "windwaker-hd",
-        &log,
-        None,
-    );
+    assert!(plan
+        .actions
+        .iter()
+        .any(|a| a.rel == "slot1.sav" && a.direction == "pull"));
+    let changed =
+        sync_core::apply_plan_local(&plan, &game, &store, &backups, "windwaker-hd", &log, None);
     assert_eq!(changed.len(), 1);
     assert_eq!(fs::read(game.join("slot1.sav")).unwrap(), b"celular-v2");
     // O save do PC (v1) ficou guardado num backup.
@@ -95,10 +79,7 @@ fn sync_ida_e_volta_com_backup() {
         v
     };
     assert!(backup_files.contains(&"slot1.sav".to_string()));
-    assert_eq!(
-        fs::read(list[0].path.join("slot1.sav")).unwrap(),
-        b"pc-v1"
-    );
+    assert_eq!(fs::read(list[0].path.join("slot1.sav")).unwrap(), b"pc-v1");
 
     // Manifesto igual dos dois lados: nada a fazer.
     let plan = sync_core::plan_sync(

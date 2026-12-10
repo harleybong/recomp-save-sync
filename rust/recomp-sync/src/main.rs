@@ -21,8 +21,8 @@
 //! - `recomp-sync --version` — mostra a versão.
 
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::mpsc;
+use std::sync::Arc;
 
 use recomp_sync::config::Config;
 use recomp_sync::service::Service;
@@ -99,10 +99,7 @@ fn main() {
     }
 
     if check_update {
-        match recomp_sync::updater::check_for_update(
-            VERSION,
-            std::time::Duration::from_secs(15),
-        ) {
+        match recomp_sync::updater::check_for_update(VERSION, std::time::Duration::from_secs(15)) {
             Ok(Some(info)) => {
                 println!(
                     "Atualização disponível: {} ({}) — {}",

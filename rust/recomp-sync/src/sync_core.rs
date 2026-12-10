@@ -45,7 +45,12 @@ pub struct FileEntry {
 
 impl FileEntry {
     pub fn new(rel: String, size: u64, mtime: f64, sha256: String) -> Self {
-        FileEntry { rel, size, mtime, sha256 }
+        FileEntry {
+            rel,
+            size,
+            mtime,
+            sha256,
+        }
     }
 }
 
@@ -216,9 +221,7 @@ pub fn matches_include(rel: &str, include: Option<&[String]>) -> bool {
     let name = rel.rsplit('/').next().unwrap_or(rel);
     let rel_no_slash = rel.strip_prefix('/').unwrap_or(rel);
     include.iter().any(|pat| {
-        fnmatch_case(pat, rel)
-            || fnmatch_case(pat, rel_no_slash)
-            || fnmatch_case(pat, name)
+        fnmatch_case(pat, rel) || fnmatch_case(pat, rel_no_slash) || fnmatch_case(pat, name)
     })
 }
 
@@ -294,10 +297,7 @@ pub fn scan_folder(folder: &Path, include: Option<&[String]>) -> HashMap<String,
         let Ok(digest) = cached_sha256(&p, md.len(), mtime_ns) else {
             continue;
         };
-        out.insert(
-            rel.clone(),
-            FileEntry::new(rel, md.len(), mtime, digest),
-        );
+        out.insert(rel.clone(), FileEntry::new(rel, md.len(), mtime, digest));
     }
     out
 }
@@ -321,10 +321,7 @@ pub fn backup_file(src: &Path, backup_root: &Path, game_id: &str) -> Option<Path
         return None;
     }
     let name = src.file_name()?;
-    let dest = backup_root
-        .join(game_id)
-        .join(timestamp_now())
-        .join(name);
+    let dest = backup_root.join(game_id).join(timestamp_now()).join(name);
     fs::create_dir_all(dest.parent()?).ok()?;
     copy2(src, &dest).ok()?;
     Some(dest)
@@ -662,9 +659,15 @@ pub fn apply_plan_local(
     let mut backed_up = false;
     for action in &plan.actions {
         let (src, dest) = if action.direction == "pull" {
-            (remote_folder.join(&action.rel), local_folder.join(&action.rel))
+            (
+                remote_folder.join(&action.rel),
+                local_folder.join(&action.rel),
+            )
         } else {
-            (local_folder.join(&action.rel), remote_folder.join(&action.rel))
+            (
+                local_folder.join(&action.rel),
+                remote_folder.join(&action.rel),
+            )
         };
         if !src.is_file() {
             continue;
@@ -678,8 +681,7 @@ pub fn apply_plan_local(
                     } else {
                         remote_folder
                     };
-                    if let Some(b) =
-                        backup_folder(folder_to_back_up, backup_root, game_id, include)
+                    if let Some(b) = backup_folder(folder_to_back_up, backup_root, game_id, include)
                     {
                         log(&format!("  backup em {}", b.display()));
                     }
@@ -780,7 +782,13 @@ pub fn list_backups(backup_root: &Path, game_id: &str) -> Vec<BackupInfo> {
         // O nome pode ter sufixo `-2`, `-3` (ver `backup_folder`).
         let base = strip_backup_suffix(&stamp);
         let date = chrono::NaiveDateTime::parse_from_str(base, "%Y%m%d-%H%M%S").ok();
-        out.push(BackupInfo { stamp, path: d, files, size, date });
+        out.push(BackupInfo {
+            stamp,
+            path: d,
+            files,
+            size,
+            date,
+        });
     }
     out
 }

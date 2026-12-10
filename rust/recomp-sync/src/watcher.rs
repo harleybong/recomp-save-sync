@@ -202,8 +202,16 @@ impl GameWatcher {
             &sync_core::scan_folder(dst, self.include.as_deref()),
             &sync_core::scan_folder(src, self.include.as_deref()),
         );
-        let pulls = plan.actions.iter().filter(|a| a.direction == "pull").count();
-        let pushes = plan.actions.iter().filter(|a| a.direction == "push").count();
+        let pulls = plan
+            .actions
+            .iter()
+            .filter(|a| a.direction == "pull")
+            .count();
+        let pushes = plan
+            .actions
+            .iter()
+            .filter(|a| a.direction == "push")
+            .count();
         let changed = sync_core::apply_plan_local(
             &plan,
             dst,
@@ -221,9 +229,17 @@ impl GameWatcher {
         let direction = if plan.actions.is_empty() {
             "iguais"
         } else if pulls > 0 && pushes == 0 {
-            if src == self.game_folder { "PC" } else { "Celular" }
+            if src == self.game_folder {
+                "PC"
+            } else {
+                "Celular"
+            }
         } else if pushes > 0 && pulls == 0 {
-            if src == self.game_folder { "Celular" } else { "PC" }
+            if src == self.game_folder {
+                "Celular"
+            } else {
+                "PC"
+            }
         } else {
             "ambos"
         };
@@ -265,7 +281,9 @@ impl GameWatcher {
                 (self.on_event)(&self.game_id, "awaiting_initial", serde_json::json!({}));
                 return Some("awaiting".to_string());
             }
-            if state == initial::STATE_AWAITING && source.as_deref() == Some(initial::SOURCE_ANDROID) {
+            if state == initial::STATE_AWAITING
+                && source.as_deref() == Some(initial::SOURCE_ANDROID)
+            {
                 self.log("[watcher] sync inicial à espera do celular — sem sync");
                 (self.on_event)(&self.game_id, "awaiting_initial", serde_json::json!({}));
                 return Some("awaiting".to_string());

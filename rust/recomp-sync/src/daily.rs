@@ -161,19 +161,31 @@ mod tests {
     #[test]
     fn antes_das_6_nunca_corre() {
         assert!(!should_run_daily(None, dt("2026-12-09T05:59:00")));
-        assert!(!should_run_daily(Some(dt("2026-12-08T06:00:00")), dt("2026-12-09T05:00:00")));
+        assert!(!should_run_daily(
+            Some(dt("2026-12-08T06:00:00")),
+            dt("2026-12-09T05:00:00")
+        ));
     }
 
     #[test]
     fn depois_das_6_corre_se_nao_foi_hoje() {
         assert!(should_run_daily(None, dt("2026-12-09T06:00:00")));
-        assert!(should_run_daily(Some(dt("2026-12-08T06:05:00")), dt("2026-12-09T07:30:00")));
-        assert!(!should_run_daily(Some(dt("2026-12-09T06:05:00")), dt("2026-12-09T07:30:00")));
+        assert!(should_run_daily(
+            Some(dt("2026-12-08T06:05:00")),
+            dt("2026-12-09T07:30:00")
+        ));
+        assert!(!should_run_daily(
+            Some(dt("2026-12-09T06:05:00")),
+            dt("2026-12-09T07:30:00")
+        ));
     }
 
     #[test]
     fn relogio_para_tras_nao_corre() {
-        assert!(!should_run_daily(Some(dt("2026-12-09T08:00:00")), dt("2026-12-09T07:00:00")));
+        assert!(!should_run_daily(
+            Some(dt("2026-12-09T08:00:00")),
+            dt("2026-12-09T07:00:00")
+        ));
     }
 
     #[test]

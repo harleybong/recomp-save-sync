@@ -20,7 +20,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 pub const REPO: &str = "harleybong/recomp-save-sync";
-pub const API_LATEST_URL: &str = "https://api.github.com/repos/harleybong/recomp-save-sync/releases/latest";
+pub const API_LATEST_URL: &str =
+    "https://api.github.com/repos/harleybong/recomp-save-sync/releases/latest";
 pub const USER_AGENT: &str = "Recomp-Save-Sync-Updater";
 
 /// Falha ao verificar/baixar a atualização (rede, API, formato).
@@ -73,9 +74,14 @@ pub fn parse_version(text: &str) -> Vec<u64> {
             while num.starts_with('.') {
                 num.remove(0);
             }
-            if !num.is_empty() && num.chars().next().map(|c| c.is_ascii_digit()).unwrap_or(false) {
-                let parts: Result<Vec<u64>, _> =
-                    num.split('.').map(|p| p.parse::<u64>()).collect();
+            if !num.is_empty()
+                && num
+                    .chars()
+                    .next()
+                    .map(|c| c.is_ascii_digit())
+                    .unwrap_or(false)
+            {
+                let parts: Result<Vec<u64>, _> = num.split('.').map(|p| p.parse::<u64>()).collect();
                 if let Ok(parts) = parts {
                     if !parts.is_empty() {
                         return parts;
@@ -130,9 +136,7 @@ pub fn find_setup_asset(release: &serde_json::Value) -> Option<serde_json::Value
 }
 
 fn agent(timeout: Duration) -> ureq::Agent {
-    ureq::AgentBuilder::new()
-        .timeout(timeout)
-        .build()
+    ureq::AgentBuilder::new().timeout(timeout).build()
 }
 
 /// Devolve a atualização disponível, ou `None` se já se está na versão
@@ -167,12 +171,18 @@ pub fn check_for_update(
         .map(|p| p.to_string())
         .collect::<Vec<_>>()
         .join(".");
-    let version = if version.is_empty() { tag.clone() } else { version };
+    let version = if version.is_empty() {
+        tag.clone()
+    } else {
+        version
+    };
     if !is_newer(&tag, current_version) {
         return Ok(None);
     }
     let asset = find_setup_asset(&payload).ok_or_else(|| {
-        UpdateError(format!("a versão {version} não traz instalador Windows (.exe)"))
+        UpdateError(format!(
+            "a versão {version} não traz instalador Windows (.exe)"
+        ))
     })?;
     Ok(Some(UpdateInfo {
         version,
@@ -255,11 +265,11 @@ pub fn download_update(
         .set("User-Agent", USER_AGENT)
         .call()
         .map_err(|e| match e {
-        ureq::Error::Status(code, _) => UpdateError(format!("GitHub respondeu HTTP {code}")),
-        ureq::Error::Transport(e) => {
-            UpdateError(format!("não consegui baixar o instalador: {e}"))
-        }
-    })?;
+            ureq::Error::Status(code, _) => UpdateError(format!("GitHub respondeu HTTP {code}")),
+            ureq::Error::Transport(e) => {
+                UpdateError(format!("não consegui baixar o instalador: {e}"))
+            }
+        })?;
     let total: Option<u64> = resp
         .header("Content-Length")
         .and_then(|v| v.parse::<u64>().ok());

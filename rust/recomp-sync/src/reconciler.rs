@@ -36,7 +36,9 @@ pub fn fingerprint(folder: &Path, include: Option<&[String]>) -> HashMap<String,
         return out;
     }
     let match_all = include.is_none()
-        || include.map(|l| l.is_empty() || (l.len() == 1 && l[0] == "*")).unwrap_or(true);
+        || include
+            .map(|l| l.is_empty() || (l.len() == 1 && l[0] == "*"))
+            .unwrap_or(true);
     let mut stack = vec![folder.to_path_buf()];
     let mut files: Vec<PathBuf> = Vec::new();
     while let Some(dir) = stack.pop() {
@@ -192,11 +194,7 @@ impl Reconciler {
                 "deferred-running",
                 &format!("[reconciler] jogo rodando — sync adiado ({why})"),
             );
-            (self.on_event)(
-                &self.game_id,
-                "deferred",
-                serde_json::json!({"why": why}),
-            );
+            (self.on_event)(&self.game_id, "deferred", serde_json::json!({"why": why}));
             return;
         }
         // Sync inicial: sem escolha, não se sincroniza nada. Com a
@@ -241,8 +239,16 @@ impl Reconciler {
             &sync_core::scan_folder(&self.game_folder, self.include.as_deref()),
             &sync_core::scan_folder(&self.store_dir, self.include.as_deref()),
         );
-        let pulls = plan.actions.iter().filter(|a| a.direction == "pull").count();
-        let pushes = plan.actions.iter().filter(|a| a.direction == "push").count();
+        let pulls = plan
+            .actions
+            .iter()
+            .filter(|a| a.direction == "pull")
+            .count();
+        let pushes = plan
+            .actions
+            .iter()
+            .filter(|a| a.direction == "push")
+            .count();
         let changed = sync_core::apply_plan_local(
             &plan,
             &self.game_folder,

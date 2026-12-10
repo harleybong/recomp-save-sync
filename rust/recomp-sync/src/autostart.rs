@@ -42,8 +42,8 @@ pub fn set_autostart(enable: bool, command: &str) -> bool {
     {
         use winreg::enums::*;
         use winreg::RegKey;
-        let Ok(hkcu) = RegKey::predef(HKEY_CURRENT_USER)
-            .create_subkey_with_flags(RUN_KEY, KEY_WRITE)
+        let Ok(hkcu) =
+            RegKey::predef(HKEY_CURRENT_USER).create_subkey_with_flags(RUN_KEY, KEY_WRITE)
         else {
             return false;
         };

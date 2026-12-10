@@ -33,7 +33,7 @@
 //! tokens do Android são aproximados (ex.: a aba ativa usa o accent
 //! com 25% em vez dos 20% exatos; os cantos são os do doc, 16dp/12dp).
 
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use chrono::Local;

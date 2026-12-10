@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 
 use recomp_sync::sync_core::{
-    LazyPlan, MaybeHashedEntry, SyncAction, matches_include, plan_sync_lazy,
+    matches_include, plan_sync_lazy, LazyPlan, MaybeHashedEntry, SyncAction,
 };
 use sha2::{Digest, Sha256};
 

@@ -126,10 +126,7 @@ impl Default for Config {
             port: DEFAULT_PORT,
             token: String::new(),
             store_root: data_dir.join("store").to_string_lossy().into_owned(),
-            backup_root: data_dir
-                .join("save-backups")
-                .to_string_lossy()
-                .into_owned(),
+            backup_root: data_dir.join("save-backups").to_string_lossy().into_owned(),
             theme: "dark".to_string(),
             language: "auto".to_string(),
             daily_sync_enabled: true,

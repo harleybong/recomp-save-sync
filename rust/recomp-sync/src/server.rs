@@ -59,9 +59,7 @@ fn json_response(code: u16, obj: &serde_json::Value) -> Response<std::io::Cursor
     let body = serde_json::to_string(obj).unwrap_or_else(|_| "{}".to_string());
     Response::from_string(body)
         .with_status_code(code)
-        .with_header(
-            Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]).unwrap(),
-        )
+        .with_header(Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]).unwrap())
 }
 
 fn bytes_response(code: u16, data: Vec<u8>) -> Response<std::io::Cursor<Vec<u8>>> {
@@ -113,15 +111,19 @@ impl SyncServer {
         if self.token.is_empty() {
             return true;
         }
-        req.headers()
-            .iter()
-            .any(|h| h.field.as_str().eq_ignore_ascii_case("X-Sync-Token") && h.value.as_str() == self.token)
+        req.headers().iter().any(|h| {
+            h.field.as_str().eq_ignore_ascii_case("X-Sync-Token") && h.value.as_str() == self.token
+        })
     }
 
     /// Arranca o servidor numa thread (como `start_thread` do Python).
     /// Bloqueia a thread atual com `serve_forever` se chamado
     /// diretamente — ver `serve`.
-    pub fn start(self: &Arc<Self>, host: &str, port: u16) -> std::io::Result<std::thread::JoinHandle<()>> {
+    pub fn start(
+        self: &Arc<Self>,
+        host: &str,
+        port: u16,
+    ) -> std::io::Result<std::thread::JoinHandle<()>> {
         let server = Server::http(format!("{host}:{port}"))
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
         let server = Arc::new(server);
@@ -162,10 +164,7 @@ impl SyncServer {
             None => (url.clone(), String::new()),
         };
         let params = parse_query(&query);
-        let game = params
-            .get("game")
-            .cloned()
-            .unwrap_or_default();
+        let game = params.get("game").cloned().unwrap_or_default();
 
         // O Python verifica a autenticação ANTES de qualquer rota
         // (incluindo /api/ping).
@@ -296,11 +295,7 @@ impl SyncServer {
                     ));
                     return;
                 };
-                let f = self
-                    .game_dir(&game)
-                    .join(".versions")
-                    .join(&ver)
-                    .join(&rel);
+                let f = self.game_dir(&game).join(".versions").join(&ver).join(&rel);
                 match fs::read(&f) {
                     Ok(data) => {
                         let _ = req.respond(bytes_response(200, data));

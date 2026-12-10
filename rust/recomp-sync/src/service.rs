@@ -25,7 +25,7 @@ use crate::daily::{self, DailyApp};
 use crate::discovery::{self, DiscoveryResponder};
 use crate::i18n::{get_translator, Translator};
 use crate::initial;
-use crate::log::{LogFn, print_log};
+use crate::log::{print_log, LogFn};
 use crate::paths;
 use crate::profiles::{self, GameProfile};
 use crate::reconciler::Reconciler;
@@ -138,7 +138,10 @@ impl Service {
             discovery: Mutex::new(None),
             daily_scheduler: Mutex::new(None),
         });
-        svc.log(&format!("[app] dados em {} (config, store, backups)", paths::data_dir().display()));
+        svc.log(&format!(
+            "[app] dados em {} (config, store, backups)",
+            paths::data_dir().display()
+        ));
         // Migração 1.0.1: dados antigos na pasta de instalação são
         // copiados para %APPDATA% antes de ler a config.
         let app_dir = app_dir();
@@ -155,11 +158,10 @@ impl Service {
         // Uma config migrada ainda pode apontar store/backup para a
         // pasta de instalação antiga — reescreve-se para o novo local.
         {
-            let mut raw: serde_json::Map<String, serde_json::Value> =
-                serde_json::to_value(&cfg)
-                    .ok()
-                    .and_then(|v| v.as_object().cloned())
-                    .unwrap_or_default();
+            let mut raw: serde_json::Map<String, serde_json::Value> = serde_json::to_value(&cfg)
+                .ok()
+                .and_then(|v| v.as_object().cloned())
+                .unwrap_or_default();
             paths::remap_legacy_paths(&mut raw, &app_dir, &data_dir);
             if let Ok(c) = serde_json::from_value::<Config>(serde_json::Value::Object(raw)) {
                 cfg = c;
@@ -234,7 +236,10 @@ impl Service {
 
     fn init_state(&self, game_id: &str) {
         let entry = self.cfg.lock().unwrap().entry(game_id).cloned();
-        let last = entry.as_ref().and_then(|e| e.last_sync.as_deref()).and_then(parse_dt);
+        let last = entry
+            .as_ref()
+            .and_then(|e| e.last_sync.as_deref())
+            .and_then(parse_dt);
         let (state, _source) = self.initial_status(game_id);
         let status = if last.is_some() {
             "synced"
@@ -249,9 +254,7 @@ impl Service {
             GameState {
                 status: status.to_string(),
                 last_sync: last,
-                direction: entry
-                    .as_ref()
-                    .and_then(|e| e.last_direction.clone()),
+                direction: entry.as_ref().and_then(|e| e.last_direction.clone()),
                 message: String::new(),
                 process_seen: entry
                     .as_ref()
@@ -312,7 +315,10 @@ impl Service {
             "synced" => {
                 st.status = "synced".to_string();
                 st.last_sync = Some(now);
-                st.direction = detail.get("direction").and_then(|v| v.as_str()).map(|s| s.to_string());
+                st.direction = detail
+                    .get("direction")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string());
                 st.message = String::new();
                 let direction = st.direction.clone();
                 drop(st);
@@ -337,16 +343,17 @@ impl Service {
                     .unwrap_or_else(|| (initial::STATE_PENDING.to_string(), None));
                 st.message = match source.as_deref() {
                     None => "Escolha de qual aparelho vem o save do primeiro sync.".to_string(),
-                    Some("pc") => {
-                        "Aguardando o save do PC para o primeiro sync.".to_string()
-                    }
+                    Some("pc") => "Aguardando o save do PC para o primeiro sync.".to_string(),
                     _ => "Aguardando o save do celular para o primeiro sync.".to_string(),
                 };
             }
             "initial_done" => {
                 // O sync inicial forçado terminou: a escolha fica
                 // guardada na config e no marcador do store.
-                let source = detail.get("source").and_then(|v| v.as_str()).map(|s| s.to_string());
+                let source = detail
+                    .get("source")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string());
                 drop(st);
                 drop(states);
                 self.set_initial(game_id, source.as_deref(), true);
@@ -446,7 +453,10 @@ impl Service {
         if allowed_clone.is_empty() {
             self.log("[wifi] sync em qualquer rede");
         } else {
-            self.log(&format!("[wifi] sync só na(s) Wi-Fi: {}", allowed_clone.join(", ")));
+            self.log(&format!(
+                "[wifi] sync só na(s) Wi-Fi: {}",
+                allowed_clone.join(", ")
+            ));
         }
         allowed_clone
     }
@@ -575,7 +585,10 @@ impl Service {
         let store_dir = self.store_dir(game_id);
         let backup_root = PathBuf::from(&self.config_snapshot().backup_root);
         if source == "pc" {
-            self.log(&format!("[sync inicial] origem: PC — {}", entry.profile.name));
+            self.log(&format!(
+                "[sync inicial] origem: PC — {}",
+                entry.profile.name
+            ));
             let changed = sync_core::force_copy_folder(
                 &save_folder,
                 &store_dir,
@@ -586,7 +599,11 @@ impl Service {
             );
             sync_core::prune_backups(&backup_root, game_id, sync_core::KEEP_BACKUPS);
             self.set_initial(game_id, Some(source), true);
-            self.on_game_event(game_id, "initial_done", serde_json::json!({"source": source}));
+            self.on_game_event(
+                game_id,
+                "initial_done",
+                serde_json::json!({"source": source}),
+            );
             self.on_game_event(
                 game_id,
                 "synced",
@@ -595,7 +612,10 @@ impl Service {
             return true;
         }
         // Origem celular.
-        self.log(&format!("[sync inicial] origem: celular — {}", entry.profile.name));
+        self.log(&format!(
+            "[sync inicial] origem: celular — {}",
+            entry.profile.name
+        ));
         if sync_core::dir_non_empty(&store_dir) {
             let changed = sync_core::force_copy_folder(
                 &store_dir,
@@ -607,7 +627,11 @@ impl Service {
             );
             sync_core::prune_backups(&backup_root, game_id, sync_core::KEEP_BACKUPS);
             self.set_initial(game_id, Some(source), true);
-            self.on_game_event(game_id, "initial_done", serde_json::json!({"source": source}));
+            self.on_game_event(
+                game_id,
+                "initial_done",
+                serde_json::json!({"source": source}),
+            );
             self.on_game_event(
                 game_id,
                 "synced",
@@ -882,9 +906,11 @@ impl Service {
         let log = self.log_fn.clone();
 
         let svc = Arc::clone(self);
-        let on_event = Arc::new(move |game_id: &str, event: &str, detail: serde_json::Value| {
-            svc.on_game_event(game_id, event, detail);
-        });
+        let on_event = Arc::new(
+            move |game_id: &str, event: &str, detail: serde_json::Value| {
+                svc.on_game_event(game_id, event, detail);
+            },
+        );
         let svc2 = Arc::clone(self);
         let gid_i = gid.clone();
         let initial_mode = Arc::new(move || svc2.initial_status(&gid_i));
@@ -922,8 +948,15 @@ impl Service {
             initial_mode,
         );
         drop(reconciler.start());
-        self.reconcilers.lock().unwrap().insert(gid.clone(), reconciler);
-        self.log(&format!("[app] {}: a vigiar {}", profile.name, save_folder.display()));
+        self.reconcilers
+            .lock()
+            .unwrap()
+            .insert(gid.clone(), reconciler);
+        self.log(&format!(
+            "[app] {}: a vigiar {}",
+            profile.name,
+            save_folder.display()
+        ));
     }
 
     pub fn stop_game_services(&self, game_id: &str) {
@@ -974,7 +1007,11 @@ impl Service {
             .iter()
             .map(|e| e.game_id().to_string())
             .collect();
-        let server_games = if game_ids.is_empty() { all_ids } else { game_ids.clone() };
+        let server_games = if game_ids.is_empty() {
+            all_ids
+        } else {
+            game_ids.clone()
+        };
 
         let svc = Arc::clone(self);
         let on_marker = Arc::new(move |game_id: &str| {
@@ -990,7 +1027,9 @@ impl Service {
         let port = self.config_snapshot().port;
         match server.start("0.0.0.0", port) {
             Ok(_) => {}
-            Err(e) => self.log(&format!("[server] não consegui arrancar na porta {port}: {e}")),
+            Err(e) => self.log(&format!(
+                "[server] não consegui arrancar na porta {port}: {e}"
+            )),
         }
         *self.server.lock().unwrap() = Some(server);
 
@@ -1039,7 +1078,11 @@ impl Service {
     fn on_marker_change(&self, game_id: &str) {
         let (state, source) = self.initial_status(game_id);
         if state == initial::STATE_DONE {
-            self.on_game_event(game_id, "initial_done", serde_json::json!({"source": source}));
+            self.on_game_event(
+                game_id,
+                "initial_done",
+                serde_json::json!({"source": source}),
+            );
         } else {
             self.on_game_event(game_id, "awaiting_initial", serde_json::json!({}));
         }
@@ -1156,7 +1199,10 @@ impl Service {
                 ));
             }
             self.on_game_event(&gid, "syncing_started", serde_json::json!({}));
-            self.log(&format!("[sync] manual ({}): a comparar jogo <-> store", profile.name));
+            self.log(&format!(
+                "[sync] manual ({}): a comparar jogo <-> store",
+                profile.name
+            ));
             let watcher = self.watchers.lock().unwrap().get(&gid).cloned();
             match watcher {
                 Some(w) => {
