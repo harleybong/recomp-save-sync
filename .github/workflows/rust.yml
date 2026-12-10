@@ -107,7 +107,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: recomp-sync-windows-setup
-          path: rust/installer-output/Recomp-Save-Sync-Setup-2.0.0.exe
+          path: rust/installer-output/Recomp-Save-Sync-Setup-2.0.1.exe
 
   upload-release:
     name: Upload Windows para a release
@@ -138,4 +138,4 @@ jobs:
       - name: Subir exe e instalador para a release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$TAG_NAME" dist/recomp-sync.exe dist/Recomp-Save-Sync-Setup-2.0.0.exe --clobber
+        run: gh release upload "$TAG_NAME" dist/recomp-sync.exe dist/Recomp-Save-Sync-Setup-2.0.1.exe --clobber
