@@ -42,7 +42,10 @@ tray-icon = "0.21"
 # (`FindWindowW`/`ShowWindow`) — o `Visible(true)` do egui só é
 # aplicado dentro de um frame, e uma janela escondida não gera frames.
 # Ver `ui_tray.rs`. O `windows-sys` 0.59 já vem na árvore (tray-icon).
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+# `Win32_System_Console` é o `AttachConsole` do `main.rs`: os modos
+# CLI ligam-se à consola do processo-pai quando existe, sem nunca
+# criarem uma consola nova (o exe é GUI).
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Console"] }
 # Seletor de pasta nativo (diálogo adicionar/editar jogo).
 rfd = "0.18"
 # Capas dos jogos (2.0): descodificar PNG/JPEG/WebP do SteamGridDB.

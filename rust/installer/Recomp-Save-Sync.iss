@@ -424,7 +424,7 @@ begin
   DescRemove.Left := ScaleX(16);
   DescRemove.Top := ScaleY(50);
   DescRemove.Width := ScaleX(395);
-  DescRemove.Height := ScaleY(26);
+  DescRemove.Height := ScaleY(28);
   DescRemove.AutoSize := False;
   DescRemove.WordWrap := True;
 
@@ -440,11 +440,11 @@ begin
 
   DescKeep := TLabel.Create(ChoicePage);
   DescKeep.Parent := ChoicePage.Surface;
-  DescKeep.Caption := 'Instala a versão {#MyAppVersion} na mesma pasta. A configuração, os jogos, os saves e os backups ficam como estão (é feita uma cópia de segurança da configuração).';
+  DescKeep.Caption := 'Instala a versão {#MyAppVersion} na mesma pasta. A configuração, os jogos, os saves e os backups ficam como estão.';
   DescKeep.Left := ScaleX(16);
   DescKeep.Top := ScaleY(98);
   DescKeep.Width := ScaleX(395);
-  DescKeep.Height := ScaleY(26);
+  DescKeep.Height := ScaleY(28);
   DescKeep.AutoSize := False;
   DescKeep.WordWrap := True;
 
@@ -460,11 +460,11 @@ begin
 
   DescClean := TLabel.Create(ChoicePage);
   DescClean.Parent := ChoicePage.Surface;
-  DescClean.Caption := 'Instala a versão {#MyAppVersion} do zero e apaga o config.json (configuração e lista de jogos). Os saves em store/ e os backups são MANTIDOS — e fica uma cópia de segurança do config antigo. Depois será preciso emparelhar o celular outra vez (novo token).';
+  DescClean.Caption := 'Instala a versão {#MyAppVersion} do zero e apaga o config.json (configuração e lista de jogos). Os saves e os backups são MANTIDOS. Depois será preciso emparelhar o celular outra vez.';
   DescClean.Left := ScaleX(16);
   DescClean.Top := ScaleY(146);
   DescClean.Width := ScaleX(395);
-  DescClean.Height := ScaleY(40);
+  DescClean.Height := ScaleY(42);
   DescClean.AutoSize := False;
   DescClean.WordWrap := True;
 
@@ -480,11 +480,11 @@ begin
 
   DescRepair := TLabel.Create(ChoicePage);
   DescRepair.Parent := ChoicePage.Surface;
-  DescRepair.Caption := 'Reinstala os ficheiros da versão {#MyAppVersion} por cima da instalação atual, mantendo a configuração. Use se o app não abre ou se faltam ficheiros.';
+  DescRepair.Caption := 'Reinstala os ficheiros da versão {#MyAppVersion} por cima da instalação atual, mantendo a configuração.';
   DescRepair.Left := ScaleX(16);
   DescRepair.Top := ScaleY(208);
   DescRepair.Width := ScaleX(395);
-  DescRepair.Height := ScaleY(26);
+  DescRepair.Height := ScaleY(30);
   DescRepair.AutoSize := False;
   DescRepair.WordWrap := True;
 end;

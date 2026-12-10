@@ -13,7 +13,7 @@
 //! thread; aqui as variantes `*_inner` (sem cadeado) são chamadas
 //! pelas variantes públicas (com cadeado), com o mesmo efeito.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -25,7 +25,7 @@ use crate::daily::{self, DailyApp};
 use crate::discovery::{self, DiscoveryResponder};
 use crate::i18n::{get_translator, Translator};
 use crate::initial;
-use crate::log::{print_log, LogFn};
+use crate::log::{LogFn, SharedLog};
 use crate::paths;
 use crate::profiles::{self, GameProfile};
 use crate::reconciler::Reconciler;
@@ -71,16 +71,13 @@ impl ResolvedEntry {
     }
 }
 
-/// Teto do Registro em memória (1.1, leveza): sem teto, semanas de
-/// execução enchiam a memória com linhas que ninguém lê. A janela de
-/// Registro mostra sempre as últimas 300 linhas.
-pub const LOG_CAP: usize = 300;
-
 pub struct Service {
     pub config_path: PathBuf,
     cfg: Mutex<Config>,
     log_fn: LogFn,
-    log_lines: Mutex<VecDeque<String>>,
+    /// Buffer em memória do Registro (últimas 300 linhas — ver
+    /// `crate::log::LOG_CAP`); é o que a tela Registro mostra.
+    shared_log: Arc<SharedLog>,
     pub save_error: Mutex<String>,
     game_state: Mutex<HashMap<String, GameState>>,
     phone_last_seen: Mutex<Option<(String, f64)>>,
@@ -118,12 +115,19 @@ impl Service {
     /// Cria o serviço: migração 1.0.1, leitura da config, token, idioma.
     /// Não arranca nada — ver `start()`.
     pub fn new(config_path: PathBuf) -> Arc<Self> {
-        let log_fn = print_log();
+        // O log do serviço é SÓ em memória (ver `crate::log::SharedLog`):
+        // o exe é GUI, sem consola, e um `println!` sem consola entra
+        // em pânico. Todas as linhas — serviço, servidor, watchers,
+        // reconciliadores, descoberta, sync — vão para este buffer, que
+        // a tela Registro lê. Sem teto, semanas de execução enchiam a
+        // memória com linhas que ninguém lê (teto: 300, como na 1.1).
+        let shared_log = SharedLog::new();
+        let log_fn = shared_log.log_fn();
         let svc = Arc::new(Service {
             config_path: config_path.clone(),
             cfg: Mutex::new(Config::default()),
             log_fn: log_fn.clone(),
-            log_lines: Mutex::new(VecDeque::new()),
+            shared_log,
             save_error: Mutex::new(String::new()),
             game_state: Mutex::new(HashMap::new()),
             phone_last_seen: Mutex::new(None),
@@ -183,20 +187,16 @@ impl Service {
 
     // -- log / config ------------------------------------------------------
 
-    /// Regista uma linha: imprime e guarda nas últimas 300 (o `log()`
-    /// do Python: `print` + `log_q` com teto de 300 linhas).
+    /// Regista uma linha no Registro em memória (últimas 300, ver
+    /// `crate::log::LOG_CAP`): é o `log()` do Python, sem o `print` —
+    /// o exe é GUI e não há stdout.
     pub fn log(&self, msg: &str) {
         (self.log_fn)(msg);
-        let mut lines = self.log_lines.lock().unwrap();
-        lines.push_back(msg.to_string());
-        while lines.len() > LOG_CAP {
-            lines.pop_front();
-        }
     }
 
     /// Últimas linhas do Registro (para a janela de Registro da UI).
     pub fn log_lines(&self) -> Vec<String> {
-        self.log_lines.lock().unwrap().iter().cloned().collect()
+        self.shared_log.lines()
     }
 
     /// Grava a config. NUNCA rebenta com o app por falha de escrita

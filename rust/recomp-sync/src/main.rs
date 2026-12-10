@@ -1,4 +1,15 @@
+#![cfg_attr(windows, windows_subsystem = "windows")]
 //! Binário `recomp-sync` — CLI/serviço do Windows (2.0).
+//!
+//! GUI: o exe NÃO abre consola — arranca direto na UI/bandeja
+//! (duplo clique, atalho, arranque automático). Por isso nada do
+//! serviço escreve no stdout: sem consola, um `println!` faz o Rust
+//! entrar em pânico. O log do serviço vive só em memória (ver
+//! `crate::log::SharedLog`) e aparece na tela Registro da UI.
+//! Os modos CLI (`--help`, `--version`, `--check-update`,
+//! `--sync-now`) ligam-se à consola do processo-pai quando existe
+//! (ver `attach_parent_console`) e escrevem com `out_line`/
+//! `err_line`, que nunca entram em pânico sem consola.
 //!
 //! A GUI (nova UI espelho do Android — ver
 //! `rust/rebrand-windows-android-mirror.md`) corre por cima do
@@ -36,21 +47,51 @@ mod ui_app;
 #[cfg(windows)]
 mod ui_tray;
 
+/// Escreve uma linha no stdout sem nunca entrar em pânico: sem
+/// consola (arranque pela UI/bandeja) a escrita falha e é ignorada.
+fn out_line(line: &str) {
+    use std::io::Write as _;
+    let _ = writeln!(std::io::stdout(), "{line}");
+}
+
+/// Escreve uma linha no stderr sem nunca entrar em pânico (ver `out_line`).
+fn err_line(line: &str) {
+    use std::io::Write as _;
+    let _ = writeln!(std::io::stderr(), "{line}");
+}
+
+/// Liga-se à consola do processo-pai quando existe (ex.: o app foi
+/// corrido a partir do `cmd`), para os modos CLI mostrarem saída.
+/// Sem consola-pai (duplo clique, atalho, arranque automático) falha
+/// sem efeito e NENHUMA consola é criada — o exe continua GUI.
+#[cfg(windows)]
+fn attach_parent_console() {
+    unsafe {
+        windows_sys::Win32::System::Console::AttachConsole(
+            windows_sys::Win32::System::Console::ATTACH_PARENT_PROCESS,
+        );
+    }
+}
+
 fn print_usage() {
-    println!("recomp-sync {VERSION} — Recomp Save Sync (Windows, Rust)");
-    println!();
-    println!("Uso:");
-    println!("  recomp-sync                  abre a UI (egui)");
-    println!("  recomp-sync --service        só o serviço, sem janela");
-    println!("  recomp-sync --tray           UI escondida na bandeja");
-    println!("  recomp-sync --demo           UI com cartão de exemplo");
-    println!("  recomp-sync --sync-now [jogo]  sync manual e sai");
-    println!("  recomp-sync --config <caminho> usa outra config.json");
-    println!("  recomp-sync --check-update   verifica se há versão nova");
-    println!("  recomp-sync --version        mostra a versão");
+    out_line(&format!(
+        "recomp-sync {VERSION} — Recomp Save Sync (Windows, Rust)"
+    ));
+    out_line("");
+    out_line("Uso:");
+    out_line("  recomp-sync                  abre a UI (egui)");
+    out_line("  recomp-sync --service        só o serviço, sem janela");
+    out_line("  recomp-sync --tray           UI escondida na bandeja");
+    out_line("  recomp-sync --demo           UI com cartão de exemplo");
+    out_line("  recomp-sync --sync-now [jogo]  sync manual e sai");
+    out_line("  recomp-sync --config <caminho> usa outra config.json");
+    out_line("  recomp-sync --check-update   verifica se há versão nova");
+    out_line("  recomp-sync --version        mostra a versão");
 }
 
 fn main() {
+    #[cfg(windows)]
+    attach_parent_console();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut config_path: Option<PathBuf> = None;
     let mut sync_now = false;
@@ -67,13 +108,13 @@ fn main() {
                 return;
             }
             "--version" | "-V" => {
-                println!("recomp-sync {VERSION}");
+                out_line(&format!("recomp-sync {VERSION}"));
                 return;
             }
             "--config" => {
                 i += 1;
                 if i >= args.len() {
-                    eprintln!("--config precisa de um caminho");
+                    err_line("--config precisa de um caminho");
                     std::process::exit(2);
                 }
                 config_path = Some(PathBuf::from(&args[i]));
@@ -90,7 +131,7 @@ fn main() {
             "--tray" => tray_mode = true,
             "--demo" => demo = true,
             other => {
-                eprintln!("argumento desconhecido: {other}");
+                err_line(&format!("argumento desconhecido: {other}"));
                 print_usage();
                 std::process::exit(2);
             }
@@ -101,14 +142,14 @@ fn main() {
     if check_update {
         match recomp_sync::updater::check_for_update(VERSION, std::time::Duration::from_secs(15)) {
             Ok(Some(info)) => {
-                println!(
+                out_line(&format!(
                     "Atualização disponível: {} ({}) — {}",
                     info.version, info.tag, info.html_url
-                );
+                ));
             }
-            Ok(None) => println!("Já está na versão mais recente ({VERSION})."),
+            Ok(None) => out_line(&format!("Já está na versão mais recente ({VERSION}).")),
             Err(e) => {
-                eprintln!("Não consegui verificar atualizações: {e}");
+                err_line(&format!("Não consegui verificar atualizações: {e}"));
                 std::process::exit(1);
             }
         }
@@ -134,7 +175,7 @@ fn main() {
         })),
     );
     if !single.acquire() {
-        println!("[app] já há uma instância a correr — a sair.");
+        out_line("[app] já há uma instância a correr — a sair.");
         return;
     }
 
@@ -146,7 +187,9 @@ fn main() {
         #[cfg(windows)]
         {
             if let Err(e) = ui_app::run_gui(Arc::clone(&svc), demo, tray_mode, show_rx) {
-                eprintln!("[app] não consegui abrir a UI: {e} — a correr só o serviço.");
+                err_line(&format!(
+                    "[app] não consegui abrir a UI: {e} — a correr só o serviço."
+                ));
                 loop {
                     std::thread::sleep(std::time::Duration::from_secs(3600));
                 }
@@ -157,7 +200,7 @@ fn main() {
         #[cfg(not(windows))]
         {
             let _ = (demo, tray_mode, show_rx);
-            println!("[app] UI só no Windows — a correr só o serviço.");
+            out_line("[app] UI só no Windows — a correr só o serviço.");
             loop {
                 std::thread::sleep(std::time::Duration::from_secs(3600));
             }
@@ -168,12 +211,20 @@ fn main() {
 
     if sync_now {
         // `run_cli(app, sync_now=True)` do Python: arranca, sync, sai.
+        // O log do sync vive no buffer em memória — despeja-se aqui
+        // para a consola-pai (se houver), que é o único sítio onde um
+        // modo CLI o pode mostrar.
         let ok = svc.sync_now(sync_game.as_deref());
+        for line in svc.log_lines() {
+            out_line(&line);
+        }
         svc.stop();
         std::process::exit(if ok { 0 } else { 1 });
     }
 
-    println!("[app] recomp-sync {VERSION} a correr — Ctrl-C para sair.");
+    out_line(&format!(
+        "[app] recomp-sync {VERSION} a correr — Ctrl-C para sair."
+    ));
     // Espera até o processo ser terminado (Ctrl-C / fecho). Sem GUI,
     // o serviço vive enquanto o processo viver; a bandeja do sistema
     // (tray) vem com a UI.
