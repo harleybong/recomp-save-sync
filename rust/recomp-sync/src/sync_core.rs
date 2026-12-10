@@ -18,7 +18,7 @@ use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
 use std::time::SystemTime;
 
 use chrono::Local;
@@ -84,9 +84,11 @@ struct HashCache {
     order: VecDeque<(String, u64, u128)>,
 }
 
-static HASH_CACHE: Mutex<HashCache> = Mutex::new(HashCache {
-    map: HashMap::new(),
-    order: VecDeque::new(),
+static HASH_CACHE: LazyLock<Mutex<HashCache>> = LazyLock::new(|| {
+    Mutex::new(HashCache {
+        map: HashMap::new(),
+        order: VecDeque::new(),
+    })
 });
 
 fn cached_sha256(path: &Path, size: u64, mtime_ns: u128) -> io::Result<String> {
@@ -330,9 +332,12 @@ pub fn backup_file(src: &Path, backup_root: &Path, game_id: &str) -> Option<Path
 fn filetime_set(path: &Path, mtime: SystemTime) -> io::Result<()> {
     // Repõe o mtime (o `shutil.copy2` do Python preserva-o; o
     // `fs::copy` do Rust não). O atime fica o da cópia.
-    let mtime = filetime::FileTime::from_system_time(mtime);
-    let atime = filetime::FileTime::from_system_time(SystemTime::now());
-    filetime::set_file_times(path, atime, mtime)
+    // (`filetime::set_file_times` está depreciado desde o Rust 1.99;
+    // o std já tem `fs::set_times`.)
+    let times = std::fs::FileTimes::new()
+        .set_accessed(SystemTime::now())
+        .set_modified(mtime);
+    std::fs::set_times(path, times)
 }
 
 /// Copia preservando o mtime (`shutil.copy2` do Python).

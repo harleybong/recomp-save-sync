@@ -22,8 +22,7 @@
 //! `do_GET`/`do_POST` verificam a autenticação antes de qualquer rota).
 
 use std::fs;
-use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -111,9 +110,9 @@ impl SyncServer {
         if self.token.is_empty() {
             return true;
         }
-        req.headers().iter().any(|h| {
-            h.field.as_str().eq_ignore_ascii_case("X-Sync-Token") && h.value.as_str() == self.token
-        })
+        req.headers()
+            .iter()
+            .any(|h| h.field.equiv("X-Sync-Token") && h.value.as_str() == self.token)
     }
 
     /// Arranca o servidor numa thread (como `start_thread` do Python).
@@ -128,7 +127,7 @@ impl SyncServer {
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
         let server = Arc::new(server);
         *self.server.lock().unwrap() = Some(server.clone());
-        self.log(&format!(
+        (self.log)(&format!(
             "[server] a ouvir em {host}:{port} (store: {})",
             self.store_root.display()
         ));
@@ -394,7 +393,7 @@ impl SyncServer {
                 }
                 match sync_core::write_atomic(&data, &dest) {
                     Ok(_) => {
-                        self.log(&format!(
+                        (self.log)(&format!(
                             "[http] upload {game}/{rel} ({} bytes)",
                             data.len()
                         ));
@@ -403,7 +402,7 @@ impl SyncServer {
                         // pasta do jogo no próximo tick.
                         if let Some(m) = initial::read_marker(&self.store_root, &game) {
                             if m.source.as_deref() == Some("android") && !m.done {
-                                self.log(&format!(
+                                (self.log)(&format!(
                                     "[http] upload inicial do celular recebido ({game}/{rel}) — o reconciler copia para a pasta do jogo"
                                 ));
                             }

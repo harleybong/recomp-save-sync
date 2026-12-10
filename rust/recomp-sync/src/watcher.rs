@@ -196,7 +196,7 @@ impl GameWatcher {
     }
 
     fn sync(&self, src: &Path, dst: &Path, why: &str, label: &str) {
-        self.log(&format!("[sync] {label} ({why})"));
+        (self.log)(&format!("[sync] {label} ({why})"));
         // `plan_sync(local=dst, remote=src)`: "pull" = src -> dst.
         let plan = sync_core::plan_sync(
             &sync_core::scan_folder(dst, self.include.as_deref()),
@@ -222,7 +222,7 @@ impl GameWatcher {
             self.include.as_deref(),
         );
         if changed.is_empty() {
-            self.log("[sync] nada a fazer (saves iguais)");
+            (self.log)("[sync] nada a fazer (saves iguais)");
         }
         sync_core::prune_backups(&self.backup_root, &self.game_id, sync_core::KEEP_BACKUPS);
         // Qual lado tinha o save mais recente (para a UI mostrar).
@@ -260,14 +260,14 @@ impl GameWatcher {
             // Ao ABRIR não se sincroniza nada. O save certo já tem de
             // estar na pasta (veio no fecho anterior ou na descoberta
             // na rede, via reconciler).
-            self.log("[watcher] jogo ABRIU — sem sync (só sincroniza ao fechar)");
+            (self.log)("[watcher] jogo ABRIU — sem sync (só sincroniza ao fechar)");
             (self.on_event)(&self.game_id, "game_opened", serde_json::json!({}));
             return Some("started".to_string());
         }
         if !now && *running {
             *running = false;
             drop(running);
-            self.log("[watcher] jogo FECHOU — a enviar save");
+            (self.log)("[watcher] jogo FECHOU — a enviar save");
             (self.on_event)(&self.game_id, "game_closed", serde_json::json!({}));
             // Pequena espera: o jogo pode ainda estar a escrever o save.
             std::thread::sleep(Duration::from_secs(2));
@@ -277,14 +277,14 @@ impl GameWatcher {
             // executa o sync inicial forçado (PC -> store, com backup).
             let (state, source) = (self.initial_mode)();
             if state == initial::STATE_PENDING {
-                self.log("[watcher] sync inicial por escolher — sem sync");
+                (self.log)("[watcher] sync inicial por escolher — sem sync");
                 (self.on_event)(&self.game_id, "awaiting_initial", serde_json::json!({}));
                 return Some("awaiting".to_string());
             }
             if state == initial::STATE_AWAITING
                 && source.as_deref() == Some(initial::SOURCE_ANDROID)
             {
-                self.log("[watcher] sync inicial à espera do celular — sem sync");
+                (self.log)("[watcher] sync inicial à espera do celular — sem sync");
                 (self.on_event)(&self.game_id, "awaiting_initial", serde_json::json!({}));
                 return Some("awaiting".to_string());
             }
@@ -303,7 +303,7 @@ impl GameWatcher {
     /// marcador é atualizado por quem gere o estado — ver `service.rs`;
     /// aqui emite-se o evento, como o Python).
     fn sync_initial_pc(&self) {
-        self.log("[sync] sync inicial (origem: PC) — PC -> store");
+        (self.log)("[sync] sync inicial (origem: PC) — PC -> store");
         let changed = sync_core::force_copy_folder(
             &self.game_folder,
             &self.store_dir,
@@ -331,7 +331,7 @@ impl GameWatcher {
         std::thread::Builder::new()
             .name(format!("watcher-{}", this.game_id))
             .spawn(move || {
-                this.log(&format!("[watcher] a vigiar {:?}", this.process_names));
+                (this.log)(&format!("[watcher] a vigiar {:?}", this.process_names));
                 loop {
                     if *this.stop.lock().unwrap() {
                         break;
@@ -340,7 +340,7 @@ impl GameWatcher {
                         this.poll_once();
                     }));
                     if let Err(e) = r {
-                        this.log(&format!("[watcher] erro: {e:?}"));
+                        (this.log)(&format!("[watcher] erro: {e:?}"));
                         (this.on_event)(
                             &this.game_id,
                             "sync_error",

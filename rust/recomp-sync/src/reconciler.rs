@@ -183,7 +183,7 @@ impl Reconciler {
         if st.last_log_key.as_deref() != Some(key) {
             st.last_log_key = Some(key.to_string());
             drop(st);
-            self.log(msg);
+            (self.log)(msg);
         }
     }
 
@@ -262,7 +262,7 @@ impl Reconciler {
         {
             let mut st = self.state.lock().unwrap();
             if had_changes {
-                self.log(&format!(
+                (self.log)(&format!(
                     "[reconciler] sincronizado ({why}): {} arquivo(s)",
                     changed.len()
                 ));
@@ -271,7 +271,7 @@ impl Reconciler {
                 // "nada a fazer" só se regista na primeira vez e na
                 // mudança de estado (de "houve sync" para "nada a fazer").
                 if st.last_sync_had_changes != Some(false) {
-                    self.log(&format!("[reconciler] nada a fazer ({why})"));
+                    (self.log)(&format!("[reconciler] nada a fazer ({why})"));
                 }
                 st.idle_reconciles += 1;
             }
@@ -306,7 +306,7 @@ impl Reconciler {
             st.last_log_key = None;
         }
         let (changed, direction) = if source == "pc" {
-            self.log(&format!(
+            (self.log)(&format!(
                 "[reconciler] sync inicial (origem: PC) — PC -> store ({why})"
             ));
             let changed = sync_core::force_copy_folder(
@@ -319,7 +319,7 @@ impl Reconciler {
             );
             (changed, "PC")
         } else {
-            self.log(&format!(
+            (self.log)(&format!(
                 "[reconciler] sync inicial (origem: celular) — store -> PC ({why})"
             ));
             let changed = sync_core::force_copy_folder(
@@ -378,7 +378,7 @@ impl Reconciler {
         let mut st = self.state.lock().unwrap();
         if fp != st.last_fp {
             if st.changed_since.is_none() {
-                self.log("[reconciler] mudança na pasta do save — a aguardar estabilizar");
+                (self.log)("[reconciler] mudança na pasta do save — a aguardar estabilizar");
                 st.changed_since = Some(now);
             }
             st.last_fp = fp;
@@ -387,7 +387,7 @@ impl Reconciler {
         if let Some(since) = st.changed_since {
             if now.duration_since(since) >= self.debounce_s {
                 drop(st);
-                self.log("[reconciler] pasta do save estável — a sincronizar");
+                (self.log)("[reconciler] pasta do save estável — a sincronizar");
                 self.sync_both_ways("arquivo novo/alterado no save");
             }
         }
@@ -399,7 +399,7 @@ impl Reconciler {
         std::thread::Builder::new()
             .name(format!("reconciler-{}", this.game_id))
             .spawn(move || {
-                this.log("[reconciler] ativo: vigia pasta do save + reconcilia com o store");
+                (this.log)("[reconciler] ativo: vigia pasta do save + reconcilia com o store");
                 loop {
                     if *this.stop.lock().unwrap() {
                         break;
@@ -408,7 +408,7 @@ impl Reconciler {
                         this.poll_once();
                     }));
                     if let Err(e) = r {
-                        this.log(&format!("[reconciler] erro: {e:?}"));
+                        (this.log)(&format!("[reconciler] erro: {e:?}"));
                         (this.on_event)(
                             &this.game_id,
                             "sync_error",

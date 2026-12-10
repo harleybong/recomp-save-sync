@@ -118,7 +118,7 @@ impl DiscoveryResponder {
         let sock = match UdpSocket::bind(("0.0.0.0", DISCOVERY_PORT)) {
             Ok(s) => s,
             Err(e) => {
-                self.log(&format!(
+                (self.log)(&format!(
                     "[discovery] não consegui ouvir UDP {DISCOVERY_PORT}: {e}"
                 ));
                 return;
@@ -126,7 +126,7 @@ impl DiscoveryResponder {
         };
         let _ = sock.set_broadcast(true);
         let _ = sock.set_read_timeout(Some(Duration::from_secs(1)));
-        self.log(&format!("[discovery] a ouvir UDP {DISCOVERY_PORT}"));
+        (self.log)(&format!("[discovery] a ouvir UDP {DISCOVERY_PORT}"));
         let mut buf = [0u8; 1024];
         let mut wifi_blocked_logged = false;
         loop {
@@ -149,7 +149,7 @@ impl DiscoveryResponder {
                     // de estado.
                     if !wifi_blocked_logged {
                         wifi_blocked_logged = true;
-                        self.log(
+                        (self.log)(
                             "[discovery] fora da Wi-Fi permitida — a ignorar broadcasts até voltar à rede permitida",
                         );
                     }
@@ -158,15 +158,15 @@ impl DiscoveryResponder {
             }
             if wifi_blocked_logged {
                 wifi_blocked_logged = false;
-                self.log("[discovery] de volta à Wi-Fi permitida");
+                (self.log)("[discovery] de volta à Wi-Fi permitida");
             }
             let payload = discovery_payload(&local_ip(), self.port, &self.device, &self.games);
             let _ = sock.send_to(payload.as_bytes(), addr);
-            self.log(&format!("[discovery] respondido a {}", addr.ip()));
+            (self.log)(&format!("[discovery] respondido a {}", addr.ip()));
             if let Some(cb) = &self.on_discover {
                 let ip = addr.ip().to_string();
                 if let Err(e) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| cb(&ip))) {
-                    self.log(&format!("[discovery] erro no callback: {e:?}"));
+                    (self.log)(&format!("[discovery] erro no callback: {e:?}"));
                 }
             }
         }

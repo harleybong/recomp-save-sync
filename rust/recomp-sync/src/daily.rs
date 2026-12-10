@@ -20,7 +20,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use chrono::{Datelike, Local, NaiveDateTime, Timelike};
+use chrono::{Local, NaiveDateTime, Timelike};
 
 use crate::config::Config;
 use crate::log::LogFn;
@@ -112,7 +112,7 @@ impl DailySyncScheduler {
         std::thread::Builder::new()
             .name("daily-sync".to_string())
             .spawn(move || {
-                this.log("[sync diário] ativo: sync todos os dias às 06:00 (hora local do PC)");
+                (this.log)("[sync diário] ativo: sync todos os dias às 06:00 (hora local do PC)");
                 loop {
                     if *this.stop.lock().unwrap() {
                         break;
@@ -121,7 +121,7 @@ impl DailySyncScheduler {
                         this.check_once(app.as_ref(), Local::now().naive_local());
                     }));
                     if let Err(e) = r {
-                        this.log(&format!("[sync diário] erro: {e:?}"));
+                        (this.log)(&format!("[sync diário] erro: {e:?}"));
                     }
                     let deadline = std::time::Instant::now() + this.check_interval;
                     loop {

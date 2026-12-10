@@ -43,8 +43,14 @@ fn sync_ida_e_volta_com_backup() {
     // O celular envia um save mais recente para o store (upload):
     // simula-se escrevendo no store com mtime mais recente.
     write_file(&store.join("slot1.sav"), b"celular-v2");
-    let mtime = filetime::FileTime::from_unix_time(1_800_000_000, 0);
-    filetime::set_file_times(store.join("slot1.sav"), mtime, mtime).unwrap();
+    let mtime = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_800_000_000);
+    std::fs::set_times(
+        store.join("slot1.sav"),
+        std::fs::FileTimes::new()
+            .set_accessed(mtime)
+            .set_modified(mtime),
+    )
+    .unwrap();
 
     // Reconciler: store -> pasta do jogo, com backup do save do PC.
     let plan = sync_core::plan_sync(

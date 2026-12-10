@@ -15,6 +15,7 @@
 //! - Sem SSID legível (Ethernet/cabo, ou o netsh falhou): NÃO bloqueia
 //!   — um PC ligado por cabo não tem SSID e não pode ficar sem sync.
 
+#[cfg(windows)]
 use std::process::Command;
 
 /// SSID da interface Wi-Fi ligada, a partir do texto do

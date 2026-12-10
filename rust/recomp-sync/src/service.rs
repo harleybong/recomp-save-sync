@@ -176,7 +176,7 @@ impl Service {
         }
         *svc.cfg.lock().unwrap() = cfg;
         for e in svc.game_entries() {
-            svc.init_state(&e.game_id);
+            svc.init_state(e.game_id());
         }
         svc
     }
@@ -1061,7 +1061,7 @@ impl Service {
         *self.discovery.lock().unwrap() = Some(discovery);
 
         let daily = daily::DailySyncScheduler::new(Duration::from_secs(60), self.log_fn.clone());
-        let app: Arc<dyn DailyApp> = Arc::clone(self);
+        let app: Arc<dyn DailyApp> = Arc::clone(self) as Arc<dyn DailyApp>;
         drop(daily.start(app));
         *self.daily_scheduler.lock().unwrap() = Some(daily);
 
