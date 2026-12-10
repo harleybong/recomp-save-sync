@@ -1,4 +1,4 @@
-# Recomp Save Sync 2.0 (Rust) — validação no GitHub Actions
+# Recomp Save Sync 2.0 (Rust) — validação e lançamento no GitHub Actions
 #
 # O Rust NÃO é compilado localmente (regra do projeto): é o Actions que
 # valida. Este workflow corre a cada push na branch `rust-rewrite`:
@@ -8,9 +8,12 @@
 # em Windows e Ubuntu — o app é Windows, mas o núcleo é portátil e os
 # testes têm de passar nos dois.
 #
-# O job `windows` do `build.yml` (PyInstaller, 1.1.x) não é tocado:
-# este workflow só valida o Rust e gera o exe do Windows como
-# artefato (ainda não é um release; ver pendente no README).
+# Na tag v* (lançamento): o job `build-windows` gera o exe e o
+# instalador, e o job `upload-release` sobe os dois direto para a
+# release com `gh release upload` — sem baixar zip nem anexar nada
+# manualmente. A linha 1.1.x (Python) está congelada: o job `windows`
+# do `build.yml` foi removido e a release 2.0 só publica os arquivos
+# do Rust e o APK.
 
 name: Rust (2.0)
 
@@ -22,6 +25,8 @@ on:
     paths:
       - "rust/**"
       - ".github/workflows/rust.yml"
+    tags:
+      - "v*"
   pull_request:
     branches:
       - rust-rewrite
@@ -44,6 +49,9 @@ jobs:
         with:
           components: clippy, rustfmt
 
+      # Só leitura do cache (lookup-only): o run de validação
+      # reaproveita o cache, mas nunca grava nele — sem isso, o
+      # cache poderia ser envenenado e contaminar a release.
       - name: Cache do cargo
         uses: actions/cache@v4
         with:
@@ -54,6 +62,7 @@ jobs:
           key: ${{ runner.os }}-cargo-${{ hashFiles('rust/**/Cargo.lock') }}
           restore-keys: |
             ${{ runner.os }}-cargo-
+          lookup-only: true
 
       - name: Formatação
         run: cargo fmt --all -- --check
@@ -99,3 +108,30 @@ jobs:
         with:
           name: recomp-sync-windows-setup
           path: rust/installer-output/Recomp-Save-Sync-Setup-2.0.0.exe
+
+  upload-release:
+    name: Upload Windows para a release
+    needs: build-windows
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG_NAME: ${{ github.ref_name }}
+    steps:
+      - name: Baixar exe
+        uses: actions/download-artifact@v4
+        with:
+          name: recomp-sync-windows-exe
+          path: dist
+
+      - name: Baixar instalador
+        uses: actions/download-artifact@v4
+        with:
+          name: recomp-sync-windows-setup
+          path: dist
+
+      - name: Subir exe e instalador para a release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG_NAME" dist/recomp-sync.exe dist/Recomp-Save-Sync-Setup-2.0.0.exe --clobber
