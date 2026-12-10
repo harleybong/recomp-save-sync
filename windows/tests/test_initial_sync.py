@@ -1,6 +1,6 @@
 """Testes do sync inicial — escolha da origem do primeiro sync.
 
-Regras (pedido do Harley, 2026-12-05):
+Regras (2026-12-05):
 - Sem escolha, os gatilhos automáticos NÃO sincronizam o jogo.
 - Escolher PC copia o PC -> store (forçado); escolher celular copia
   o store -> PC (forçado, quando o save já lá estiver).

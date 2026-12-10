@@ -1,4 +1,4 @@
-"""Testes das correções de 2026-12-05 (bugs reportados pelo Harley).
+"""Testes das correções de 2026-12-05 (bugs reportados).
 
 1. Salvar invisível no diálogo Adicionar/Editar jogo: o conteúdo pedia
    686 px de altura numa janela de 640 px, sem scroll — o rodapé com

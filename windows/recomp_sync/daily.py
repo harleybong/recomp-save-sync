@@ -7,7 +7,7 @@ estiver desligado ou suspenso às 06:00, o sync corre uma vez no
 próximo arranque (ou ao acordar), desde que o sync diário de hoje
 ainda não tenha sido feito.
 
-Fuso horário: usa a HORA LOCAL do PC — o PC do Harley está em
+Fuso horário: usa a HORA LOCAL do PC — o PC está em
 America/Sao_Paulo, por isso as 06:00 são as 06:00 dele. Não há
 conversão de fuso horário: se o relógio do PC mudar de fuso, a hora
 do sync muda com ele. Ver README.md.
@@ -41,7 +41,7 @@ from __future__ import annotations
 import threading
 from datetime import datetime
 
-DAILY_HOUR = 6  # 06:00, hora local do PC (America/Sao_Paulo no PC do Harley)
+DAILY_HOUR = 6  # 06:00, hora local do PC (America/Sao_Paulo no PC)
 DAILY_MINUTE = 0
 
 

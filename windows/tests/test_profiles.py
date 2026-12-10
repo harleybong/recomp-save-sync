@@ -14,7 +14,7 @@ def test_windwaker_e_perfil_preconfigurado():
     assert g.android_package == "org.wwhdrecomp.app"
     assert g.pc_save_rel == "data/save/user"
     assert g.include == ["*"]
-    # wwhd.exe é o executável REAL no PC do Harley — tem de estar
+    # wwhd.exe é o executável REAL no PC — tem de estar
     # primeiro na lista (o watcher procura estes nomes no Windows).
     assert g.pc_process_names[0] == "wwhd.exe"
     assert "Wind Waker HD.exe" in g.pc_process_names

@@ -97,7 +97,7 @@ class GameProfile:
 
 
 # ---------------------------------------------------------------------------
-# Perfis pré-configurados (exemplos). O primeiro é o jogo do Harley;
+# Perfis pré-configurados (exemplos). O primeiro é o jogo principal;
 # os demais são modelos — ajuste os caminhos reais antes de ativar.
 # ---------------------------------------------------------------------------
 DEFAULT_GAMES: list[GameProfile] = [
@@ -112,9 +112,9 @@ DEFAULT_GAMES: list[GameProfile] = [
         # CORREÇÃO (2026-12-05, 0.1.6): era "files/data/save/user"
         # (copiado do PC). No port Android do GreenNaugahyde não há
         # o segmento "data/": o save real está em "files/save/user"
-        # (41 arquivos confirmados pelo Harley via USB).
+        # (41 arquivos confirmados via USB).
         android_package="org.wwhdrecomp.app",
-        # wwhd.exe é o executável REAL no PC do Harley (2026-12-05) —
+        # wwhd.exe é o executável REAL no PC (2026-12-05) —
         # tem de estar primeiro: é o nome que o watcher procura no
         # Gerenciador de Tarefas. Os outros são palpites antigos
         # (nomes prováveis do .exe) e ficam como alternativa.
@@ -218,7 +218,7 @@ def get_game(game_id: str,
 # em 2026-12-05 em quiverlauncher.com e recomphaven.com. É uma base de
 # CONSULTA (a janela "Base de recomps" mostra-a): só o Wind Waker está
 # verificado — pacote Android, caminho do save e compatibilidade do
-# save confirmados pelo Harley. Todos os outros têm android_package /
+# save confirmados. Todos os outros têm android_package /
 # android_save_path / pc_save_rel / pc_process_names a null, verified
 # false e save_compatibility "unknown": NÃO inventar valores; quando
 # alguém confirmar os dados reais de um jogo, preenche-se a entrada

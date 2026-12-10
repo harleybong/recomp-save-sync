@@ -202,6 +202,10 @@ fn spawn_show_watcher(ctx: egui::Context, visible: Arc<AtomicBool>, show_rx: mps
 /// Mostra a janela a pedido da bandeja ou da 2ª instância, a partir
 /// de uma thread que não é a da UI.
 fn show_window(ctx: &egui::Context, visible: &Arc<AtomicBool>) {
+    // Marcar primeiro: a vigia anti-pisca (`spawn_hide_watchdog`)
+    // lê este estado — se a janela aparecesse antes de ele estar
+    // a `true`, a vigia podia escondê-la outra vez.
+    visible.store(true, Ordering::SeqCst);
     // Os comandos só são aplicados dentro de um frame — e com a janela
     // escondida não há frames. Por isso a janela é mostrada primeiro
     // ao nível do Win32 (ver `show_window_native`); o `WM_PAINT` daí
@@ -212,7 +216,64 @@ fn show_window(ctx: &egui::Context, visible: &Arc<AtomicBool>) {
     ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
     ctx.request_repaint();
     show_window_native();
-    visible.store(true, Ordering::SeqCst);
+}
+
+/// Vigia anti-pisca do arranque escondido (2.0.2).
+///
+/// Causa (confirmada no eframe 0.32.3): o `EpiIntegration::post_rendering`
+/// faz `window.set_visible(true)` depois do primeiro quadro, sem olhar
+/// ao `with_visible(false)` do `ViewportBuilder` — o eframe parte do
+/// princípio de que a janela escondida é só para evitar o clarão branco
+/// do arranque. Sem isto, um arranque escondido (`--tray` ou "Iniciar
+/// minimizado") mostrava a janela na mesma.
+///
+/// A thread esconde a janela de novo ao nível do Win32 (`ShowWindow
+/// (SW_HIDE)`) mal ela aparece — sondagem de 1 ms, por isso a janela
+/// fica visível menos de um quadro (sem piscar). Sai quando o
+/// utilizador mostra a janela (`visible`), quando pedem para sair
+/// (`quit_requested`), 500 ms depois de a ter escondido uma vez, ou
+/// ao fim de 10 s. Nota: há uma corrida mínima com o "Sair" da
+/// bandeja (que mostra a janela para o `Close` poder ser aplicado) —
+/// se a vigia a esconder nesse instante, o fecho fica à espera do
+/// próximo "Abrir"; na prática a vigia já saiu nessa altura.
+pub fn spawn_hide_watchdog(visible: Arc<AtomicBool>, quit_requested: Arc<AtomicBool>) {
+    std::thread::spawn(move || {
+        use windows_sys::Win32::Foundation::HWND;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            FindWindowW, IsWindowVisible, ShowWindow, SW_HIDE,
+        };
+        let title: Vec<u16> = WINDOW_TITLE
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        let start = std::time::Instant::now();
+        let mut hwnd: HWND = unsafe { FindWindowW(std::ptr::null(), title.as_ptr()) };
+        let mut hidden_once_at: Option<std::time::Instant> = None;
+        loop {
+            if visible.load(Ordering::SeqCst) || quit_requested.load(Ordering::SeqCst) {
+                return;
+            }
+            if start.elapsed() > std::time::Duration::from_secs(10) {
+                return;
+            }
+            if let Some(t) = hidden_once_at {
+                if t.elapsed() > std::time::Duration::from_millis(500) {
+                    return;
+                }
+            }
+            if hwnd.is_null() {
+                hwnd = unsafe { FindWindowW(std::ptr::null(), title.as_ptr()) };
+            } else if !quit_requested.load(Ordering::SeqCst)
+                && unsafe { IsWindowVisible(hwnd) } != 0
+            {
+                unsafe { ShowWindow(hwnd, SW_HIDE) };
+                if hidden_once_at.is_none() {
+                    hidden_once_at = Some(std::time::Instant::now());
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    });
 }
 
 /// "Sair" da bandeja, a partir da thread: marca o pedido no estado

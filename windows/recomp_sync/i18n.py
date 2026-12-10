@@ -4,7 +4,7 @@ Módulo simples, sem dependências: dicionários PT + EN e deteção do
 idioma do sistema. A UI usa-o nas strings principais; o Registro
 técnico continua em português.
 
-Regras (decididas com o Harley):
+Regras:
 - Português continua a ser o padrão.
 - Sem escolha manual, o app segue o idioma do sistema: se o sistema
   estiver em português ou inglês, usa-o; noutro idioma, cai para

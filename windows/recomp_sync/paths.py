@@ -1,6 +1,6 @@
 """Onde vivem os dados graváveis do app — versão 1.0.1.
 
-BUG 1.0.1 (crash real no PC do Harley): o app guardava config.json,
+BUG 1.0.1 (crash real no PC): o app guardava config.json,
 store/ e save-backups/ na pasta de instalação
 (``C:\\Program Files\\Recomp Save Sync``), que um utilizador normal
 (sem administrador) NÃO pode escrever — o primeiro ``save_config``
@@ -11,7 +11,7 @@ A partir da 1.0.1 os dados graváveis vivem no diretório de dados do
 utilizador, que é sempre gravável:
 
   - Windows: ``%APPDATA%\\Recomp Save Sync``
-    (ex.: ``C:\\Users\\Harley\\AppData\\Roaming\\Recomp Save Sync``)
+    (ex.: ``C:\\Users\\Utilizador\\AppData\\Roaming\\Recomp Save Sync``)
   - macOS:   ``~/Library/Application Support/Recomp Save Sync``
   - Linux:   ``$XDG_CONFIG_HOME/recomp-save-sync`` ou
              ``~/.config/recomp-save-sync``
@@ -90,7 +90,7 @@ def remap_legacy_paths(cfg: dict, app_dir: Path, new_dir: Path) -> dict:
        eram reescritos, e um relativo escapava e punha o store fora
        do AppData;
     3. absoluto debaixo da pasta de instalação (ex.: o config.json
-       do Harley, com ``store_root`` em ``C:\\Program Files\\...``)
+       do utilizador, com ``store_root`` em ``C:\\Program Files\\...``)
        — a migração 1.0.0 -> 1.0.1.
     Caminhos absolutos fora da instalação ficam como estão.
     """

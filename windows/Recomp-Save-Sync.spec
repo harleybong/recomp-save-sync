@@ -1,7 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
 """PyInstaller spec — Recomp Save Sync (Windows, --onefile --windowed).
 
-Gerar no PC do Harley (não dá para compilar um .exe Windows nesta VM Linux):
+Gerar no PC (não dá para compilar um .exe Windows nesta VM Linux):
     pip install pyinstaller
     pyinstaller Recomp-Save-Sync.spec
 O .exe fica em dist/Recomp-Save-Sync.exe.

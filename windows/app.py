@@ -6,7 +6,7 @@ perfil pré-configurado; outros jogos são adicionados pela UI ou pelo
 `config.json` (chave ``custom_games``). A lógica de sync é a mesma para
 todos os jogos — só muda o perfil (ver ``recomp_sync/profiles.py``).
 
-Gatilhos de sync (correção do Harley, 2026-12-05) — NUNCA sincronizar
+Gatilhos de sync (correção de 2026-12-05) — NUNCA sincronizar
 com o jogo aberto/rodando, e NUNCA sincronizar ao abrir o app ou o jogo:
   1. Jogo FECHOU (watcher) ............ pasta do jogo -> store
   2. Arquivo novo/alterado no save ... reconciler, com debounce de 5 s
@@ -17,7 +17,7 @@ com o jogo aberto/rodando, e NUNCA sincronizar ao abrir o app ou o jogo:
   Manual: botão "Sincronizar agora" — recusado se o jogo estiver aberto.
 
 Sync diário (1.0): todos os dias às 06:00, hora local do PC
-(America/Sao_Paulo no PC do Harley), um sync normal de todos os jogos
+(America/Sao_Paulo no PC), um sync normal de todos os jogos
 ativados — ver `recomp_sync/daily.py`. Se o PC estiver desligado às
 06:00, corre no próximo arranque. Checkbox "Sync diário às 06:00" no
 cabeçalho; sem popup às 6 da manhã, só fica no Registro. Se às 06:00
@@ -133,7 +133,7 @@ def _app_dir() -> Path:
     que é apagada ao sair.
 
     ATENÇÃO (1.0.1): esta pasta é SÓ DE LEITURA — em Program Files um
-    utilizador normal não pode escrever nela (foi o crash do Harley:
+    utilizador normal não pode escrever nela (foi o crash:
     ``PermissionError: config.json`` em ``C:\\Program Files\\``).
     Os dados graváveis (config.json, store/, save-backups/) vivem em
     DATA_DIR (ver recomp_sync/paths.py), nunca aqui.
@@ -222,7 +222,7 @@ class App:
         self.save_error: str = ""
         # Migração 1.0.1: dados antigos na pasta de instalação (Program
         # Files) são copiados para %APPDATA% antes de ler a config —
-        # o token, os jogos e os marcadores do sync inicial do Harley
+        # o token, os jogos e os marcadores do sync inicial
         # têm de sobreviver à atualização (ver recomp_sync/paths.py).
         # O log_q já existe, por isso a migração pode registar-se.
         try:
@@ -524,7 +524,7 @@ class App:
         escrita (1.0.1): se a pasta não for gravável (ex.: Program
         Files numa instalação antiga), regista o erro no Registro e
         guarda-o em ``save_error`` em vez de lançar PermissionError
-        — o crash do Harley era exatamente este ``save()`` sem rede.
+        — o crash era exatamente este ``save()`` sem rede.
         """
         try:
             save_config(self.config_path, self.cfg)
@@ -1110,7 +1110,7 @@ def initial_button(enabled: bool, configured: bool, status: str,
                    lang: str = "pt") -> tuple[str, bool]:
     """Texto e estado do botão do cartão por estado do sync inicial.
 
-    Função pura (testável sem GUI) — a regra que o Harley viu falhar:
+    Função pura (testável sem GUI) — a regra que falhou:
     - por escolher ("pending"): "Escolher origem do primeiro sync";
     - à espera, origem PC: "Sincronizar agora (origem: PC)" — executa
       o sync inicial forçado, não reabre o seletor;
@@ -1211,7 +1211,7 @@ def _initial_sync_dialog(parent, profile_name: str,
     num backup com timestamp antes de ser substituído. Depois desta
     escolha, os syncs voltam à regra normal (mais recente por mtime).
 
-    Correção (2026-12-05, botão "morto" reportado pelo Harley): o
+    Correção (2026-12-05, botão "morto" reportado): o
     diálogo usa grab_set + wait_window; se o grab falhar ou o diálogo
     abrir atrás da janela principal, o utilizador não vê nada e a
     janela principal fica bloqueada — parece que o botão não fez
@@ -1300,7 +1300,7 @@ def _game_dialog(parent, title: str, profile: GameProfile | None,
                 game_folder: str = "", lang: str = "pt") -> dict | None:
     """Adicionar/editar um perfil — secções Jogo / PC / Android.
 
-    Correções (2026-12-05, bugs reportados pelo Harley):
+    Correções (2026-12-05, bugs reportados):
     1. Salvar invisível: o diálogo tinha 520x640 fixos e o conteúdo pedia
        686 px de altura, sem scroll — o rodapé com Cancelar/Salvar caía
        para fora da janela. Agora o rodapé é empacotado PRIMEIRO, fixo em

@@ -1,6 +1,6 @@
 """Testes da correção do impasse do sync inicial (2026-12-05).
 
-O Harley escolheu a origem "celular" e os dois lados ficaram à espera
+A origem "celular" foi escolhida e os dois lados ficaram à espera
 um do outro sem nenhum botão "Sincronizar agora": no PC o botão dizia
 "Escolher origem do primeiro sync" (a escolha já estava feita) e no
 celular "ESCOLHER ORIGEM" (idem). Pior: ao tocar no botão do celular

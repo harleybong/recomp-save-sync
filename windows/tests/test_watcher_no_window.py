@@ -1,6 +1,6 @@
 """O watcher não pode abrir janela de cmd no Windows.
 
-Regressão do bug relatado pelo Harley em 2026-12-05: a janela de cmd
+Regressão do bug relatado em 2026-12-05: a janela de cmd
 aparecia com muita frequência. Causa: `is_process_running` corria
 `tasklist` via subprocess a cada poll (2 s) sem CREATE_NO_WINDOW,
 e o Windows abria/piscava uma consola a cada chamada. O fix prefere

@@ -371,6 +371,11 @@ pub struct UiApp {
     /// Partilhado com a thread da bandeja, que o põe a `true` ao
     /// mostrar a janela — o `update()` não corre com ela escondida.
     visible: Arc<AtomicBool>,
+    /// Arranque escondido (`--tray` ou "Iniciar minimizado"): a
+    /// janela nasceu escondida e ainda ninguém a mostrou — o
+    /// `update()` volta a escondê-la se o eframe a mostrar (ver
+    /// `spawn_hide_watchdog` em `ui_tray.rs`).
+    started_hidden: bool,
     /// `true` quando "Sair" foi pedido (bandeja) — aí o X fecha mesmo.
     /// Partilhado com a thread da bandeja pelo mesmo motivo.
     quit_requested: Arc<AtomicBool>,
@@ -433,6 +438,7 @@ impl UiApp {
         tray: Option<Tray>,
         quit_requested: Arc<AtomicBool>,
         visible: Arc<AtomicBool>,
+        started_hidden: bool,
     ) -> Self {
         // `applied_theme` vazio de propósito: o primeiro `update()`
         // aplica os visuals do tema guardado na config.
@@ -450,6 +456,7 @@ impl UiApp {
             covers: HashMap::new(),
             tray,
             visible,
+            started_hidden,
             quit_requested,
             initial_pending: None,
             export_result: Arc::new(Mutex::new(None)),
@@ -2820,6 +2827,13 @@ impl eframe::App for UiApp {
                 }
             }
         }
+        // Arranque escondido (2.0.2): rede de segurança da vigia —
+        // se o eframe mostrou a janela no primeiro quadro e a vigia
+        // não a escondeu, volta a escondê-la aqui; quando o
+        // utilizador a mostrar (`visible`), isto deixa de correr.
+        if self.started_hidden && !self.visible.load(Ordering::SeqCst) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+        }
         // Capas dos cartões: o catálogo Recompa (cache 24 h, rede
         // só se estiver velho) carrega em segundo plano no primeiro
         // frame — sem ele não há URL de capa para os jogos já
@@ -2914,10 +2928,13 @@ impl eframe::App for UiApp {
 
 impl UiApp {
     fn show_window(&mut self, ctx: &egui::Context) {
+        // Marcar primeiro: a vigia anti-pisca (`spawn_hide_watchdog`)
+        // lê este estado — se a janela aparecesse antes de ele estar
+        // a `true`, a vigia podia escondê-la outra vez.
+        self.visible.store(true, Ordering::SeqCst);
         ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
         ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
-        self.visible.store(true, Ordering::SeqCst);
     }
 }
 
@@ -2943,6 +2960,15 @@ pub fn run_gui(
             let ctx = cc.egui_ctx.clone();
             let quit_requested = Arc::new(AtomicBool::new(false));
             let visible = Arc::new(AtomicBool::new(!start_hidden));
+            // Arranque escondido (2.0.2): o eframe mostra a janela à
+            // força depois do primeiro quadro — a vigia esconde-a de
+            // novo mal ela aparece, sem piscar.
+            if start_hidden {
+                crate::ui_tray::spawn_hide_watchdog(
+                    Arc::clone(&visible),
+                    Arc::clone(&quit_requested),
+                );
+            }
             let tray = Tray::build(
                 &tr,
                 ctx,
@@ -2957,6 +2983,7 @@ pub fn run_gui(
                 tray,
                 quit_requested,
                 visible,
+                start_hidden,
             )))
         }),
     )
