@@ -1,0 +1,67 @@
+# Recomp Save Sync 2.0 (Rust) — validação no GitHub Actions
+#
+# O Rust NÃO é compilado localmente (regra do projeto): é o Actions que
+# valida. Este workflow corre a cada push na branch `rust-rewrite`:
+#   - `cargo fmt --check` (formatação)
+#   - `cargo clippy -- -D warnings` (lint)
+#   - `cargo test` (testes unitários + integração)
+# em Windows e Ubuntu — o app é Windows, mas o núcleo é portátil e os
+# testes têm de passar nos dois.
+#
+# O job `windows` do `build.yml` (PyInstaller, 1.1.x) não é tocado:
+# este workflow só valida o Rust e não publica nada.
+
+name: Rust (2.0)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - rust-rewrite
+    paths:
+      - "rust/**"
+      - ".github/workflows/rust.yml"
+  pull_request:
+    branches:
+      - rust-rewrite
+    paths:
+      - "rust/**"
+      - ".github/workflows/rust.yml"
+
+jobs:
+  rust:
+    name: Rust (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar Rust (stable)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Cache do cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('rust/**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+
+      - name: Formatação
+        run: cargo fmt --all -- --check
+        working-directory: rust
+
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
+        working-directory: rust
+
+      - name: Testes
+        run: cargo test
+        working-directory: rust
