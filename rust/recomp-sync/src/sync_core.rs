@@ -54,11 +54,15 @@ impl FileEntry {
     }
 }
 
-/// SHA-256 de um arquivo, lido em blocos de 1 MiB (igual ao Python).
+/// SHA-256 de um arquivo, lido em blocos de 64 KiB. O bloco era de
+/// 1 MiB na pilha (como no Python), mas inicializar 1 MiB a zeros a
+/// cada arquivo custava mais do que o hash dos saves pequenos, que
+/// são o caso comum; 64 KiB mantém as leituras grandes rápidas e
+/// usa pouca pilha nas threads do Android (JNI).
 pub fn sha256_of(path: &Path) -> io::Result<String> {
     let mut file = fs::File::open(path)?;
     let mut hasher = Sha256::new();
-    let mut buf = [0u8; 1024 * 1024];
+    let mut buf = [0u8; 64 * 1024];
     loop {
         use io::Read;
         let n = file.read(&mut buf)?;

@@ -6,3 +6,15 @@
 # dentro de cada crate: sem ele o `cargo` não encontra o manifesto.
 members = ["recomp-sync", "recomp-sync-android"]
 resolver = "2"
+
+# Perfil release (otimização de 2026-12-11, pendência 54 do Espaço):
+# LTO completo e uma só unidade de codegen deixam o otimizador ver o
+# programa inteiro, o que encolhe o exe do Windows e o .so do Android
+# e pode acelerar um pouco os caminhos quentes; strip remove os
+# símbolos do binário final. Sem panic = "abort", para o
+# comportamento em erro continuar exatamente o mesmo. O custo é só
+# tempo de compilação no CI.
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = true
