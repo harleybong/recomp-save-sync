@@ -30,6 +30,11 @@
   <img src="screenshots/windows-claro.png" width="420" alt="Recomp Save Sync no Windows, tema claro">
 </p>
 
+<p align="center">
+  <img src="screenshots/android-inicio.jpg" width="260" alt="Recomp Save Sync no Android, tela inicial">
+  <img src="screenshots/android-configuracoes.jpg" width="260" alt="Recomp Save Sync no Android, tela de configurações">
+</p>
+
 ## O que você ganha
 
 <table>
