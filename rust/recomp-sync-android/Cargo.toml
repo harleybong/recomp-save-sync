@@ -1,6 +1,6 @@
 [package]
 name = "recomp-sync-android"
-version = "2.0.2"
+version = "2.0.3"
 edition = "2021"
 description = "Recomp Save Sync 2.0 — núcleo de sync do Android em Rust via NDK (ponte JNI; a UI continua Kotlin)"
 license = "MIT"

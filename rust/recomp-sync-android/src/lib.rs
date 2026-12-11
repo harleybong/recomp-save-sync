@@ -148,7 +148,7 @@ pub extern "system" fn Java_com_recompsavesync_sync_RustCore_globMatch(
     }
 }
 
-/// Versão do núcleo (2.0.2 — a do pacote `recomp-sync`).
+/// Versão do núcleo (2.0.3 — a do pacote `recomp-sync`).
 #[no_mangle]
 pub extern "system" fn Java_com_recompsavesync_sync_RustCore_version(
     env: JNIEnv,

@@ -1,10 +1,10 @@
-; Inno Setup — Recomp Save Sync 2.0.2 (Windows, Rust)
+; Inno Setup — Recomp Save Sync 2.0.3 (Windows, Rust)
 ;
 ; Compilar no GitHub Actions (workflow .github/workflows/rust.yml,
 ; job build-windows): depois do `cargo build --release -p recomp-sync`,
 ; o job instala o Inno Setup e corre
 ;   ISCC.exe rust/installer/Recomp-Save-Sync.iss
-; O instalador sai em rust/installer-output\Recomp-Save-Sync-Setup-2.0.2.exe
+; O instalador sai em rust/installer-output\Recomp-Save-Sync-Setup-2.0.3.exe
 ; e é publicado como artefato (recomp-sync-windows-setup).
 ; Localmente, com o Inno Setup instalado e o .exe já gerado:
 ;   ISCC.exe rust\installer\Recomp-Save-Sync.iss
@@ -57,7 +57,7 @@
 ;     save-backups/, config.json.bak.*) fica.
 ;   - MIGRAÇÃO da 1.1.x: o AppId é o MESMO da 1.1.x, por isso instalar
 ;     a 2.0 por cima da 1.1.x é uma atualização normal (e a versão
-;     2.0.2 é maior que qualquer 1.1.x, por isso o bloqueio de
+;     2.0.3 é maior que qualquer 1.1.x, por isso o bloqueio de
 ;     downgrade não dispara). Os dados no AppData são os mesmos e o
 ;     app Rust lê-os no mesmo formato — ver
 ;     rust/recomp-sync/src/paths.rs (migrate_legacy_data).
@@ -70,10 +70,10 @@
 ;       em %APPDATA%\Recomp Save Sync (config, saves, backups)
 ;       NÃO são apagados na desinstalação — ver acima.
 ;   (b) Instalar a nova versão mantendo as configurações — o
-;       comportamento de atualização de sempre: instala a 2.0.2 na
+;       comportamento de atualização de sempre: instala a 2.0.3 na
 ;       mesma pasta, config.json preservado (com o backup de
 ;       precaução config.json.bak.<data-hora>).
-;   (c) Instalação limpa — instala a 2.0.2 do zero e APAGA o
+;   (c) Instalação limpa — instala a 2.0.3 do zero e APAGA o
 ;       config.json (configuração e lista de jogos). Os saves em
 ;       store/ e os backups (save-backups/ e os config.json.bak.*)
 ;       são MANTIDOS. Como o config.json guarda o token, depois de
@@ -82,9 +82,9 @@
 ;       feito — a configuração antiga fica guardada num
 ;       config.json.bak.<data-hora>.
 ;   (d) Reparar a instalação atual — reinstala os ficheiros da
-;       2.0.2 por cima da instalação atual, mantendo o config.json.
+;       2.0.3 por cima da instalação atual, mantendo o config.json.
 ;       Serve para quando o app não abre ou faltam ficheiros, e
-;       funciona mesmo que a versão instalada já seja a 2.0.2 (o
+;       funciona mesmo que a versão instalada já seja a 2.0.3 (o
 ;       bloqueio de downgrade não impede o reparo da mesma versão).
 ;   - Deteção: a chave de desinstalação do AppId (registo) + o
 ;     .exe na pasta instalada (InstallLocation). Se o registo existir
@@ -129,7 +129,7 @@
 ; desmarcá-la lá apaga a entrada criada aqui.
 
 #define MyAppName "Recomp Save Sync"
-#define MyAppVersion "2.0.2"
+#define MyAppVersion "2.0.3"
 #define MyAppPublisher "Recomp Save Sync"
 #define MyAppExeName "recomp-sync.exe"
 
@@ -154,7 +154,7 @@ CloseApplications=yes
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin
 OutputDir=installer-output
-OutputBaseFilename=Recomp-Save-Sync-Setup-2.0.2
+OutputBaseFilename=Recomp-Save-Sync-Setup-2.0.3
 SetupIconFile=
 Compression=lzma2
 SolidCompression=yes

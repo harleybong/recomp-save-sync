@@ -75,6 +75,11 @@ Em todo sync: backup com data e hora antes de sobrescrever, comparação por SHA
 
 [**Baixar a versão mais recente**](https://github.com/harleybong/recomp-save-sync/releases/latest) — APK para Android e instalador para Windows. O app avisa quando sai uma atualização nova e atualiza sem perder seus dados.
 
+## Novidades na 2.0.3
+
+- Versão de otimização: o app ficou mais leve no PC e no celular, com arquivos de instalação menores e um pouco mais de velocidade.
+- Menor uso de memória no cálculo que compara os saves.
+
 ## Novidades na 2.0.2
 
 - Correção do “Iniciar minimizado” no Windows: o app agora abre escondido na bandeja sem piscar a janela — antes, a janela aparecia sempre no arranque, mesmo com a opção ligada ou pelo arranque com o Windows.
