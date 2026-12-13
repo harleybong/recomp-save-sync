@@ -43,11 +43,11 @@ pub fn safe_rel(rel: &str) -> Option<String> {
     if rel.split(['/', '\\']).any(|part| part == "..") {
         return None;
     }
-    Some(if rel.contains('\\') {
-        rel.replace('\\', "/")
+    if rel.contains('\\') {
+        Some(rel.replace('\\', "/"))
     } else {
-        rel.to_string()
-    })
+        Some(rel.to_string())
+    }
 }
 
 fn now_secs() -> f64 {

@@ -85,13 +85,14 @@ fn is_process_running_tasklist(wanted: &[String]) -> bool {
     // lados (`wanted` já vem em minúsculas).
     for line in text.lines() {
         let first = line.split(',').next().unwrap_or("").trim_matches('"');
-        if wanted.iter().any(|w| {
+        let matches = wanted.iter().any(|w| {
             if w.is_ascii() && first.is_ascii() {
                 w.eq_ignore_ascii_case(first)
             } else {
                 w == &first.to_lowercase()
             }
-        }) {
+        });
+        if matches {
             return true;
         }
     }
@@ -183,7 +184,8 @@ impl GameWatcher {
         on_event: WatcherEventFn,
         initial_mode: InitialModeFn,
     ) -> Arc<Self> {
-        let process_names_lower = process_names.iter().map(|n| n.to_lowercase()).collect();
+        let process_names_lower: Vec<String> =
+            process_names.iter().map(|n| n.to_lowercase()).collect();
         Arc::new(GameWatcher {
             game_id,
             game_folder,

@@ -66,7 +66,11 @@ pub fn norm(text: &str) -> String {
 /// strings por port era o custo dominante dessa procura.
 fn norm_eq(text: &str, normalized: &str) -> bool {
     let mut want = normalized.chars();
-    for c in text.chars().flat_map(|c| c.to_lowercase()).filter(|c| c.is_ascii_alphanumeric()) {
+    for c in text
+        .chars()
+        .flat_map(|c| c.to_lowercase())
+        .filter(|c| c.is_ascii_alphanumeric())
+    {
         if want.next() != Some(c) {
             return false;
         }

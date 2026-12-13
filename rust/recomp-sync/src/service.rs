@@ -472,7 +472,10 @@ impl Service {
         let all_profiles = profiles::all_games(&cfg.custom_games);
         let mut out = Vec::with_capacity(cfg.games.len());
         for entry in &cfg.games {
-            if let Some(profile) = all_profiles.iter().find(|g| g.game_id == entry.game_id) {
+            if let Some(profile) = all_profiles
+                .iter()
+                .find(|g| g.game_id == entry.game_id)
+            {
                 out.push(ResolvedEntry {
                     entry: entry.clone(),
                     profile: profile.clone(),
