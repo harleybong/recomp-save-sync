@@ -466,12 +466,16 @@ impl Service {
     /// Config de cada jogo (pasta + ativado), com o perfil resolvido.
     pub fn game_entries(&self) -> Vec<ResolvedEntry> {
         let cfg = self.config_snapshot();
-        let mut out = Vec::new();
+        // Resolver os perfis uma só vez: `get_game` por entrada
+        // reconstruía os perfis padrão e relia os personalizados
+        // a cada jogo, e esta lista é montada a cada frame da UI.
+        let all_profiles = profiles::all_games(&cfg.custom_games);
+        let mut out = Vec::with_capacity(cfg.games.len());
         for entry in &cfg.games {
-            if let Some(profile) = profiles::get_game(&entry.game_id, &cfg.custom_games) {
+            if let Some(profile) = all_profiles.iter().find(|g| g.game_id == entry.game_id) {
                 out.push(ResolvedEntry {
                     entry: entry.clone(),
-                    profile,
+                    profile: profile.clone(),
                 });
             }
         }

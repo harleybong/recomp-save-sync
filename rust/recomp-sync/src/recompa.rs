@@ -190,7 +190,7 @@ pub fn parse(text: &str) -> Option<Loaded> {
         .filter(|s| !s.is_empty())
         .map(|s| s.to_string());
     let arr = root.get("ports")?.as_array()?;
-    let mut ports = Vec::new();
+    let mut ports = Vec::with_capacity(arr.len());
     for o in arr {
         let Some(id) = o
             .get("id")

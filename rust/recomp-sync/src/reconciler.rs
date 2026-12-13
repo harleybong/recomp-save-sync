@@ -40,34 +40,37 @@ pub fn fingerprint(folder: &Path, include: Option<&[String]>) -> HashMap<String,
             .map(|l| l.is_empty() || (l.len() == 1 && l[0] == "*"))
             .unwrap_or(true);
     let mut stack = vec![folder.to_path_buf()];
-    let mut files: Vec<PathBuf> = Vec::new();
+    let mut files: Vec<(PathBuf, std::fs::Metadata)> = Vec::new();
     while let Some(dir) = stack.pop() {
         let Ok(rd) = std::fs::read_dir(&dir) else {
             continue;
         };
-        let mut entries: Vec<_> = rd.flatten().collect();
-        entries.sort_by_key(|e| e.path());
-        for e in entries {
+        for e in rd.flatten() {
             let p = e.path();
-            if p.is_dir() {
+            // Um só `metadata` por entrada, seguindo ligações
+            // simbólicas como `is_dir` e `is_file` faziam. Antes
+            // eram até três consultas ao disco por arquivo, a cada
+            // poll de 5 s. Sem ordenar: o resultado é um mapa.
+            let Ok(md) = std::fs::metadata(&p) else {
+                continue;
+            };
+            if md.is_dir() {
                 stack.push(p);
-            } else if p.is_file() {
-                files.push(p);
+            } else if md.is_file() {
+                files.push((p, md));
             }
         }
     }
-    files.sort();
-    for p in files {
-        let Ok(md) = std::fs::metadata(&p) else {
-            continue;
-        };
-        if !md.is_file() {
-            continue;
-        }
+    for (p, md) in files {
         let Ok(rel) = p.strip_prefix(folder) else {
             continue;
         };
-        let rel = rel.to_string_lossy().replace('\\', "/");
+        let rel_lossy = rel.to_string_lossy();
+        let rel = if rel_lossy.contains('\\') {
+            rel_lossy.replace('\\', "/")
+        } else {
+            rel_lossy.into_owned()
+        };
         if !match_all && !sync_core::matches_include(&rel, include) {
             continue;
         }

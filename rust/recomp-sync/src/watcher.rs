@@ -40,20 +40,26 @@ use crate::sync_core;
 /// `wwhd.exe` casar com `wwhd.exe.bak`).
 pub fn is_process_running(names: &[String]) -> bool {
     let wanted: Vec<String> = names.iter().map(|n| n.to_lowercase()).collect();
+    is_process_running_lower(&wanted)
+}
+
+/// Como `is_process_running`, com os nomes já em minúsculas. O
+/// watcher guarda essa lista pronta e não a refaz a cada poll.
+fn is_process_running_lower(wanted: &[String]) -> bool {
     if wanted.is_empty() {
         return false;
     }
     #[cfg(windows)]
     {
-        is_process_running_tasklist(&wanted)
+        is_process_running_tasklist(wanted)
     }
     #[cfg(target_os = "linux")]
     {
-        is_process_running_proc(&wanted)
+        is_process_running_proc(wanted)
     }
     #[cfg(not(any(windows, target_os = "linux")))]
     {
-        is_process_running_pgrep(&wanted)
+        is_process_running_pgrep(wanted)
     }
 }
 
@@ -70,12 +76,22 @@ fn is_process_running_tasklist(wanted: &[String]) -> bool {
     let Ok(out) = out else {
         return false;
     };
-    let text = String::from_utf8_lossy(&out.stdout).to_lowercase();
+    let text = String::from_utf8_lossy(&out.stdout);
     // O CSV do tasklist traz o nome do processo entre aspas no início
-    // de cada linha: `"wwhd.exe","1234",...`.
+    // de cada linha: `"wwhd.exe","1234",...`. Comparar sem baixar a
+    // saída inteira para minúsculas a cada poll: nomes só com ASCII
+    // comparam sem caixa direto, e qualquer nome com caractere fora
+    // do ASCII cai na comparação antiga, com minúsculas dos dois
+    // lados (`wanted` já vem em minúsculas).
     for line in text.lines() {
         let first = line.split(',').next().unwrap_or("").trim_matches('"');
-        if wanted.iter().any(|w| w == first) {
+        if wanted.iter().any(|w| {
+            if w.is_ascii() && first.is_ascii() {
+                w.eq_ignore_ascii_case(first)
+            } else {
+                w == &first.to_lowercase()
+            }
+        }) {
             return true;
         }
     }
@@ -143,6 +159,7 @@ pub struct GameWatcher {
     pub store_dir: PathBuf,
     pub backup_root: PathBuf,
     pub process_names: Vec<String>,
+    process_names_lower: Vec<String>,
     pub poll_s: Duration,
     pub include: Option<Vec<String>>,
     pub log: LogFn,
@@ -166,12 +183,14 @@ impl GameWatcher {
         on_event: WatcherEventFn,
         initial_mode: InitialModeFn,
     ) -> Arc<Self> {
+        let process_names_lower = process_names.iter().map(|n| n.to_lowercase()).collect();
         Arc::new(GameWatcher {
             game_id,
             game_folder,
             store_dir,
             backup_root,
             process_names,
+            process_names_lower,
             poll_s,
             include,
             log,
@@ -252,7 +271,7 @@ impl GameWatcher {
 
     /// Uma iteração. Devolve `"started"` / `"stopped"` / `"awaiting"` / `None`.
     pub fn poll_once(&self) -> Option<String> {
-        let now = is_process_running(&self.process_names);
+        let now = is_process_running_lower(&self.process_names_lower);
         let mut running = self.running.lock().unwrap();
         if now && !*running {
             *running = true;

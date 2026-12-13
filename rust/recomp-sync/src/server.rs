@@ -40,11 +40,14 @@ pub fn safe_rel(rel: &str) -> Option<String> {
     if rel.is_empty() || rel.starts_with('/') || rel.starts_with('\\') {
         return None;
     }
-    let parts: Vec<&str> = rel.split(['/', '\\']).collect();
-    if parts.contains(&"..") {
+    if rel.split(['/', '\\']).any(|part| part == "..") {
         return None;
     }
-    Some(rel.replace('\\', "/"))
+    Some(if rel.contains('\\') {
+        rel.replace('\\', "/")
+    } else {
+        rel.to_string()
+    })
 }
 
 fn now_secs() -> f64 {
@@ -55,8 +58,8 @@ fn now_secs() -> f64 {
 }
 
 fn json_response(code: u16, obj: &serde_json::Value) -> Response<std::io::Cursor<Vec<u8>>> {
-    let body = serde_json::to_string(obj).unwrap_or_else(|_| "{}".to_string());
-    Response::from_string(body)
+    let body = serde_json::to_vec(obj).unwrap_or_else(|_| b"{}".to_vec());
+    Response::from_data(body)
         .with_status_code(code)
         .with_header(Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]).unwrap())
 }

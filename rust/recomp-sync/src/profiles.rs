@@ -167,7 +167,7 @@ pub fn default_games() -> Vec<GameProfile> {
 pub fn all_games(custom_games: &[serde_json::Value]) -> Vec<GameProfile> {
     let mut games: Vec<GameProfile> = default_games();
     for d in custom_games {
-        let Ok(g) = serde_json::from_value::<GameProfile>(d.clone()) else {
+        let Ok(g) = GameProfile::deserialize(d) else {
             continue;
         };
         if g.game_id.is_empty() {
@@ -220,10 +220,10 @@ pub fn load_recomps(path: Option<&Path>) -> Vec<serde_json::Value> {
     let Ok(data) = serde_json::from_str::<serde_json::Value>(&text) else {
         return Vec::new();
     };
-    let Some(list) = data.as_array() else {
+    let serde_json::Value::Array(list) = data else {
         return Vec::new();
     };
-    list.iter()
+    list.into_iter()
         .filter(|e| {
             e.is_object()
                 && e.get("id")
@@ -231,7 +231,6 @@ pub fn load_recomps(path: Option<&Path>) -> Vec<serde_json::Value> {
                     .map(|s| !s.is_empty())
                     .unwrap_or(false)
         })
-        .cloned()
         .collect()
 }
 

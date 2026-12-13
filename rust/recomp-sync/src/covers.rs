@@ -52,10 +52,26 @@ pub fn cache_path_for_url(url: &str) -> PathBuf {
 /// Normalização de nomes para a pesquisa (`_norm` do Python):
 /// minúsculas, só `[a-z0-9]` — o resto cai fora.
 pub fn norm(text: &str) -> String {
-    text.to_lowercase()
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric())
-        .collect()
+    let mut out = String::with_capacity(text.len());
+    out.extend(
+        text.chars()
+            .flat_map(|c| c.to_lowercase())
+            .filter(|c| c.is_ascii_alphanumeric()),
+    );
+    out
+}
+
+/// `norm(text) == normalized` sem montar a string normalizada.
+/// A procura por nome passa pelo catálogo inteiro, e montar duas
+/// strings por port era o custo dominante dessa procura.
+fn norm_eq(text: &str, normalized: &str) -> bool {
+    let mut want = normalized.chars();
+    for c in text.chars().flat_map(|c| c.to_lowercase()).filter(|c| c.is_ascii_alphanumeric()) {
+        if want.next() != Some(c) {
+            return false;
+        }
+    }
+    want.next().is_none()
 }
 
 /// URL da capa de um jogo já configurado, a partir do catálogo.
@@ -96,7 +112,7 @@ pub fn cover_url_for_profile(profile: &GameProfile, catalog: &recompa::Loaded) -
         if let Some(port) = catalog
             .ports
             .iter()
-            .find(|p| norm(&p.name) == name || norm(&p.game) == name)
+            .find(|p| norm_eq(&p.name, &name) || norm_eq(&p.game, &name))
         {
             if let Some(url) = non_empty_cover(port) {
                 return Some(url);

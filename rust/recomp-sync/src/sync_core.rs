@@ -205,6 +205,27 @@ fn glob_match(pattern: &[char], text: &[char]) -> bool {
 /// como no Python em Windows via `fnmatch.fnmatch` — ver nota no
 /// `matches_include`).
 pub fn fnmatch_case(pattern: &str, text: &str) -> bool {
+    // Atalhos sem alocação para os padrões comuns. O resultado é o
+    // mesmo do `glob_match`: `*` casa com qualquer texto, padrão sem
+    // metacaracteres só casa consigo mesmo, `*` inicial com resto
+    // literal é um sufixo e `*` final com início literal é um prefixo.
+    if pattern == "*" {
+        return true;
+    }
+    let has_meta = |s: &str| s.bytes().any(|b| matches!(b, b'*' | b'?' | b'['));
+    if !has_meta(pattern) {
+        return pattern == text;
+    }
+    if let Some(suffix) = pattern.strip_prefix('*') {
+        if !has_meta(suffix) {
+            return text.ends_with(suffix);
+        }
+    }
+    if let Some(prefix) = pattern.strip_suffix('*') {
+        if !has_meta(prefix) {
+            return text.starts_with(prefix);
+        }
+    }
     let p: Vec<char> = pattern.chars().collect();
     let t: Vec<char> = text.chars().collect();
     glob_match(&p, &t)
@@ -256,12 +277,7 @@ pub fn scan_folder(folder: &Path, include: Option<&[String]>) -> HashMap<String,
         let Ok(entries) = fs::read_dir(&dir) else {
             continue;
         };
-        let mut entries: Vec<_> = entries.flatten().collect();
-        // Ordem estável (o Python usa `sorted(rglob)`).
-        entries.sort_by_key(|e| e.path());
-        for entry in entries {
-            let path = entry.path();
-            let name = entry.file_name().to_string_lossy().into_owned();
+        for entry in entries.flatten() {
             let Ok(ft) = entry.file_type() else {
                 continue;
             };
@@ -269,16 +285,17 @@ pub fn scan_folder(folder: &Path, include: Option<&[String]>) -> HashMap<String,
                 // Desce-se também em pastas ocultas: o Python faz
                 // `rglob("*")` e só salta o item cujo NOME começa com
                 // `.` — um arquivo dentro de uma pasta oculta entra.
-                stack.push(path);
+                stack.push(entry.path());
             } else if ft.is_file() {
-                if name.starts_with('.') {
+                if entry.file_name().to_string_lossy().starts_with('.') {
                     continue;
                 }
-                files.push(path);
+                files.push(entry.path());
             }
         }
     }
-    files.sort();
+    // Sem ordenar aqui: o resultado é um mapa por caminho relativo e
+    // quem precisa de ordem ordena depois (`manifest`, planos).
     for p in files {
         let Ok(md) = fs::metadata(&p) else {
             continue;
@@ -289,7 +306,12 @@ pub fn scan_folder(folder: &Path, include: Option<&[String]>) -> HashMap<String,
         let Ok(rel) = p.strip_prefix(folder) else {
             continue;
         };
-        let rel = rel.to_string_lossy().replace('\\', "/");
+        let rel_lossy = rel.to_string_lossy();
+        let rel = if rel_lossy.contains('\\') {
+            rel_lossy.replace('\\', "/")
+        } else {
+            rel_lossy.into_owned()
+        };
         if !match_all && !matches_include(&rel, include) {
             continue;
         }
@@ -311,7 +333,7 @@ pub fn scan_folder(folder: &Path, include: Option<&[String]>) -> HashMap<String,
 /// Manifesto de uma pasta: lista de `FileEntry` (ordem de varredura).
 pub fn manifest(folder: &Path, include: Option<&[String]>) -> Vec<FileEntry> {
     let mut entries: Vec<FileEntry> = scan_folder(folder, include).into_values().collect();
-    entries.sort_by(|a, b| a.rel.cmp(&b.rel));
+    entries.sort_unstable_by(|a, b| a.rel.cmp(&b.rel));
     entries
 }
 
@@ -432,7 +454,7 @@ pub fn force_copy_folder(
     }
     let mut changed: Vec<String> = Vec::new();
     let mut rels: Vec<&String> = entries.keys().collect();
-    rels.sort();
+    rels.sort_unstable();
     for rel in rels {
         let src = src_folder.join(rel);
         let dest = dst_folder.join(rel);
@@ -478,7 +500,7 @@ pub fn plan_sync(
 ) -> SyncPlan {
     let mut plan = SyncPlan::default();
     let mut rels: Vec<&String> = local.keys().chain(remote.keys()).collect();
-    rels.sort();
+    rels.sort_unstable();
     rels.dedup();
     for rel in rels {
         let a = local.get(rel);
@@ -590,7 +612,7 @@ pub fn plan_sync_lazy(
         .chain(remote.keys())
         .filter(|rel| matches_include(rel, include))
         .collect();
-    rels.sort();
+    rels.sort_unstable();
     rels.dedup();
     for rel in rels {
         let a = local.get(rel);
