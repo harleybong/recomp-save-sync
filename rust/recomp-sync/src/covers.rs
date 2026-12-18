@@ -220,6 +220,7 @@ mod tests {
             cover_url: cover.map(|s| s.to_string()),
             verified: false,
             local_game_id: local_game_id.map(|s| s.to_string()),
+            search_text: crate::recompa::make_search_text(name, name, id, pkg),
         }
     }
 
@@ -243,6 +244,7 @@ mod tests {
             ports,
             source: Source::Embedded,
             generated_at: None,
+            generation: 0,
         }
     }
 

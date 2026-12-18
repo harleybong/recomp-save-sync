@@ -5,6 +5,9 @@ import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.text.Normalizer
+import java.util.Locale
+import java.util.Properties
 
 /** Catálogo de jogos recompilados do Recompa (1.1.0).
  *
@@ -61,9 +64,35 @@ object RecompaCatalog {
         /** Id do jogo na nossa base (`recomps.json` / perfis), se
          *  houver correspondência pelo pacote Android. */
         val localGameId: String?,
-    )
+    ) {
+        /** Texto de busca pronto, sem acentos e em minusculas:
+         *  nome, jogo, id e pacote. Calculado uma vez no
+         *  carregamento, em segundo plano, para cada tecla nao
+         *  normalizar os cerca de 818 ports de novo. */
+        val searchText: String = normalizeSearch(
+            name + "\n" + game + "\n" + id + "\n" + (androidPackage ?: ""))
+    }
 
     data class Loaded(val ports: List<Port>, val source: Source, val generatedAt: String?)
+
+    private val ACCENTS = Regex("\\p{Mn}+")
+
+    /** Normalizacao da busca, com a regex de acentos compilada
+     *  uma so vez. Mesma regra de sempre: sem acentos e sem
+     *  distinguir maiusculas de minusculas. */
+    fun normalizeSearch(text: String): String =
+        Normalizer.normalize(text, Normalizer.Form.NFD)
+            .replace(ACCENTS, "")
+            .lowercase(Locale.US)
+
+    /** Copia do catalogo em memoria, com a marca do arquivo de
+     *  cache de onde veio. Reabrir a tela nao relê nem reparseia
+     *  os cerca de 9 MB se o cache nao mudou. */
+    @Volatile private var memoryCache: Loaded? = null
+    @Volatile private var memoryCacheStamp: String? = null
+
+    private fun stampOf(file: File): String =
+        if (file.exists()) "${file.lastModified()}:${file.length()}" else "sem-cache"
 
     /** Camada de save verificado — correspondência pelo pacote
      *  Android. Só o Wind Waker tem pacote + caminho do save
@@ -79,61 +108,146 @@ object RecompaCatalog {
     private fun cacheFile(ctx: Context) =
         File(File(ctx.filesDir, "catalog"), "index.json")
 
+    private fun validatorsFile(ctx: Context) =
+        File(File(ctx.filesDir, "catalog"), "index.validators.properties")
+
+    /** Escrita atomica: temporario na mesma pasta e rename por
+     *  cima, para um corte a meio nunca deixar o cache truncado. */
+    private fun writeAtomic(file: File, text: String) {
+        file.parentFile?.mkdirs()
+        val tmp = File(file.parentFile, file.name + ".tmp")
+        tmp.writeText(text)
+        if (!tmp.renameTo(file)) {
+            file.writeText(text)
+            tmp.delete()
+        }
+    }
+
     /** Carrega o catálogo: rede (salvo o cache), cache, ou a base
-     *  embutida. `forceRefresh` ignora a idade do cache. Nunca
-     *  lança exceção — no pior caso devolve a base embutida. */
+     *  embutida. `forceRefresh` ignora a idade do cache, mas
+     *  continua a pedir de forma condicional quando ha
+     *  validadores guardados. Nunca lança exceção: no pior caso
+     *  devolve a base embutida. */
     fun load(ctx: Context, forceRefresh: Boolean = false): Loaded {
         val cache = cacheFile(ctx)
         val cacheFresh = cache.exists() &&
             System.currentTimeMillis() - cache.lastModified() < CACHE_MAX_AGE_MS
         if (!forceRefresh && cacheFresh) {
-            parse(cache.readText())?.let { return it.copy(source = Source.CACHE) }
+            memoryCache?.takeIf { memoryCacheStamp == stampOf(cache) }?.let { return it }
+            parse(cache.readText())?.let {
+                val loaded = it.copy(source = Source.CACHE)
+                memoryCache = loaded
+                memoryCacheStamp = stampOf(cache)
+                return loaded
+            }
         }
         try {
-            val text = downloadAny()
-            if (text != null) {
-                try {
-                    cache.parentFile?.mkdirs()
-                    cache.writeText(text)
-                } catch (_: Exception) {
+            when (val result = downloadAny(ctx, conditional = cache.exists())) {
+                is Download.Fresh -> {
+                    parse(result.text)?.let {
+                        try {
+                            writeAtomic(cache, result.text)
+                            writeAtomic(validatorsFile(ctx), result.validators)
+                        } catch (_: Exception) {
+                        }
+                        val loaded = it.copy(source = Source.NETWORK)
+                        memoryCache = loaded
+                        memoryCacheStamp = stampOf(cache)
+                        return loaded
+                    }
                 }
-                parse(text)?.let { return it.copy(source = Source.NETWORK) }
+                Download.NotModified -> {
+                    // O catalogo nao mudou: reaproveita o cache sem
+                    // baixar os cerca de 9 MB e renova a idade dele.
+                    memoryCache?.takeIf { memoryCacheStamp == stampOf(cache) }?.let {
+                        cache.setLastModified(System.currentTimeMillis())
+                        memoryCacheStamp = stampOf(cache)
+                        return it
+                    }
+                    if (cache.exists()) {
+                        parse(cache.readText())?.let {
+                            cache.setLastModified(System.currentTimeMillis())
+                            val loaded = it.copy(source = Source.CACHE)
+                            memoryCache = loaded
+                            memoryCacheStamp = stampOf(cache)
+                            return loaded
+                        }
+                    }
+                }
+                Download.Failed -> Unit
             }
         } catch (_: Exception) {
         }
         if (cache.exists()) {
             try {
-                parse(cache.readText())?.let { return it.copy(source = Source.CACHE) }
+                memoryCache?.takeIf { memoryCacheStamp == stampOf(cache) }?.let { return it }
+                parse(cache.readText())?.let {
+                    val loaded = it.copy(source = Source.CACHE)
+                    memoryCache = loaded
+                    memoryCacheStamp = stampOf(cache)
+                    return loaded
+                }
             } catch (_: Exception) {
             }
         }
         return Loaded(embedded(ctx), Source.EMBEDDED, null)
     }
 
-    private fun downloadAny(): String? {
+    private sealed class Download {
+        data class Fresh(val text: String, val validators: String) : Download()
+        object NotModified : Download()
+        object Failed : Download()
+    }
+
+    private fun downloadAny(ctx: Context, conditional: Boolean): Download {
         var lastError: Exception? = null
+        val saved = Properties()
+        try {
+            val file = validatorsFile(ctx)
+            if (file.exists()) file.inputStream().use { saved.load(it) }
+        } catch (_: Exception) {
+        }
         for (url in URLS) {
             try {
                 val c = URL(url).openConnection() as HttpURLConnection
                 c.requestMethod = "GET"
                 c.connectTimeout = 15_000
                 c.readTimeout = 60_000
+                c.useCaches = false
                 c.setRequestProperty(
                     "User-Agent", "Recomp-Save-Sync/${buildVersion()} (Android)")
                 c.setRequestProperty("Accept", "application/json")
+                if (conditional && saved.getProperty("url") == url) {
+                    saved.getProperty("etag")?.let { c.setRequestProperty("If-None-Match", it) }
+                    saved.getProperty("lastModified")?.let {
+                        c.setRequestProperty("If-Modified-Since", it)
+                    }
+                }
+                if (c.responseCode == HttpURLConnection.HTTP_NOT_MODIFIED) {
+                    c.disconnect()
+                    return Download.NotModified
+                }
                 if (c.responseCode != 200) {
                     c.disconnect()
                     continue
                 }
+                val props = Properties()
+                props.setProperty("url", url)
+                c.getHeaderField("ETag")?.let { props.setProperty("etag", it) }
+                c.getHeaderField("Last-Modified")?.let { props.setProperty("lastModified", it) }
                 val text = c.inputStream.bufferedReader().use { it.readText() }
                 c.disconnect()
-                if (text.isNotBlank()) return text
+                if (text.isNotBlank()) {
+                    val out = java.io.StringWriter()
+                    props.store(out, null)
+                    return Download.Fresh(text, out.toString())
+                }
             } catch (e: Exception) {
                 lastError = e
             }
         }
         lastError?.let { LogStore.log("Catálogo Recompa: sem rede (${it.message}).") }
-        return null
+        return Download.Failed
     }
 
     /** Versão do app sem depender de BuildConfig aqui (o

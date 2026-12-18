@@ -26,7 +26,8 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
 
@@ -76,6 +77,32 @@ pub struct Port {
     /// correspondência pelo pacote Android.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub local_game_id: Option<String>,
+    /// Texto de busca pronto, em minusculas: nome, jogo, id e
+    /// pacote separados por quebra de linha. Calculado uma vez no
+    /// carregamento para a busca nao realocar milhares de strings
+    /// por quadro. Nao vai para o disco nem para a rede.
+    #[serde(skip)]
+    pub search_text: String,
+}
+
+/// Monta o texto de busca de um port, com as mesmas regras da
+/// busca antiga: minusculas, sem tirar acentos no Windows.
+pub fn make_search_text(name: &str, game: &str, id: &str, pkg: Option<&str>) -> String {
+    let mut out = String::with_capacity(name.len() + game.len() + id.len() + 24);
+    out.push_str(&name.to_lowercase());
+    out.push('\n');
+    out.push_str(&game.to_lowercase());
+    out.push('\n');
+    out.push_str(&id.to_lowercase());
+    out.push('\n');
+    out.push_str(&pkg.unwrap_or("").to_lowercase());
+    out
+}
+
+static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
+
+fn next_generation() -> u64 {
+    NEXT_GENERATION.fetch_add(1, Ordering::Relaxed)
 }
 
 #[derive(Debug, Clone)]
@@ -83,6 +110,9 @@ pub struct Loaded {
     pub ports: Vec<Port>,
     pub source: Source,
     pub generated_at: Option<String>,
+    /// Numero unico de cada carregamento, para a UI saber quando
+    /// o catalogo trocou e refiltrar a busca uma so vez.
+    pub generation: u64,
 }
 
 /// Ficheiro de cache do catálogo (`<dir>/index.json`).
@@ -103,9 +133,52 @@ fn verified_layer(pkg: Option<&str>) -> (bool, Option<String>) {
     }
 }
 
+/// Validadores HTTP do ultimo download bom, guardados ao lado do
+/// cache para pedir o catalogo de forma condicional: se nada mudou,
+/// o servidor responde 304 e os cerca de 9 MB nao descem de novo.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct Validators {
+    url: String,
+    etag: Option<String>,
+    last_modified: Option<String>,
+}
+
+fn validators_file(cache_dir: &Path) -> PathBuf {
+    cache_dir.join("index.validators.json")
+}
+
+fn read_validators(cache_dir: &Path) -> Option<Validators> {
+    let text = fs::read_to_string(validators_file(cache_dir)).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+/// Escrita atomica: temporario na mesma pasta e rename por cima,
+/// para um corte a meio nunca deixar o cache truncado.
+fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let tmp = path.with_extension("tmp");
+    fs::write(&tmp, text)?;
+    fs::rename(&tmp, path)
+}
+
+fn touch(path: &Path) {
+    if let Ok(file) = fs::OpenOptions::new().write(true).open(path) {
+        let _ = file.set_modified(SystemTime::now());
+    }
+}
+
+enum Download {
+    Fresh(String, Validators),
+    NotModified,
+    Failed,
+}
+
 /// Carrega o catálogo: rede (salva o cache), cache, ou a base
-/// embutida. `force_refresh` ignora a idade do cache. Nunca falha —
-/// no pior caso devolve a base embutida.
+/// embutida. `force_refresh` ignora a idade do cache, mas continua
+/// a pedir de forma condicional quando ha validadores guardados.
+/// Nunca falha: no pior caso devolve a base embutida.
 pub fn load(cache_dir: &Path, force_refresh: bool) -> Loaded {
     let cache = cache_file(cache_dir);
     let fresh = !force_refresh
@@ -126,13 +199,34 @@ pub fn load(cache_dir: &Path, force_refresh: bool) -> Loaded {
             }
         }
     }
-    if let Some(text) = download_any() {
-        if let Some(mut loaded) = parse(&text) {
-            loaded.source = Source::Network;
-            let _ = fs::create_dir_all(cache_dir);
-            let _ = fs::write(&cache, &text);
-            return loaded;
+    let validators = if cache.exists() {
+        read_validators(cache_dir)
+    } else {
+        None
+    };
+    match download_any(validators.as_ref()) {
+        Download::Fresh(text, new_validators) => {
+            if let Some(mut loaded) = parse(&text) {
+                loaded.source = Source::Network;
+                let _ = write_atomic(&cache, &text);
+                if let Ok(meta) = serde_json::to_string(&new_validators) {
+                    let _ = write_atomic(&validators_file(cache_dir), &meta);
+                }
+                return loaded;
+            }
         }
+        Download::NotModified => {
+            // O catalogo nao mudou: reaproveita o cache sem baixar
+            // nem reparsear a rede, e renova a idade do cache.
+            if let Ok(text) = fs::read_to_string(&cache) {
+                if let Some(mut loaded) = parse(&text) {
+                    touch(&cache);
+                    loaded.source = Source::Cache;
+                    return loaded;
+                }
+            }
+        }
+        Download::Failed => {}
     }
     if cache.exists() {
         if let Ok(text) = fs::read_to_string(&cache) {
@@ -146,96 +240,120 @@ pub fn load(cache_dir: &Path, force_refresh: bool) -> Loaded {
         ports: embedded(),
         source: Source::Embedded,
         generated_at: None,
+        generation: next_generation(),
     }
 }
 
-fn download_any() -> Option<String> {
+fn download_any(validators: Option<&Validators>) -> Download {
     let agent = ureq::AgentBuilder::new()
         .timeout(Duration::from_secs(60))
         .build();
     for url in URLS {
-        let resp = agent
+        let mut req = agent
             .get(url)
             .set(
                 "User-Agent",
                 &format!("Recomp-Save-Sync/{} (Windows)", crate::VERSION),
             )
-            .set("Accept", "application/json")
-            .call();
-        match resp {
+            .set("Accept", "application/json");
+        if let Some(v) = validators.filter(|v| v.url == *url) {
+            if let Some(etag) = &v.etag {
+                req = req.set("If-None-Match", etag);
+            }
+            if let Some(when) = &v.last_modified {
+                req = req.set("If-Modified-Since", when);
+            }
+        }
+        match req.call() {
             Ok(r) => {
+                if r.status() == 304 {
+                    return Download::NotModified;
+                }
                 if r.status() != 200 {
                     continue;
                 }
+                let new_validators = Validators {
+                    url: url.to_string(),
+                    etag: r.header("ETag").map(|v| v.to_string()),
+                    last_modified: r.header("Last-Modified").map(|v| v.to_string()),
+                };
                 if let Ok(text) = r.into_string() {
                     if !text.trim().is_empty() {
-                        return Some(text);
+                        return Download::Fresh(text, new_validators);
                     }
                 }
             }
+            Err(ureq::Error::Status(304, _)) => return Download::NotModified,
             Err(_) => continue,
         }
     }
-    None
+    Download::Failed
+}
+
+/// Formato minimo do index.json para o parse: so os campos
+/// usados. Desserializar direto nestas structs evita montar a
+/// arvore JSON completa de cerca de 9 MB em memoria, com releases
+/// e outros campos que a tela nunca le.
+#[derive(Deserialize)]
+struct RawCatalog {
+    #[serde(default)]
+    generated_at: Option<String>,
+    ports: Vec<RawPort>,
+}
+
+#[derive(Deserialize)]
+struct RawPort {
+    #[serde(default)]
+    id: Option<String>,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    game: Option<String>,
+    #[serde(default)]
+    forks: Option<Vec<RawFork>>,
+    #[serde(default)]
+    art: Option<RawArt>,
+}
+
+#[derive(Deserialize)]
+struct RawFork {
+    #[serde(default)]
+    package: Option<String>,
+    #[serde(default)]
+    repo: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RawArt {
+    #[serde(default)]
+    cover: Option<String>,
+}
+
+fn non_empty(value: Option<String>) -> Option<String> {
+    value.filter(|v| !v.is_empty())
 }
 
 /// Extrai só os campos que interessam do `index.json`: id, nome,
 /// jogo e, do primeiro fork, pacote e repositório. O arquivo tem
-/// ~9 MB / 800+ ports.
+/// cerca de 9 MB e mais de 800 ports.
 pub fn parse(text: &str) -> Option<Loaded> {
-    let root: serde_json::Value = serde_json::from_str(text).ok()?;
-    let generated_at = root
-        .get("generated_at")
-        .and_then(|v| v.as_str())
-        .filter(|s| !s.is_empty())
-        .map(|s| s.to_string());
-    let arr = root.get("ports")?.as_array()?;
-    let mut ports = Vec::with_capacity(arr.len());
-    for o in arr {
-        let Some(id) = o
-            .get("id")
-            .and_then(|v| v.as_str())
-            .filter(|s| !s.is_empty())
-        else {
+    let root: RawCatalog = serde_json::from_str(text).ok()?;
+    let generated_at = non_empty(root.generated_at);
+    let mut ports = Vec::with_capacity(root.ports.len());
+    for o in root.ports {
+        let Some(id) = non_empty(o.id) else {
             continue;
         };
-        let name = o
-            .get("name")
-            .and_then(|v| v.as_str())
-            .filter(|s| !s.is_empty())
-            .unwrap_or(id)
-            .to_string();
-        let game = o
-            .get("game")
-            .and_then(|v| v.as_str())
-            .filter(|s| !s.is_empty())
-            .unwrap_or(&name)
-            .to_string();
-        let mut pkg: Option<String> = None;
-        let mut repo: Option<String> = None;
-        if let Some(forks) = o.get("forks").and_then(|v| v.as_array()) {
-            if let Some(fork) = forks.first() {
-                pkg = fork
-                    .get("package")
-                    .and_then(|v| v.as_str())
-                    .filter(|s| !s.is_empty())
-                    .map(|s| s.to_string());
-                repo = fork
-                    .get("repo")
-                    .and_then(|v| v.as_str())
-                    .filter(|s| !s.is_empty())
-                    .map(|s| s.to_string());
-            }
-        }
+        let name = non_empty(o.name).unwrap_or_else(|| id.clone());
+        let game = non_empty(o.game).unwrap_or_else(|| name.clone());
+        let mut fork = o.forks.unwrap_or_default().into_iter().next();
+        let pkg = fork.as_mut().and_then(|f| non_empty(f.package.take()));
+        let repo = fork.and_then(|f| non_empty(f.repo));
         let (verified, local_game_id) = verified_layer(pkg.as_deref());
-        let cover_url = o
-            .get("art")
-            .and_then(|v| v.get("cover"))
-            .and_then(|v| v.as_str())
-            .filter(|s| !s.is_empty())
-            .map(|s| s.to_string());
+        let cover_url = o.art.and_then(|art| non_empty(art.cover));
+        let search_text = make_search_text(&name, &game, &id, pkg.as_deref());
         ports.push(Port {
-            id: id.to_string(),
+            id,
             name,
             game,
             android_package: pkg,
@@ -243,12 +361,14 @@ pub fn parse(text: &str) -> Option<Loaded> {
             cover_url,
             verified,
             local_game_id,
+            search_text,
         });
     }
     Some(Loaded {
         ports,
         source: Source::Network,
         generated_at,
+        generation: next_generation(),
     })
 }
 
@@ -270,12 +390,14 @@ fn embedded() -> Vec<Port> {
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
                 .to_string();
+            let id = e
+                .get("id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let search_text = make_search_text(&name, &name, &id, pkg.as_deref());
             Port {
-                id: e
-                    .get("id")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_string(),
+                id,
                 name: name.clone(),
                 game: name,
                 android_package: pkg,
@@ -288,6 +410,7 @@ fn embedded() -> Vec<Port> {
                 verified: v || verified_entry,
                 local_game_id: local
                     .or_else(|| e.get("id").and_then(|v| v.as_str()).map(|s| s.to_string())),
+                search_text,
             }
         })
         .collect()
@@ -377,6 +500,40 @@ mod tests {
         assert!(p.pc_save_rel.is_empty());
         assert!(p.android_save_path.is_empty());
         assert_eq!(p.compatibility_note, NOTE_PATH_TO_CONFIRM);
+    }
+
+    #[test]
+    fn texto_de_busca_pronto_no_parse_e_no_embutido() {
+        let loaded = parse(SAMPLE).unwrap();
+        let ww = &loaded.ports[0];
+        assert!(ww.search_text.contains("wind waker hd recomp"));
+        assert!(ww.search_text.contains("org.wwhdrecomp.app"));
+        assert!(embedded()
+            .iter()
+            .all(|p| !p.search_text.is_empty() || p.id.is_empty()));
+    }
+
+    #[test]
+    fn escrita_atomica_e_validadores() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = cache_file(dir.path());
+        write_atomic(&path, "primeiro").unwrap();
+        write_atomic(&path, "segundo").unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "segundo");
+        assert!(!path.with_extension("tmp").exists());
+        let v = Validators {
+            url: URLS[0].to_string(),
+            etag: Some("\"abc\"".to_string()),
+            last_modified: None,
+        };
+        write_atomic(
+            &validators_file(dir.path()),
+            &serde_json::to_string(&v).unwrap(),
+        )
+        .unwrap();
+        let back = read_validators(dir.path()).unwrap();
+        assert_eq!(back.url, URLS[0]);
+        assert_eq!(back.etag.as_deref(), Some("\"abc\""));
     }
 
     #[test]

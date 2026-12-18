@@ -21,7 +21,6 @@ import com.recompsavesync.sync.LocaleHelper
 import com.recompsavesync.sync.LogStore
 import com.recompsavesync.sync.RecompDatabase
 import com.recompsavesync.sync.RecompaCatalog
-import java.util.Locale
 
 /** Escolher jogo (1.1.0) — catálogo online do Recompa com busca e
  *  selo verificado/não verificado.
@@ -70,9 +69,16 @@ class ChooseGameActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.tvStatus).text = getString(R.string.choose_loading)
         Thread {
             val loaded = RecompaCatalog.load(this, forceRefresh)
+            // Pacotes instalados calculados uma vez, em segundo
+            // plano, em vez de consultar o PackageManager a cada
+            // linha desenhada na rolagem.
+            val installed = loaded.ports.mapNotNull { it.androidPackage }
+                .distinct()
+                .filter { RecompDatabase.isInstalled(this, it) }
+                .toSet()
             runOnUiThread {
                 allPorts = loaded.ports
-                adapter.setPorts(loaded.ports)
+                adapter.setPorts(loaded.ports, installed)
                 val count = getString(R.string.choose_count, loaded.ports.size)
                 findViewById<TextView>(R.id.tvStatus).text = count
                 val source = when (loaded.source) {
@@ -142,32 +148,25 @@ class ChooseGameActivity : AppCompatActivity() {
 
         private var shown: List<RecompaCatalog.Port> = emptyList()
         private var full: List<RecompaCatalog.Port> = emptyList()
+        private var installedPackages: Set<String> = emptySet()
 
-        fun setPorts(ports: List<RecompaCatalog.Port>) {
+        fun setPorts(ports: List<RecompaCatalog.Port>, installed: Set<String>) {
             full = ports
             shown = ports
+            installedPackages = installed
             notifyDataSetChanged()
         }
 
         /** Busca por nome, jogo, id ou pacote — sem acentos e sem
          *  distinguir maiúsculas/minúsculas. */
         fun filter(query: String) {
-            val q = normalize(query.trim())
+            val q = RecompaCatalog.normalizeSearch(query.trim())
             shown = if (q.isBlank()) full else full.filter { port ->
-                normalize(port.name).contains(q) ||
-                    normalize(port.game).contains(q) ||
-                    normalize(port.id).contains(q) ||
-                    normalize(port.androidPackage ?: "").contains(q)
+                port.searchText.contains(q)
             }
             notifyDataSetChanged()
             findViewById<TextView>(R.id.tvStatus).text =
                 getString(R.string.choose_count, shown.size)
-        }
-
-        private fun normalize(s: String): String {
-            val noAccents = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD)
-                .replace(Regex("\\p{Mn}+"), "")
-            return noAccents.lowercase(Locale.US)
         }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
@@ -201,9 +200,7 @@ class ChooseGameActivity : AppCompatActivity() {
                     detail.append(port.repo)
                 }
                 tvDetail.text = detail.toString()
-                val installed = port.androidPackage?.let {
-                    RecompDatabase.isInstalled(this@ChooseGameActivity, it)
-                } == true
+                val installed = port.androidPackage in installedPackages
                 tvInstalled.visibility = if (installed) View.VISIBLE else View.GONE
                 if (port.verified) {
                     tvVerified.text = getString(R.string.choose_verified)
