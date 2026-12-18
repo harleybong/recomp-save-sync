@@ -75,6 +75,12 @@ Em todo sync: backup com data e hora antes de sobrescrever, comparação por SHA
 
 [**Baixar a versão mais recente**](https://github.com/harleybong/recomp-save-sync/releases/latest) — APK para Android e instalador para Windows. O app avisa quando sai uma atualização nova e atualiza sem perder seus dados.
 
+## Novidades na 2.0.5
+
+- A lista Escolher jogo ficou mais rápida para abrir, buscar e rolar, no PC e no celular, mesmo com centenas de jogos no catálogo.
+- Quando o catálogo não muda, o app reaproveita o que já baixou em vez de baixar tudo de novo.
+- A sincronização, as telas e as configurações continuam iguais.
+
 ## Novidades na 2.0.4
 
 - Versão de otimização interna: menos trabalho repetido em segundo plano e na montagem da lista de jogos.

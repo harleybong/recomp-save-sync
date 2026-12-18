@@ -47,5 +47,5 @@ pub mod updater;
 pub mod watcher;
 pub mod wifi;
 
-/// Versão do app (2.0.4 — a do pacote).
+/// Versão do app (2.0.5 — a do pacote).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
