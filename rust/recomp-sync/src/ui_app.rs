@@ -346,6 +346,11 @@ struct ChooseDialog {
     search: String,
     shown: usize,
     catalog: Arc<Mutex<CatalogState>>,
+    /// Indices filtrados da busca, guardados entre quadros. So
+    /// refiltra quando a busca ou o catalogo muda, em vez de
+    /// percorrer os cerca de 818 ports a cada quadro.
+    filtered: Vec<usize>,
+    filtered_key: Option<(u64, String)>,
 }
 
 pub struct UiApp {
@@ -1794,6 +1799,8 @@ impl UiApp {
             search: String::new(),
             shown: CATALOG_PAGE,
             catalog: Arc::clone(&self.catalog),
+            filtered: Vec::new(),
+            filtered_key: None,
         });
     }
 }
@@ -2320,19 +2327,6 @@ fn field(ui: &mut egui::Ui, label: String, value: &mut String) {
 }
 
 impl UiApp {
-    /// Jogo do catálogo já configurado? (por id local ou pacote
-    /// Android — o `onPortChosen` do Android.)
-    fn find_existing_entry(&self, port: &recompa::Port) -> Option<ResolvedEntry> {
-        self.svc.game_entries().into_iter().find(|e| {
-            (port.local_game_id.as_deref() == Some(e.game_id()))
-                || (port
-                    .android_package
-                    .as_deref()
-                    .map(|p| !p.is_empty() && e.profile.android_package == p)
-                    .unwrap_or(false))
-        })
-    }
-
     fn render_choose_dialog(
         &mut self,
         ctx: &egui::Context,
@@ -2387,24 +2381,23 @@ impl UiApp {
                             .color(pal.secondary),
                         );
                         ui.add_space(8.0);
-                        // Busca (nome, jogo, id, pacote) + paginação.
+                        // Busca (nome, jogo, id, pacote) sobre o texto
+                        // pronto de cada port, com o resultado guardado
+                        // entre quadros: so refiltra quando a busca ou
+                        // o catalogo muda.
                         let query = choose.search.trim().to_lowercase();
-                        let filtered: Vec<&recompa::Port> = loaded
-                            .ports
-                            .iter()
-                            .filter(|p| {
-                                query.is_empty()
-                                    || p.name.to_lowercase().contains(&query)
-                                    || p.game.to_lowercase().contains(&query)
-                                    || p.id.to_lowercase().contains(&query)
-                                    || p.android_package
-                                        .as_deref()
-                                        .unwrap_or("")
-                                        .to_lowercase()
-                                        .contains(&query)
-                            })
-                            .collect();
-                        if filtered.is_empty() {
+                        if choose.filtered_key.as_ref() != Some(&(loaded.generation, query.clone()))
+                        {
+                            choose.filtered = loaded
+                                .ports
+                                .iter()
+                                .enumerate()
+                                .filter(|(_, p)| query.is_empty() || p.search_text.contains(&query))
+                                .map(|(i, _)| i)
+                                .collect();
+                            choose.filtered_key = Some((loaded.generation, query));
+                        }
+                        if choose.filtered.is_empty() {
                             ui.label(
                                 RichText::new(if loaded.ports.is_empty() {
                                     tr.tr("choose.empty")
@@ -2415,11 +2408,16 @@ impl UiApp {
                                 .color(pal.text),
                             );
                         } else {
-                            let shown = choose.shown.min(filtered.len());
+                            let shown = choose.shown.min(choose.filtered.len());
+                            // Jogos ja configurados, resolvidos uma vez
+                            // por quadro em vez de uma consulta ao
+                            // servico por port desenhado.
+                            let entries = self.svc.game_entries();
                             egui::ScrollArea::vertical()
                                 .max_height(380.0)
                                 .show(ui, |ui| {
-                                    for port in &filtered[..shown] {
+                                    for &index in &choose.filtered[..shown] {
+                                        let port = &loaded.ports[index];
                                         self.card_frame(pal).show(ui, |ui| {
                                             ui.horizontal(|ui| {
                                                 ui.vertical(|ui| {
@@ -2449,8 +2447,23 @@ impl UiApp {
                                                     egui::Layout::right_to_left(egui::Align::TOP),
                                                     |ui| {
                                                         // Já configurado? Abre a edição.
-                                                        let existing =
-                                                            self.find_existing_entry(port);
+                                                        let existing = entries
+                                                            .iter()
+                                                            .find(|e| {
+                                                                port.local_game_id.as_deref()
+                                                                    == Some(e.game_id())
+                                                                    || port
+                                                                        .android_package
+                                                                        .as_deref()
+                                                                        .map(|pkg| {
+                                                                            !pkg.is_empty()
+                                                                                && e.profile
+                                                                                    .android_package
+                                                                                    == pkg
+                                                                        })
+                                                                        .unwrap_or(false)
+                                                            })
+                                                            .cloned();
                                                         if existing.is_some() {
                                                             if ui
                                                                 .small_button(
@@ -2473,9 +2486,9 @@ impl UiApp {
                                         ui.add_space(8.0);
                                     }
                                 });
-                            if filtered.len() > choose.shown {
+                            if choose.filtered.len() > choose.shown {
                                 ui.add_space(8.0);
-                                let remaining = filtered.len() - choose.shown;
+                                let remaining = choose.filtered.len() - choose.shown;
                                 if ui
                                     .button(tr.t(
                                         "choose.show_more",
