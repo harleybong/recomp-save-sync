@@ -10,13 +10,19 @@ import android.net.wifi.WifiManager
 import androidx.core.content.ContextCompat
 import com.recompsavesync.ui.MainActivity
 
-/** Portão da Wi-Fi permitida (1.0.1).
+/** Portão da Wi-Fi permitida (1.0.1; interruptor na 3.0.1).
  *
  *  O utilizador pode escolher em que rede(s) Wi-Fi o sync pode
- *  correr. Lista vazia = qualquer rede (comportamento de sempre).
- *  Com redes configuradas, fora delas bloqueiam-se: a descoberta
- *  do PC na rede, o sync automático (ao fechar o jogo, por mudança
- *  no save, por descoberta) e o sync diário das 06:00; o sync
+ *  correr. Desde a 3.0.1 há um interruptor próprio ("só redes
+ *  específicas", nos Ajustes): desligado, qualquer rede serve e a
+ *  lista fica guardada sem ser aplicada; ligado, só as redes da
+ *  lista servem — ligado com a lista vazia pausa o sync até haver
+ *  uma rede, em vez de liberar tudo em silêncio. Migração: quem
+ *  já tinha lista guardada de antes do interruptor (sem a chave
+ *  nova nas preferências) fica com ele ligado, como estava.
+ *  Fora das redes permitidas bloqueiam-se: a descoberta do PC na
+ *  rede, o sync automático (ao fechar o jogo, por mudança no
+ *  save, por descoberta) e o sync diário das 06:00; o sync
  *  manual avisa e não roda.
  *
  *  Ler o SSID no Android 13+ exige a permissão de localização
@@ -30,16 +36,46 @@ import com.recompsavesync.ui.MainActivity
  */
 object WifiGate {
     const val KEY_ALLOWED_WIFIS = "allowed_wifis"
+    const val KEY_SPECIFIC_ONLY = "wifi_specific_only"
     const val UNKNOWN_SSID = "<unknown ssid>"
 
     fun getAllowed(ctx: Context): Set<String> =
         MainActivity.prefs(ctx).getStringSet(KEY_ALLOWED_WIFIS, emptySet())
             ?.toSet() ?: emptySet()
 
+    /** Grava a lista sem tocar no interruptor: desligar não apaga
+     *  a lista, e editar a lista não liga nem desliga nada. */
     fun setAllowed(ctx: Context, ssids: Set<String>) {
         MainActivity.prefs(ctx).edit()
             .putStringSet(KEY_ALLOWED_WIFIS, ssids.toSet()).apply()
     }
+
+    /** Migração (3.0.1): sem a chave do interruptor, lista antiga
+     *  não vazia implica ligado (era o comportamento de antes);
+     *  lista vazia ou ausente implica desligado. Com a chave
+     *  gravada, ela manda, mesmo com lista guardada. */
+    fun resolveSpecificOnly(explicit: Boolean?, allowed: Set<String>): Boolean =
+        explicit ?: allowed.isNotEmpty()
+
+    fun isSpecificOnly(ctx: Context): Boolean {
+        val prefs = MainActivity.prefs(ctx)
+        val explicit = if (prefs.contains(KEY_SPECIFIC_ONLY)) {
+            prefs.getBoolean(KEY_SPECIFIC_ONLY, false)
+        } else {
+            null
+        }
+        return resolveSpecificOnly(explicit, getAllowed(ctx))
+    }
+
+    /** Liga/desliga o portão mantendo a lista guardada. */
+    fun setSpecificOnly(ctx: Context, enabled: Boolean) {
+        MainActivity.prefs(ctx).edit()
+            .putBoolean(KEY_SPECIFIC_ONLY, enabled).apply()
+    }
+
+    /** SSIDs de um campo separados por vírgula, sem espaços/vazios. */
+    fun parseSsids(text: String): Set<String> =
+        text.split(",").map { it.trim() }.filter { it.isNotBlank() }.toSet()
 
     fun hasLocationPermission(ctx: Context): Boolean =
         ContextCompat.checkSelfPermission(
@@ -85,11 +121,27 @@ object WifiGate {
 
     enum class Status { ALLOWED, NOT_ALLOWED, UNKNOWN }
 
+    /** Regra pura do portão, separada da leitura do SSID para dar
+     *  para testar: desligado libera (lista guardada, ignorada);
+     *  ligado com lista vazia bloqueia; ligado sem SSID legível é
+     *  UNKNOWN, que também bloqueia. */
+    fun statusFor(
+        specificOnly: Boolean,
+        allowed: Set<String>,
+        ssid: String?,
+    ): Status = when {
+        !specificOnly -> Status.ALLOWED
+        allowed.isEmpty() -> Status.NOT_ALLOWED
+        ssid == null -> Status.UNKNOWN
+        ssid in allowed -> Status.ALLOWED
+        else -> Status.NOT_ALLOWED
+    }
+
     fun status(ctx: Context): Status {
-        val allowed = getAllowed(ctx)
-        if (allowed.isEmpty()) return Status.ALLOWED
-        val ssid = currentSsid(ctx) ?: return Status.UNKNOWN
-        return if (ssid in allowed) Status.ALLOWED else Status.NOT_ALLOWED
+        val specificOnly = isSpecificOnly(ctx)
+        // Desligado nem lê o SSID: nenhuma rede é barrada.
+        val ssid = if (specificOnly) currentSsid(ctx) else null
+        return statusFor(specificOnly, getAllowed(ctx), ssid)
     }
 
     /** true = pode sincronizar/descobrir nesta rede. */

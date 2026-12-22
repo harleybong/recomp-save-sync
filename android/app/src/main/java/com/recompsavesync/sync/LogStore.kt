@@ -60,6 +60,15 @@ object LogStore {
     @Synchronized
     fun snapshot(): List<String> = entries.toList()
 
+    /** Últimas [maxLines] linhas de um texto de registro (3.0.1):
+     *  a tela de Registro abre curta com isto e só mostra o
+     *  inteiro ao tocar em Ver registro inteiro. */
+    fun lastLines(text: String, maxLines: Int): String {
+        if (maxLines <= 0) return ""
+        val lines = text.trim().lines()
+        return lines.takeLast(maxLines).joinToString("\n")
+    }
+
     @Synchronized
     fun clear() {
         entries.clear()

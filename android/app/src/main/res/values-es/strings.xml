@@ -61,7 +61,7 @@
 
     <!-- Wi-Fi permitida (1.0.1) -->
     <string name="wifi_section">Wi-Fi permitida</string>
-    <string name="wifi_hint">Sincronizar solo en esta(s) red(es) Wi-Fi. Vacío = cualquier red. Fuera de la red permitida, la sincronización automática y el descubrimiento se detienen, y la sincronización manual avisa y no se ejecuta.</string>
+    <string name="wifi_hint">Con el interruptor encendido, solo sincroniza en esta(s) red(es) Wi-Fi. Apagado, la lista se guarda y sirve cualquier red. Fuera de la red permitida, la sincronización automática y el descubrimiento se detienen, y la manual avisa y no se ejecuta.</string>
     <string name="wifi_current">Red actual: %1$s</string>
     <string name="wifi_current_unknown">Red actual: no se pudo leer - enciende la Wi-Fi y permite la ubicación.</string>
     <string name="wifi_allowed_label">Redes permitidas (SSID, separadas por comas)</string>
@@ -74,6 +74,15 @@
     <string name="wifi_outside">Fuera de la Wi-Fi permitida - sincronización en pausa</string>
     <string name="wifi_allowed_now">Wi-Fi permitida: %1$s</string>
     <string name="wifi_unknown">Wi-Fi permitida: no se pudo leer la red - sincronización en pausa</string>
+    <string name="wifi_specific_title">Solo en redes Wi-Fi específicas</string>
+    <string name="wifi_specific_label">Sincronizar solo en redes específicas</string>
+    <string name="wifi_specific_hint">Encendido, la sincronización automática y la manual solo se ejecutan en las redes de la lista. Apagado, sirve cualquier red y la lista se guarda para cuando lo vuelvas a encender.</string>
+    <string name="wifi_status_off">Apagado: sincroniza en cualquier red. La lista de abajo se guarda.</string>
+    <string name="wifi_status_off_current">Apagado: sincroniza en cualquier red (actual: %1$s). La lista de abajo se guarda.</string>
+    <string name="wifi_status_allowed">En esta red (%1$s): permitido, la sincronización puede ejecutarse.</string>
+    <string name="wifi_status_outside">Fuera de la red permitida (%1$s): la sincronización automática y la manual están en pausa en esta red.</string>
+    <string name="wifi_status_unknown">Red actual desconocida: no se pudo leer el SSID, así que la sincronización está en pausa. Enciende la Wi-Fi y permite la ubicación, o escribe el SSID a mano.</string>
+    <string name="wifi_status_empty">Encendido sin ninguna red en la lista: la sincronización está en pausa hasta añadir una red.</string>
 
     <!-- Añadir/editar juego -->
     <string name="add_game_title">Añadir juego</string>
@@ -121,6 +130,10 @@
     <!-- Registro -->
     <string name="log_title">Registro</string>
     <string name="log_empty">Nada por aquí todavía.</string>
+    <string name="log_summary">Últimas líneas del registro (%1$d de %2$d). Toca Ver registro entero para expandir.</string>
+    <string name="log_summary_all">Registro entero (%1$d líneas).</string>
+    <string name="log_show_all">Ver registro entero</string>
+    <string name="log_show_less">Recoger registro</string>
     <string name="share_log">Compartir registro</string>
     <string name="clear_crash">Borrar registro de errores</string>
 
@@ -289,7 +302,7 @@
     <string name="shizuku_bind_timeout">No se pudo conectar con el servicio de Shizuku (bind sin respuesta en 15 s)</string>
     <string name="shizuku_command_failed">Error al ejecutar un comando vía Shizuku: %1$s</string>
     <string name="nav_games">Mis juegos</string>
-    <string name="nav_pair">Conectar PC</string>
+    <string name="nav_pair">Conexión</string>
     <string name="nav_history">Registro</string>
     <string name="nav_options">Ajustes</string>
     <string name="select_save">Elige el juego para sincronizar</string>

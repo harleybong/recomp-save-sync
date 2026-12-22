@@ -26,7 +26,9 @@
             android:textSize="22sp"
             android:textStyle="bold" />
 
-        <!-- Registro em cartão (1.1.7), no estilo da home. -->
+        <!-- Registro em cartão (1.1.7), no estilo da home. Abre
+             curto (3.0.1): resumo + últimas linhas; o inteiro só
+             aparece ao tocar em Ver registro inteiro. -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -36,12 +38,35 @@
             android:padding="16dp">
 
             <TextView
+                android:id="@+id/tvLogSummary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="?attr/appText"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <TextView
                 android:id="@+id/tvLog"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
                 android:textColor="?attr/appSecondary"
                 android:textIsSelectable="true"
                 android:textSize="13sp" />
+
+            <Button
+                android:id="@+id/btnToggleLog"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:background="@drawable/btn_outline"
+                android:minHeight="48dp"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:text="@string/log_show_all"
+                android:textColor="?attr/appAccent"
+                android:textSize="14sp"
+                android:textStyle="bold" />
         </LinearLayout>
 
         <Button

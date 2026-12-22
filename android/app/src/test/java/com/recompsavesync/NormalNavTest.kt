@@ -19,11 +19,11 @@ class NormalNavTest {
         assertFalse(navSyncVisible(s))
     }
 
-    @Test fun pareadoMostraAsCincoAbasDaPrevia() {
+    @Test fun pareadoMostraLigacaoNaBarra() {
         val s = NavState(true, gameRunning = false, syncing = false, awaiting = false)
         assertEquals(
             listOf(NavDest.HOME, NavDest.GAMES, NavDest.CHOOSE,
-                NavDest.HISTORY, NavDest.OPTIONS),
+                NavDest.PAIR, NavDest.HISTORY, NavDest.OPTIONS),
             navItemsFor(s))
         assertTrue(navSyncVisible(s))
     }

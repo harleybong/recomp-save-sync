@@ -33,16 +33,17 @@ data class NavState(
     val awaiting: Boolean,
 )
 
-/** Barra inteligente por estado, na composicao da previa: pareado
- *  mostra Inicio, Meus jogos, Escolher jogo, Registro e Ajustes;
- *  sem par mostra so Conectar PC, Meus jogos e Ajustes. A acao de
- *  sincronizar e o botao grande da home e some com jogo rodando
- *  (ver navSyncVisible). */
+/** Barra inteligente por estado: Ligacao fica sempre visivel,
+ *  pareado ou nao (correcao dele em 22/12/2026, a tela de ligacao
+ *  nao pode ficar escondida). Pareado mostra Inicio, Meus jogos,
+ *  Escolher jogo, Ligacao, Registro e Ajustes; sem par mostra so
+ *  Ligacao, Meus jogos e Ajustes. A acao de sincronizar e o botao
+ *  grande da home e some com jogo rodando (ver navSyncVisible). */
 fun navItemsFor(state: NavState): List<NavDest> = if (!state.paired) {
     listOf(NavDest.PAIR, NavDest.GAMES, NavDest.OPTIONS)
 } else {
     listOf(NavDest.HOME, NavDest.GAMES, NavDest.CHOOSE,
-        NavDest.HISTORY, NavDest.OPTIONS)
+        NavDest.PAIR, NavDest.HISTORY, NavDest.OPTIONS)
 }
 
 fun navSyncVisible(state: NavState): Boolean =

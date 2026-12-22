@@ -111,6 +111,29 @@
             android:textColor="?attr/appSecondary"
             android:textSize="13sp" />
 
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/wifi_specific_label"
+                android:textColor="?attr/appText"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <Switch
+                android:id="@+id/swWifiSpecific"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:contentDescription="@string/wifi_specific_label" />
+        </LinearLayout>
+
         <TextView
             android:id="@+id/tvWifiCurrent"
             android:layout_width="wrap_content"

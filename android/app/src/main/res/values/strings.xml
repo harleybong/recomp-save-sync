@@ -59,7 +59,7 @@
 
     <!-- Wi-Fi permitida (1.0.1) -->
     <string name="wifi_section">Wi-Fi permitida</string>
-    <string name="wifi_hint">Só sincronizar nesta(s) rede(s) Wi-Fi. Vazio = qualquer rede. Fora da rede permitida, o sync automático e a descoberta param, e o sync manual avisa e não roda.</string>
+    <string name="wifi_hint">Com o interruptor ligado, só sincroniza nesta(s) rede(s) Wi-Fi. Desligado, a lista fica guardada e qualquer rede serve. Fora da rede permitida, o sync automático e a descoberta param, e o sync manual avisa e não roda.</string>
     <string name="wifi_current">Rede atual: %1$s</string>
     <string name="wifi_current_unknown">Rede atual: não foi possível ler - ligue a Wi-Fi e permita a localização.</string>
     <string name="wifi_allowed_label">Redes permitidas (SSID, separadas por vírgula)</string>
@@ -72,6 +72,15 @@
     <string name="wifi_outside">Fora da Wi-Fi permitida - sync pausado</string>
     <string name="wifi_allowed_now">Wi-Fi permitida: %1$s</string>
     <string name="wifi_unknown">Wi-Fi permitida: não foi possível ler a rede - sync pausado</string>
+    <string name="wifi_specific_title">Só em redes Wi-Fi específicas</string>
+    <string name="wifi_specific_label">Só sincronizar em redes específicas</string>
+    <string name="wifi_specific_hint">Ligado, o sync automático e o manual só rodam nas redes da lista. Desligado, qualquer rede serve e a lista fica guardada para quando religar.</string>
+    <string name="wifi_status_off">Desligado: sincroniza em qualquer rede. A lista abaixo fica guardada.</string>
+    <string name="wifi_status_off_current">Desligado: sincroniza em qualquer rede (atual: %1$s). A lista abaixo fica guardada.</string>
+    <string name="wifi_status_allowed">Nesta rede (%1$s): permitido, o sync pode rodar.</string>
+    <string name="wifi_status_outside">Fora da rede permitida (%1$s): o sync automático e o manual estão pausados nesta rede.</string>
+    <string name="wifi_status_unknown">Rede atual desconhecida: não foi possível ler o SSID, então o sync está pausado. Ligue a Wi-Fi e permita a localização, ou digite o SSID à mão.</string>
+    <string name="wifi_status_empty">Ligado sem nenhuma rede na lista: o sync está pausado até adicionar uma rede.</string>
 
     <!-- Adicionar/editar jogo -->
     <string name="add_game_title">Adicionar jogo</string>
@@ -119,6 +128,10 @@
     <!-- Registro -->
     <string name="log_title">Registro</string>
     <string name="log_empty">Nada por aqui ainda.</string>
+    <string name="log_summary">Últimas linhas do registro (%1$d de %2$d). Toque em Ver registro inteiro para expandir.</string>
+    <string name="log_summary_all">Registro inteiro (%1$d linhas).</string>
+    <string name="log_show_all">Ver registro inteiro</string>
+    <string name="log_show_less">Recolher registro</string>
     <string name="share_log">Compartilhar registro</string>
     <string name="clear_crash">Apagar registro de erro</string>
 
@@ -288,7 +301,7 @@
     <string name="shizuku_bind_timeout">Não consegui ligar ao serviço Shizuku (bind sem resposta em 15 s)</string>
     <string name="shizuku_command_failed">Falha ao correr comando via Shizuku: %1$s</string>
     <string name="nav_games">Meus jogos</string>
-    <string name="nav_pair">Conectar PC</string>
+    <string name="nav_pair">Ligação</string>
     <string name="nav_history">Registro</string>
     <string name="nav_options">Ajustes</string>
     <string name="select_save">Escolha o jogo para sincronizar</string>

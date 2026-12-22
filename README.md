@@ -75,6 +75,12 @@ Em todo sync: backup com data e hora antes de sobrescrever, comparação por SHA
 
 [**Baixar a versão mais recente**](https://github.com/harleybong/recomp-save-sync/releases/latest) — APK para Android e instalador para Windows. O app avisa quando sai uma atualização nova e atualiza sem perder seus dados.
 
+## Novidades na 3.0.1
+
+- Correção da interface do PC: textos sem quebra letra por letra e capas dos jogos em alta resolução.
+- No celular, a Ligação fica na barra debaixo e tem a opção de sincronizar só em redes Wi-Fi específicas, escolhidas pelo nome.
+- O Registro abre curto nos dois lados, com botão para ver o registro inteiro.
+
 ## Novidades na 3.0.0
 
 - Interface nova e limpa no PC e no celular, com temas claro, escuro e OLED.

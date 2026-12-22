@@ -1,8 +1,8 @@
 1 24 "manifest.xml"
 1 ICON "assets/icon.ico"
 1 VERSIONINFO
-FILEVERSION 3,0,0,0
-PRODUCTVERSION 3,0,0,0
+FILEVERSION 3,0,1,0
+PRODUCTVERSION 3,0,1,0
 FILEFLAGSMASK 0x3fL
 FILEFLAGS 0x0L
 FILEOS 0x40004L
@@ -15,11 +15,11 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "Harley Nascimento"
             VALUE "FileDescription", "Recomp Save Sync, saves de jogos recompilados entre PC e celular"
-            VALUE "FileVersion", "3.0.0.0"
+            VALUE "FileVersion", "3.0.1.0"
             VALUE "InternalName", "recomp-sync"
             VALUE "OriginalFilename", "recomp-sync.exe"
             VALUE "ProductName", "Recomp Save Sync"
-            VALUE "ProductVersion", "3.0.0.0"
+            VALUE "ProductVersion", "3.0.1.0"
         END
     END
     BLOCK "VarFileInfo"

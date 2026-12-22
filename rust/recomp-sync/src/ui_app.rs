@@ -221,6 +221,7 @@ fn degrade(angulo: f32, de: u32, para: u32) -> gpui::Background {
 enum Aba {
     Inicio,
     MeusJogos,
+    Ligacao,
     Registro,
     Ajustes,
 }
@@ -230,14 +231,16 @@ impl Aba {
         match self {
             Aba::Inicio => 0,
             Aba::MeusJogos => 1,
-            Aba::Registro => 2,
-            Aba::Ajustes => 3,
+            Aba::Ligacao => 2,
+            Aba::Registro => 3,
+            Aba::Ajustes => 4,
         }
     }
     fn chave(self) -> &'static str {
         match self {
             Aba::Inicio => "nav.home",
             Aba::MeusJogos => "nav.my_games",
+            Aba::Ligacao => "nav.connection",
             Aba::Registro => "nav.log",
             Aba::Ajustes => "nav.settings",
         }
@@ -534,6 +537,7 @@ pub struct UiApp {
     cursor: usize,
     marcado: Option<(usize, usize)>,
     busca: String,
+    registro_expandido: bool,
     catalogo_mostrados: usize,
     catalogo: Arc<Mutex<CatalogState>>,
     capas: HashMap<String, CapaEstado>,
@@ -583,6 +587,7 @@ impl UiApp {
             cursor: 0,
             marcado: None,
             busca: String::new(),
+            registro_expandido: false,
             catalogo_mostrados: CATALOG_PAGE,
             catalogo: Arc::new(Mutex::new(CatalogState::Idle)),
             capas: HashMap::new(),
@@ -619,6 +624,7 @@ impl UiApp {
             self.aba = aba;
             self.geracao += 1;
             self.campo_ativo = None;
+            self.registro_expandido = false;
         }
     }
 
@@ -1094,7 +1100,7 @@ impl UiApp {
 
 /// Resolve a capa fora da interface: índice enxuto primeiro,
 /// catálogo completo só sem índice fresco, cache em disco ou
-/// download, decodificação e miniatura de 144 px na thread.
+/// download, decodificação e miniatura de 768 px na thread.
 /// Devolve a imagem pronta e se a falha é definitiva na sessão.
 fn resolver_capa(profile: &GameProfile) -> (Option<Arc<Image>>, bool) {
     let catalog_dir = paths::data_dir().join("catalog");
@@ -1118,10 +1124,30 @@ fn resolver_capa(profile: &GameProfile) -> (Option<Arc<Image>>, bool) {
     }
 }
 
+/// Largura mínima da maior palavra: quebra só entre palavras,
+/// nunca letra por letra nem no meio de uma palavra. Padrão
+/// provado no Perin: com mínimo zero o flex espreme o texto
+/// e ele quebra na vertical.
+fn largura_maior_palavra(texto: &str, tamanho: f32) -> f32 {
+    let maior = texto
+        .split(|c: char| c.is_whitespace() || c == '·')
+        .map(|p| p.chars().count())
+        .max()
+        .unwrap_or(0) as f32;
+    maior * tamanho * 0.58
+}
+
 fn miniatura_capa(path: &std::path::Path) -> Option<Arc<Image>> {
     let bytes = std::fs::read(path).ok()?;
     let imagem = image::load_from_memory(&bytes).ok()?;
-    let mini = imagem.thumbnail(144, 144);
+    // 768 px com Lanczos3: a capa ocupa o cartão inteiro e
+    // 144 px esticados ficavam pixelados. Sem ampliar capa
+    // menor que isso.
+    let mini = if imagem.width() > 768 || imagem.height() > 768 {
+        imagem.resize(768, 768, image::imageops::FilterType::Lanczos3)
+    } else {
+        imagem
+    };
     let mut png: Vec<u8> = Vec::new();
     mini.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
         .ok()?;
@@ -1479,25 +1505,31 @@ impl UiApp {
     }
 
     fn texto(&self, texto: impl Into<SharedString>, tamanho: f32, cor: u32) -> AnyElement {
+        let texto = texto.into();
         div()
-            .w_full()
-            .min_w_0()
+            // Mínimo é a maior palavra, não zero e sem w_full:
+            // com zero o flex espreme e quebra letra por letra.
+            .min_w(px(largura_maior_palavra(texto.as_str(), tamanho)))
+            .max_w_full()
             .whitespace_normal()
+            .line_height(relative(1.45))
             .text_size(px(tamanho))
             .text_color(rgb(cor))
-            .child(texto.into())
+            .child(texto)
             .into_any_element()
     }
 
     fn texto_forte(&self, texto: impl Into<SharedString>, tamanho: f32, cor: u32) -> AnyElement {
+        let texto = texto.into();
         div()
-            .w_full()
-            .min_w_0()
+            .min_w(px(largura_maior_palavra(texto.as_str(), tamanho)))
+            .max_w_full()
             .whitespace_normal()
+            .line_height(relative(1.45))
             .text_size(px(tamanho))
             .font_weight(FontWeight::BOLD)
             .text_color(rgb(cor))
-            .child(texto.into())
+            .child(texto)
             .into_any_element()
     }
 
@@ -1506,7 +1538,10 @@ impl UiApp {
         let p = self.paleta();
         div()
             .flex_none()
+            .min_w(px(largura_maior_palavra(&texto, 18.0)))
+            .max_w_full()
             .whitespace_normal()
+            .line_height(relative(1.45))
             .text_size(px(18.0))
             .font_weight(FontWeight::BOLD)
             .text_color(rgb(p.texto))
@@ -1548,6 +1583,10 @@ impl UiApp {
         let p = self.paleta();
         let valor_el: AnyElement = match numero {
             Some(n) => div()
+                .min_w(px(largura_maior_palavra(&valor, 24.0)))
+                .max_w_full()
+                .whitespace_normal()
+                .line_height(relative(1.45))
                 .text_size(px(24.0))
                 .font_weight(FontWeight::BOLD)
                 .text_color(rgb(p.texto))
@@ -1566,9 +1605,10 @@ impl UiApp {
                 )
                 .into_any_element(),
             None => div()
-                .w_full()
-                .min_w_0()
+                .min_w(px(largura_maior_palavra(&valor, 20.0)))
+                .max_w_full()
                 .whitespace_normal()
+                .line_height(relative(1.45))
                 .text_size(px(20.0))
                 .font_weight(FontWeight::BOLD)
                 .text_color(rgb(p.texto))
@@ -1610,6 +1650,10 @@ impl UiApp {
         };
         div()
             .flex_none()
+            .min_w(px(largura_maior_palavra(&texto, 11.0) + 20.0))
+            .max_w_full()
+            .whitespace_normal()
+            .line_height(relative(1.45))
             .rounded_full()
             .px(px(10.0))
             .py(px(3.0))
@@ -1634,9 +1678,14 @@ impl UiApp {
         F: Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     {
         let p = self.paleta();
+        let rotulo = rotulo.into();
         let base = div()
             .id(id)
             .flex_none()
+            .min_w(px(largura_maior_palavra(rotulo.as_str(), 13.0) + 32.0))
+            .max_w_full()
+            .whitespace_normal()
+            .line_height(relative(1.45))
             .rounded(px(12.0))
             .px(px(16.0))
             .py(px(10.0))
@@ -1645,7 +1694,7 @@ impl UiApp {
             .justify_center()
             .text_size(px(13.0))
             .font_weight(FontWeight::BOLD)
-            .child(rotulo.into());
+            .child(rotulo);
         let estilizado = if primario {
             base.bg(rgb(p.acento))
                 .text_color(rgb(p.sobre_acento))
@@ -1692,7 +1741,10 @@ impl UiApp {
         let p = self.paleta();
         let base = div()
             .id(id)
-            .w_full()
+            .min_w(px(largura_maior_palavra(&rotulo, 16.0) + 32.0))
+            .max_w_full()
+            .whitespace_normal()
+            .line_height(relative(1.45))
             .h(px(52.0))
             .rounded(px(15.0))
             .bg(rgb(p.acento))
@@ -1728,9 +1780,14 @@ impl UiApp {
         F: Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     {
         let p = self.paleta();
+        let rotulo = rotulo.into();
         let base = div()
             .id(id)
             .flex_none()
+            .min_w(px(largura_maior_palavra(rotulo.as_str(), 12.0) + 22.0))
+            .max_w_full()
+            .whitespace_normal()
+            .line_height(relative(1.45))
             .rounded(px(10.0))
             .px(px(11.0))
             .py(px(6.0))
@@ -1739,7 +1796,7 @@ impl UiApp {
             .justify_center()
             .text_size(px(12.0))
             .font_weight(FontWeight::BOLD)
-            .child(rotulo.into());
+            .child(rotulo);
         let estilizado = if primario {
             base.bg(rgb(p.acento))
                 .text_color(rgb(p.sobre_acento))
@@ -1783,6 +1840,10 @@ impl UiApp {
         div()
             .id(id)
             .flex_none()
+            .min_w(px(largura_maior_palavra(&rotulo, 12.0) + 26.0))
+            .max_w_full()
+            .whitespace_normal()
+            .line_height(relative(1.45))
             .rounded_full()
             .px(px(13.0))
             .py(px(6.0))
@@ -1832,8 +1893,10 @@ impl UiApp {
             .child(
                 div()
                     .flex_1()
-                    .min_w_0()
+                    .min_w(px(largura_maior_palavra(&rotulo, 14.0)))
+                    .max_w_full()
                     .whitespace_normal()
+                    .line_height(relative(1.45))
                     .text_size(px(14.0))
                     .text_color(rgb(p.texto))
                     .child(SharedString::from(rotulo)),
@@ -1961,9 +2024,10 @@ impl UiApp {
             .gap(px(5.0))
             .child(
                 div()
-                    .w_full()
-                    .min_w_0()
+                    .min_w(px(largura_maior_palavra(&rotulo, 12.0)))
+                    .max_w_full()
                     .whitespace_normal()
+                    .line_height(relative(1.45))
                     .text_size(px(12.0))
                     .font_weight(FontWeight::BOLD)
                     .text_color(rgb(p.suave))
@@ -2237,20 +2301,27 @@ impl UiApp {
             .to_string();
         let altura_capa = if completo { 170.0 } else { 150.0 };
         let capa_el: AnyElement = match capa {
-            Some(img_capa) => img(img_capa)
+            Some(img_capa) => div()
+                .flex_none()
                 .w_full()
                 .h(px(altura_capa))
+                .overflow_hidden()
                 .rounded(px(14.0))
-                .object_fit(ObjectFit::Cover)
+                .child(img(img_capa).size_full().object_fit(ObjectFit::Cover))
                 .into_any_element(),
             None => div()
+                .flex_none()
                 .w_full()
                 .h(px(altura_capa))
+                .overflow_hidden()
                 .rounded(px(14.0))
                 .bg(degrade(135.0, p.acento, p.acento2))
                 .flex()
                 .items_center()
                 .justify_center()
+                .min_w(px(largura_maior_palavra(&inicial, 48.0)))
+                .whitespace_normal()
+                .line_height(relative(1.45))
                 .text_size(px(48.0))
                 .font_weight(FontWeight::BOLD)
                 .text_color(rgb(0xffffff))
@@ -2498,13 +2569,18 @@ impl UiApp {
             .hover(move |s| s.shadow_lg())
             .child(
                 div()
+                    .flex_none()
                     .w_full()
                     .h(px(150.0))
+                    .overflow_hidden()
                     .rounded(px(14.0))
                     .bg(degrade(135.0, p.acento, p.acento2))
                     .flex()
                     .items_center()
                     .justify_center()
+                    .min_w(px(largura_maior_palavra("W", 48.0)))
+                    .whitespace_normal()
+                    .line_height(relative(1.45))
                     .text_size(px(48.0))
                     .font_weight(FontWeight::BOLD)
                     .text_color(rgb(0xffffff))
@@ -2809,6 +2885,11 @@ impl UiApp {
                 .gap(px(14.0))
                 .child(
                     div()
+                        .flex_none()
+                        .min_w(px(largura_maior_palavra(&total.to_string(), 34.0)))
+                        .max_w_full()
+                        .whitespace_normal()
+                        .line_height(relative(1.45))
                         .text_size(px(34.0))
                         .font_weight(FontWeight::BOLD)
                         .text_color(rgb(p.acento))
@@ -2859,21 +2940,160 @@ impl UiApp {
         if linhas.is_empty() {
             filhos.push(self.cartao(vec![self.texto(tr.tr("log.empty"), 13.0, p.suave)]));
         } else {
+            // Abre curto com as últimas linhas. O registro
+            // inteiro só aparece ao clicar no botão, e o
+            // recolher volta ao resumo. Sem rolagem própria:
+            // quem rola é a tela, como nas outras abas.
+            const RESUMO: usize = 8;
+            let expandido = self.registro_expandido;
+            let mostrar = if expandido { total } else { RESUMO.min(total) };
             let mut bloco = div().flex().flex_col().gap(px(3.0));
-            for linha in linhas.iter().rev().take(120) {
+            for linha in linhas.iter().rev().take(mostrar) {
                 bloco = bloco.child(
                     div()
-                        .w_full()
-                        .min_w_0()
+                        .min_w(px(largura_maior_palavra(&linha, 12.0)))
+                        .max_w_full()
                         .whitespace_normal()
+                        .line_height(relative(1.45))
                         .text_size(px(12.0))
                         .text_color(rgb(p.suave))
                         .child(SharedString::from(linha.clone())),
                 );
             }
-            filhos.push(self.cartao(vec![bloco.into_any_element()]));
+            let mut cartao_linhas: Vec<AnyElement> = vec![bloco.into_any_element()];
+            if total > RESUMO {
+                let nota = if expandido {
+                    tr.t("log.showing_all", &[("total", &total.to_string())])
+                } else {
+                    tr.t(
+                        "log.showing_recent",
+                        &[
+                            ("shown", &mostrar.to_string()),
+                            ("total", &total.to_string()),
+                        ],
+                    )
+                };
+                cartao_linhas.push(self.texto(nota, 12.0, p.suave));
+                cartao_linhas.push(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .child(self.botao_pequeno(
+                            cx,
+                            "log-toggle".into(),
+                            if expandido {
+                                tr.tr("log.collapse")
+                            } else {
+                                tr.tr("log.show_full")
+                            },
+                            true,
+                            move |this, _, cx| {
+                                this.registro_expandido = !expandido;
+                                cx.notify();
+                            },
+                        ))
+                        .into_any_element(),
+                );
+            }
+            filhos.push(self.cartao(cartao_linhas));
         }
         filhos.push(self.suporte(cx));
+        filhos
+    }
+
+    /// Ligacao no menu lateral (correcao dele em 22/12/2026):
+    /// servidor, token, celular e Wi-Fi permitida moram aqui,
+    /// nao escondidos nos Ajustes.
+    fn tela_ligacao(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let tr = self.tr();
+        let p = self.paleta();
+        let cfg = self.svc.config_snapshot();
+        let mut filhos: Vec<AnyElement> = Vec::new();
+        filhos.push(self.texto_forte(tr.tr("nav.connection"), 18.0, p.texto));
+        let ip = recomp_sync::discovery::local_ip();
+        let servidor = tr.t(
+            "conn.server",
+            &[("ip", &ip), ("port", &cfg.port.to_string())],
+        );
+        let token = cfg.token.clone();
+        let (wifi_texto, wifi_tom) = self.wifi_label(&tr);
+        let wifi_cor = match wifi_tom {
+            "ok" => p.ok,
+            "warn" => p.aviso,
+            _ => p.suave,
+        };
+        filhos.push(self.cartao(vec![
+            self.texto_forte(tr.tr("conn.pairing_title"), 15.0, p.texto),
+            self.texto(tr.tr("conn.pairing_body"), 13.0, p.suave),
+            self.texto(servidor, 13.0, p.texto),
+            self.texto(self.phone_line(&tr), 13.0, p.suave),
+            self.texto(tr.t("conn.token", &[("token", &token)]), 13.0, p.texto),
+            div()
+                .flex()
+                .gap(px(8.0))
+                .flex_wrap()
+                .child(self.botao_pequeno(
+                    cx,
+                    "copy-token".into(),
+                    tr.tr("conn.copy_token"),
+                    true,
+                    move |this, _, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(token.clone()));
+                        let tr2 = this.tr();
+                        this.flash(tr2.tr("msg.token_copied"));
+                        cx.notify();
+                    },
+                ))
+                .into_any_element(),
+            self.texto(wifi_texto, 13.0, wifi_cor),
+            div()
+                .flex()
+                .gap(px(8.0))
+                .flex_wrap()
+                .child(self.botao_pequeno(
+                    cx,
+                    "wifi-only-here".into(),
+                    tr.tr("btn.wifi_only_here"),
+                    false,
+                    |this, _, cx| {
+                        let tr2 = this.tr();
+                        match this.svc.current_ssid_cached(Duration::from_secs(5)) {
+                            Some(ssid) => {
+                                this.svc.set_allowed_wifis(vec![ssid.clone()]);
+                                this.flash(tr2.t("msg.wifi_only_here", &[("ssid", &ssid)]));
+                            }
+                            None => this.flash(tr2.tr("msg.wifi_read_fail")),
+                        }
+                        cx.notify();
+                    },
+                ))
+                .child(self.botao_pequeno(
+                    cx,
+                    "wifi-any".into(),
+                    tr.tr("btn.wifi_any"),
+                    false,
+                    |this, _, cx| {
+                        this.svc.set_allowed_wifis(Vec::new());
+                        let tr2 = this.tr();
+                        this.flash(tr2.tr("msg.wifi_any"));
+                        cx.notify();
+                    },
+                ))
+                .child(self.botao_pequeno(
+                    cx,
+                    "wifi-edit".into(),
+                    tr.tr("btn.wifi_edit"),
+                    false,
+                    |this, _, cx| {
+                        let atual = this.svc.current_ssid_cached(Duration::from_secs(60));
+                        let texto = this.svc.config_snapshot().allowed_wifis.join(", ");
+                        this.dialogo = Dialogo::Wifi { texto, atual };
+                        this.focar_campo(Campo::Wifi);
+                        cx.notify();
+                    },
+                ))
+                .into_any_element(),
+        ]));
         filhos
     }
 
@@ -2958,91 +3178,6 @@ impl UiApp {
                     cx.notify();
                 },
             ),
-        ]));
-        // Pareamento: servidor, token, celular e Wi-Fi permitida.
-        let ip = recomp_sync::discovery::local_ip();
-        let servidor = tr.t(
-            "conn.server",
-            &[("ip", &ip), ("port", &cfg.port.to_string())],
-        );
-        let token = cfg.token.clone();
-        let (wifi_texto, wifi_tom) = self.wifi_label(&tr);
-        let wifi_cor = match wifi_tom {
-            "ok" => p.ok,
-            "warn" => p.aviso,
-            _ => p.suave,
-        };
-        filhos.push(self.cartao(vec![
-            self.texto_forte(tr.tr("conn.pairing_title"), 15.0, p.texto),
-            self.texto(tr.tr("conn.pairing_body"), 13.0, p.suave),
-            self.texto(servidor, 13.0, p.texto),
-            self.texto(self.phone_line(&tr), 13.0, p.suave),
-            self.texto(tr.t("conn.token", &[("token", &token)]), 13.0, p.texto),
-            div()
-                .flex()
-                .gap(px(8.0))
-                .flex_wrap()
-                .child(self.botao_pequeno(
-                    cx,
-                    "copy-token".into(),
-                    tr.tr("conn.copy_token"),
-                    true,
-                    move |this, _, cx| {
-                        cx.write_to_clipboard(ClipboardItem::new_string(token.clone()));
-                        let tr2 = this.tr();
-                        this.flash(tr2.tr("msg.token_copied"));
-                        cx.notify();
-                    },
-                ))
-                .into_any_element(),
-            self.texto(wifi_texto, 13.0, wifi_cor),
-            div()
-                .flex()
-                .gap(px(8.0))
-                .flex_wrap()
-                .child(self.botao_pequeno(
-                    cx,
-                    "wifi-only-here".into(),
-                    tr.tr("btn.wifi_only_here"),
-                    false,
-                    |this, _, cx| {
-                        let tr2 = this.tr();
-                        match this.svc.current_ssid_cached(Duration::from_secs(5)) {
-                            Some(ssid) => {
-                                this.svc.set_allowed_wifis(vec![ssid.clone()]);
-                                this.flash(tr2.t("msg.wifi_only_here", &[("ssid", &ssid)]));
-                            }
-                            None => this.flash(tr2.tr("msg.wifi_read_fail")),
-                        }
-                        cx.notify();
-                    },
-                ))
-                .child(self.botao_pequeno(
-                    cx,
-                    "wifi-any".into(),
-                    tr.tr("btn.wifi_any"),
-                    false,
-                    |this, _, cx| {
-                        this.svc.set_allowed_wifis(Vec::new());
-                        let tr2 = this.tr();
-                        this.flash(tr2.tr("msg.wifi_any"));
-                        cx.notify();
-                    },
-                ))
-                .child(self.botao_pequeno(
-                    cx,
-                    "wifi-edit".into(),
-                    tr.tr("btn.wifi_edit"),
-                    false,
-                    |this, _, cx| {
-                        let atual = this.svc.current_ssid_cached(Duration::from_secs(60));
-                        let texto = this.svc.config_snapshot().allowed_wifis.join(", ");
-                        this.dialogo = Dialogo::Wifi { texto, atual };
-                        this.focar_campo(Campo::Wifi);
-                        cx.notify();
-                    },
-                ))
-                .into_any_element(),
         ]));
         // Atualização com ação de download, nunca só aviso.
         filhos.push(self.cartao(vec![
@@ -3544,8 +3679,10 @@ impl UiApp {
                             .child(
                                 div()
                                     .flex_1()
-                                    .min_w_0()
+                                    .min_w(px(largura_maior_palavra(&rotulo, 13.0)))
+                                    .max_w_full()
                                     .whitespace_normal()
+                                    .line_height(relative(1.45))
                                     .text_size(px(13.0))
                                     .text_color(rgb(p.texto))
                                     .child(SharedString::from(rotulo)),
@@ -3843,6 +3980,8 @@ impl UiApp {
     fn cabecalho(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let tr = self.tr();
         let p = self.paleta();
+        let subtitulo = tr.tr("app.subtitle_home");
+        let conectado = tr.tr("conn.pc_connected");
         div()
             .w_full()
             .flex()
@@ -3852,10 +3991,10 @@ impl UiApp {
             .flex_wrap()
             .child(
                 div()
+                    .flex_1()
                     .flex()
                     .items_center()
                     .gap(px(14.0))
-                    .min_w_0()
                     .child(
                         div()
                             .flex_none()
@@ -3867,6 +4006,9 @@ impl UiApp {
                             .flex()
                             .items_center()
                             .justify_center()
+                            .min_w(px(largura_maior_palavra("R", 28.0)))
+                            .whitespace_normal()
+                            .line_height(relative(1.45))
                             .text_size(px(28.0))
                             .font_weight(FontWeight::BOLD)
                             .text_color(rgb(0xffffff))
@@ -3874,18 +4016,22 @@ impl UiApp {
                     )
                     .child(
                         div()
-                            .min_w_0()
+                            .flex_1()
+                            .min_w(px(largura_maior_palavra(&subtitulo, 13.0)
+                                .max(largura_maior_palavra("Recomp Save Sync", 24.0))))
+                            .max_w_full()
                             .flex()
                             .flex_col()
                             .gap(px(2.0))
                             .child(self.texto_forte("Recomp Save Sync", 24.0, p.texto))
-                            .child(self.texto(tr.tr("app.subtitle_home"), 13.0, p.suave))
+                            .child(self.texto(subtitulo, 13.0, p.suave))
                             .into_any_element(),
                     )
                     .into_any_element(),
             )
             .child(
                 div()
+                    .flex_none()
                     .flex()
                     .flex_col()
                     .items_end()
@@ -3893,6 +4039,10 @@ impl UiApp {
                     .child(
                         div()
                             .flex_none()
+                            .min_w(px(largura_maior_palavra(&conectado, 12.0) + 24.0))
+                            .max_w_full()
+                            .whitespace_normal()
+                            .line_height(relative(1.45))
                             .rounded_full()
                             .px(px(12.0))
                             .py(px(5.0))
@@ -3900,7 +4050,7 @@ impl UiApp {
                             .text_size(px(12.0))
                             .font_weight(FontWeight::BOLD)
                             .text_color(rgb(p.pilula_fg))
-                            .child(SharedString::from(tr.tr("conn.pc_connected"))),
+                            .child(SharedString::from(conectado)),
                     )
                     .child(self.seletor_tema(cx))
                     .into_any_element(),
@@ -3908,8 +4058,8 @@ impl UiApp {
             .into_any_element()
     }
 
-    /// Menu lateral da prévia: Início, Meus jogos, Escolher
-    /// jogo, Registro e Ajustes, ativa no fundo da pílula, e a
+    /// Menu lateral: Início, Meus jogos, Escolher jogo,
+    /// Ligação, Registro e Ajustes, ativa no fundo da pílula, e a
     /// nota da rede local no fim.
     fn menu_lateral(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let tr = self.tr();
@@ -3917,7 +4067,10 @@ impl UiApp {
         let item = |id: &'static str, rotulo: String, ativa: bool| {
             div()
                 .id(id)
-                .w_full()
+                .min_w(px(largura_maior_palavra(&rotulo, 14.0) + 28.0))
+                .max_w_full()
+                .whitespace_normal()
+                .line_height(relative(1.45))
                 .h(px(44.0))
                 .rounded(px(12.0))
                 .px(px(14.0))
@@ -3974,11 +4127,12 @@ impl UiApp {
                 },
             )),
         );
-        for aba in [Aba::Registro, Aba::Ajustes] {
+        for aba in [Aba::Ligacao, Aba::Registro, Aba::Ajustes] {
             let ativa = self.aba == aba;
             menu = menu.child(
                 item(
                     match aba {
+                        Aba::Ligacao => "menu-ligacao",
                         Aba::Registro => "menu-registro",
                         _ => "menu-ajustes",
                     },
@@ -4010,6 +4164,7 @@ impl Render for UiApp {
         let conteudo_tela: Vec<AnyElement> = match self.aba {
             Aba::Inicio => self.tela_inicio(cx),
             Aba::MeusJogos => self.tela_meus_jogos(cx),
+            Aba::Ligacao => self.tela_ligacao(cx),
             Aba::Registro => self.tela_registro(cx),
             Aba::Ajustes => self.tela_ajustes(cx),
         };
@@ -4025,6 +4180,10 @@ impl Render for UiApp {
                 .border_color(rgb(p.borda))
                 .bg(rgb(p.cartao))
                 .shadow_xl()
+                .min_w(px(largura_maior_palavra(&texto, 13.0) + 32.0))
+                .max_w_full()
+                .whitespace_normal()
+                .line_height(relative(1.45))
                 .px(px(16.0))
                 .py(px(11.0))
                 .text_size(px(13.0))

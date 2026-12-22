@@ -21,6 +21,10 @@ import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import coil.load
+import coil.request.CachePolicy
+import coil.size.Dimension
+import coil.size.Precision
+import coil.size.Scale
 import coil.transform.RoundedCornersTransformation
 import com.recompsavesync.BuildConfig
 import com.recompsavesync.R
@@ -563,16 +567,22 @@ class MainActivity : BaseActivity() {
                     android.content.res.ColorStateList.valueOf(color(R.attr.appOk))
             }
         }
-        // Wi-Fi permitida (1.0.1): a linha só aparece quando há
-        // redes configuradas e o sync esta pausado nela.
-        if (WifiGate.getAllowed(this).isEmpty()) {
+        // Wi-Fi específicas (1.0.1; interruptor na 3.0.1): a linha
+        // só aparece com o interruptor ligado e o sync pausado
+        // nesta rede - desligado, a lista guardada não barra nada.
+        if (!WifiGate.isSpecificOnly(this)) {
             tvWifi.visibility = View.GONE
         } else {
             when (WifiGate.status(this)) {
                 WifiGate.Status.ALLOWED -> tvWifi.visibility = View.GONE
                 WifiGate.Status.NOT_ALLOWED -> {
                     tvWifi.visibility = View.VISIBLE
-                    tvWifi.text = getString(R.string.wifi_outside)
+                    tvWifi.text = getString(
+                        if (WifiGate.getAllowed(this).isEmpty()) {
+                            R.string.wifi_status_empty
+                        } else {
+                            R.string.wifi_outside
+                        })
                     tvWifi.setTextColor(color(R.attr.appWarn))
                 }
                 WifiGate.Status.UNKNOWN -> {
@@ -1093,7 +1103,29 @@ class MainActivity : BaseActivity() {
         } else {
             tvInitial.visibility = View.GONE
             ivCover.visibility = View.VISIBLE
+            // Alta resolução (3.0.1): antes, sem tamanho nem
+            // precisão, o Coil amostava a capa em potências de 2
+            // (precisão inexata) e podia decodificar ABAIXO do
+            // tamanho da moldura larga (86dp de altura por quase
+            // toda a largura do cartão), que o centerCrop depois
+            // ampliava - capa mole/pixelada. Agora o pedido é no
+            // tamanho físico da moldura (largura da tela por
+            // coluna, altura de 86dp em px), precisão EXATA para
+            // nunca decodificar abaixo dele, ARGB_8888 sem bandas
+            // e caches de memória/disco ligados: o disco guarda o
+            // original e a nova decodificação sai dele, sem rede.
+            // Se a capa de origem for menor que a moldura, o
+            // limite passa a ser a origem, não a decodificação.
+            val coverWidthPx = (resources.displayMetrics.widthPixels /
+                gridColumns()).coerceAtLeast(dpPx(320))
             ivCover.load(coverUrl) {
+                size(Dimension.Pixels(coverWidthPx), Dimension.Pixels(dpPx(86)))
+                scale(Scale.FILL)
+                precision(Precision.EXACT)
+                bitmapConfig(android.graphics.Bitmap.Config.ARGB_8888)
+                allowHardware(false)
+                memoryCachePolicy(CachePolicy.ENABLED)
+                diskCachePolicy(CachePolicy.ENABLED)
                 crossfade(true)
                 transformations(RoundedCornersTransformation(dpPx(13).toFloat()))
                 listener(

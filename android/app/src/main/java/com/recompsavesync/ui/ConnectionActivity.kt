@@ -9,6 +9,7 @@ import android.provider.Settings
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
+import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import com.recompsavesync.R
@@ -38,6 +39,7 @@ class ConnectionActivity : BaseActivity() {
     private lateinit var tvShizukuPairing: TextView
     private lateinit var etAllowedWifis: EditText
     private lateinit var tvWifiCurrent: TextView
+    private lateinit var swWifiSpecific: Switch
 
     private val permListener =
         Shizuku.OnRequestPermissionResultListener { _, grantResult ->
@@ -75,6 +77,18 @@ class ConnectionActivity : BaseActivity() {
         // vazio = qualquer rede.
         etAllowedWifis.setText(
             WifiGate.getAllowed(this).sorted().joinToString(", "))
+        // Interruptor de redes especificas (3.0.1) fica aqui na
+        // Ligacao, nao nos Ajustes (correcao dele em 22/12/2026).
+        swWifiSpecific = findViewById(R.id.swWifiSpecific)
+        swWifiSpecific.isChecked = WifiGate.isSpecificOnly(this)
+        swWifiSpecific.setOnCheckedChangeListener { _, checked ->
+            WifiGate.setAllowed(this, parseAllowedField())
+            WifiGate.setSpecificOnly(this, checked)
+            LogStore.log(
+                if (checked) "Wi-Fi especificas: ligado, sync so nas redes da lista."
+                else "Wi-Fi especificas: desligado, qualquer rede serve.")
+            refreshWifiCurrent()
+        }
 
         findViewById<Button>(R.id.btnFindPc).setOnClickListener { findPc() }
         findViewById<Button>(R.id.btnUseCurrentWifi).setOnClickListener {
@@ -155,6 +169,9 @@ class ConnectionActivity : BaseActivity() {
             .putString("token", etToken.text.toString().trim())
             .apply()
         WifiGate.setAllowed(this, parseAllowedField())
+        if (::swWifiSpecific.isInitialized) {
+            WifiGate.setSpecificOnly(this, swWifiSpecific.isChecked)
+        }
     }
 
     /** SSIDs do campo, separados por vírgula, sem espaços nem vazios. */
