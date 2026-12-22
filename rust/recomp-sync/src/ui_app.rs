@@ -2951,7 +2951,7 @@ impl UiApp {
             for linha in linhas.iter().rev().take(mostrar) {
                 bloco = bloco.child(
                     div()
-                        .min_w(px(largura_maior_palavra(&linha, 12.0)))
+                        .min_w(px(largura_maior_palavra(linha, 12.0)))
                         .max_w_full()
                         .whitespace_normal()
                         .line_height(relative(1.45))
@@ -4180,7 +4180,7 @@ impl Render for UiApp {
                 .border_color(rgb(p.borda))
                 .bg(rgb(p.cartao))
                 .shadow_xl()
-                .min_w(px(largura_maior_palavra(&texto, 13.0) + 32.0))
+                .min_w(px(largura_maior_palavra(texto, 13.0) + 32.0))
                 .max_w_full()
                 .whitespace_normal()
                 .line_height(relative(1.45))
