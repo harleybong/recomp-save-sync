@@ -1392,10 +1392,7 @@ pub(crate) mod shader_resources {
     use anyhow::Result;
 
     use windows::{
-        Win32::Graphics::Direct3D::{
-            Fxc::D3DCompile,
-            ID3DBlob,
-        },
+        Win32::Graphics::Direct3D::{Fxc::D3DCompile, ID3DBlob},
         core::PCSTR,
     };
 
@@ -1425,7 +1422,7 @@ pub(crate) mod shader_resources {
 
     impl<'t> RawShaderBytes<'t> {
         pub(crate) fn new(module: ShaderModule, target: ShaderTarget) -> Result<Self> {
-{
+            {
                 let blob = build_shader_blob(module, target)?;
                 let inner = unsafe {
                     std::slice::from_raw_parts(
@@ -1520,7 +1517,6 @@ pub(crate) mod shader_resources {
         }
     }
 
-    
     impl ShaderModule {
         pub fn as_str(&self) -> &str {
             match self {

@@ -5,6 +5,7 @@
 # `working-directory: rust` — por isso o workspace vive aqui e não
 # dentro de cada crate: sem ele o `cargo` não encontra o manifesto.
 members = ["recomp-sync", "recomp-sync-android"]
+default-members = ["recomp-sync", "recomp-sync-android"]
 resolver = "2"
 
 # Perfil release (otimização de 2026-12-11, pendência 54 do Espaço):

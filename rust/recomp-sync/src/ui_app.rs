@@ -1456,8 +1456,8 @@ impl UiApp {
             .relative()
             .with_animation(
                 id,
-                Animation::new(Duration::from_millis(380)).with_easing(ease_out_quint()),
-                |el, delta| el.opacity(0.2 + 0.8 * delta).top(px((1.0 - delta) * 8.0)),
+                Animation::new(Duration::from_millis(180)).with_easing(ease_out_quint()),
+                |el, delta| el.opacity(0.85 + 0.15 * delta).top(px((1.0 - delta) * 2.0)),
             )
             .into_any_element()
     }
@@ -1472,8 +1472,8 @@ impl UiApp {
             .relative()
             .with_animation(
                 id,
-                Animation::new(Duration::from_millis(380)).with_easing(ease_out_quint()),
-                |el, delta| el.opacity(0.2 + 0.8 * delta).top(px((1.0 - delta) * 8.0)),
+                Animation::new(Duration::from_millis(180)).with_easing(ease_out_quint()),
+                |el, delta| el.opacity(0.85 + 0.15 * delta).top(px((1.0 - delta) * 2.0)),
             )
             .into_any_element()
     }

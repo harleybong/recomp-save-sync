@@ -66,6 +66,7 @@ fn is_process_running_lower(wanted: &[String]) -> bool {
 /// Nome de processo casa com algum dos procurados (já em
 /// minúsculas)? Comparação exata sem caixa: ASCII compara direto,
 /// fora do ASCII baixa os dois lados.
+#[cfg(any(windows, test))]
 fn process_name_matches(wanted: &[String], candidate: &str) -> bool {
     wanted.iter().any(|w| {
         if w.is_ascii() && candidate.is_ascii() {
