@@ -170,7 +170,6 @@ class AddGameActivity : BaseActivity() {
                 items += dirs
                 folderDialog?.dismiss()
                 folderDialog = androidx.appcompat.app.AlertDialog.Builder(this)
-                    .setTitle(path)
                     .setItems(items.toTypedArray()) { _, which ->
                         val chosen = items[which]
                         when {
@@ -205,7 +204,7 @@ class AddGameActivity : BaseActivity() {
                             true
                         } else false
                     }
-                    .show()
+                    .showWithClose(path)
             }
         }.start()
     }

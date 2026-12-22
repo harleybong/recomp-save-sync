@@ -15,11 +15,11 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "Harley Nascimento"
             VALUE "FileDescription", "Recomp Save Sync, saves de jogos recompilados entre PC e celular"
-            VALUE "FileVersion", "3.0.1.0"
+            VALUE "FileVersion", "3.0.2.0"
             VALUE "InternalName", "recomp-sync"
             VALUE "OriginalFilename", "recomp-sync.exe"
             VALUE "ProductName", "Recomp Save Sync"
-            VALUE "ProductVersion", "3.0.1.0"
+            VALUE "ProductVersion", "3.0.2.0"
         END
     END
     BLOCK "VarFileInfo"

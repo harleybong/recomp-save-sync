@@ -96,11 +96,10 @@ class BackupsActivity : BaseActivity() {
 
     private fun confirmRestore(stamp: String) {
         AlertDialog.Builder(this)
-            .setTitle(R.string.btn_restore)
             .setMessage(R.string.restore_confirm)
             .setPositiveButton(R.string.btn_restore) { _, _ -> restore(stamp) }
             .setNegativeButton(R.string.btn_cancel, null)
-            .show()
+            .showWithClose(R.string.btn_restore)
     }
 
     private fun restore(stamp: String) {

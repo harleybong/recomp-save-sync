@@ -529,6 +529,7 @@ pub struct UiApp {
     tema: Tema,
     demo_ativo: bool,
     dialogo: Dialogo,
+    dialogo_fechando_desde: Option<Instant>,
     flash: Option<(String, Instant)>,
     focus: FocusHandle,
     scroll: ScrollHandle,
@@ -579,6 +580,7 @@ impl UiApp {
             tema,
             demo_ativo: demo,
             dialogo: Dialogo::Nenhum,
+            dialogo_fechando_desde: None,
             flash: None,
             focus: cx.focus_handle(),
             scroll: ScrollHandle::new(),
@@ -617,6 +619,16 @@ impl UiApp {
 
     fn flash(&mut self, texto: String) {
         self.flash = Some((texto, Instant::now()));
+    }
+
+    /// Fecha painel sobreposto com fade curto (3.0.2): o X, o
+    /// Escape e os botões de fechar passam por aqui. O poll
+    /// remove o diálogo ao fim da animação.
+    fn fechar_dialogo(&mut self) {
+        if !matches!(self.dialogo, Dialogo::Nenhum) && self.dialogo_fechando_desde.is_none() {
+            self.dialogo_fechando_desde = Some(Instant::now());
+            self.campo_ativo = None;
+        }
     }
 
     fn ir_para(&mut self, aba: Aba) {
@@ -1014,6 +1026,15 @@ impl UiApp {
             self.update_checked_once = true;
             self.start_update_check(false);
         }
+        if let Some(desde) = self.dialogo_fechando_desde {
+            if desde.elapsed() >= Duration::from_millis(160) {
+                self.dialogo = Dialogo::Nenhum;
+                self.dialogo_fechando_desde = None;
+                mudou = true;
+            } else {
+                mudou = true;
+            }
+        }
         // Flash expira em 4 segundos.
         let flash_ativo = match &self.flash {
             Some((_, quando)) => quando.elapsed() < Duration::from_secs(4),
@@ -1083,7 +1104,7 @@ impl UiApp {
                 }
             },
             MensagemUi::InicialFeito(origem, done) => {
-                self.dialogo = Dialogo::Nenhum;
+                self.fechar_dialogo();
                 if done {
                     if origem == "pc" {
                         self.flash(tr.tr("msg.first_sync_done_pc"));
@@ -1347,7 +1368,7 @@ impl UiApp {
             if self.campo_ativo.is_some() {
                 self.campo_ativo = None;
             } else if !matches!(self.dialogo, Dialogo::Nenhum) {
-                self.dialogo = Dialogo::Nenhum;
+                self.fechar_dialogo();
             }
             cx.notify();
             return;
@@ -2105,7 +2126,7 @@ impl UiApp {
         let nome = profile.name.clone();
         let pasta = dlg.game_folder.trim().to_string();
         self.svc.save_game_profile(profile, &pasta);
-        self.dialogo = Dialogo::Nenhum;
+        self.fechar_dialogo();
         self.campo_ativo = None;
         self.flash(tr.t("msg.game_saved", &[("name", &nome)]));
     }
@@ -2121,7 +2142,7 @@ impl UiApp {
             .filter(|s| !s.is_empty())
             .collect();
         self.svc.set_allowed_wifis(lista);
-        self.dialogo = Dialogo::Nenhum;
+        self.fechar_dialogo();
         self.campo_ativo = None;
         self.flash(tr.tr("msg.settings_saved"));
     }
@@ -2129,6 +2150,7 @@ impl UiApp {
     fn executar_confirmacao(&mut self, acao: ConfirmAction, cx: &mut Context<Self>) {
         let tr = self.tr();
         self.dialogo = Dialogo::Nenhum;
+        self.dialogo_fechando_desde = None;
         match acao {
             ConfirmAction::Fechar => {}
             ConfirmAction::RemoverJogo { game_id, nome } => {
@@ -3212,8 +3234,67 @@ impl UiApp {
 }
 
 impl UiApp {
-    fn dialogo_envolucro(&self, titulo: String, filhos: Vec<AnyElement>) -> AnyElement {
+    /// Invólucro de todo painel sobreposto (3.0.2): X visível
+    /// no canto superior direito, rótulo Fechar nos três
+    /// idiomas, fecha com fade curto. Vale para Escolher jogo,
+    /// confirmar, inicial, Wi-Fi, jogo, backups e atualização.
+    fn dialogo_envolucro(
+        &self,
+        cx: &mut Context<Self>,
+        titulo: String,
+        filhos: Vec<AnyElement>,
+    ) -> AnyElement {
         let p = self.paleta();
+        let opacidade = match self.dialogo_fechando_desde {
+            Some(desde) => {
+                let fracao = (desde.elapsed().as_millis() as f32 / 160.0).min(1.0);
+                1.0 - 0.85 * fracao
+            }
+            None => 1.0,
+        };
+        let cabecalho = div()
+            .flex()
+            .items_start()
+            .gap(px(12.0))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(self.texto_forte(titulo, 18.0, p.texto))
+                    .into_any_element(),
+            )
+            .child(
+                div()
+                    .id("dialogo-fechar-x")
+                    .flex_none()
+                    .w(px(36.0))
+                    .h(px(36.0))
+                    .rounded(px(10.0))
+                    .border_1()
+                    .border_color(rgb(p.borda))
+                    .bg(rgb(p.cartao))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_size(px(16.0))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(rgb(p.suave))
+                    .relative()
+                    .hover(move |s| {
+                        s.bg(rgb(p.pilula_bg))
+                            .border_color(rgb(p.borda_hover))
+                            .text_color(rgb(p.texto))
+                    })
+                    .active(|s| s.opacity(0.85))
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.fechar_dialogo();
+                        cx.notify();
+                    }))
+                    .child(SharedString::from("\u{2715}"))
+                    .into_any_element(),
+            )
+            .into_any_element();
         div()
             .absolute()
             .inset_0()
@@ -3221,6 +3302,7 @@ impl UiApp {
             .items_center()
             .justify_center()
             .bg(gpui::rgba(0x00000099))
+            .opacity(opacidade)
             .child(
                 div()
                     .id("dialogo-rolagem")
@@ -3238,7 +3320,7 @@ impl UiApp {
                     .flex()
                     .flex_col()
                     .gap(px(12.0))
-                    .child(self.texto_forte(titulo, 18.0, p.texto))
+                    .child(cabecalho)
                     .children(filhos)
                     .with_animation(
                         "dialogo-entrada",
@@ -3257,38 +3339,36 @@ impl UiApp {
             Dialogo::Confirmar(confirm) => {
                 let confirm = confirm.clone();
                 let acao = confirm.acao.clone();
-                Some(self.dialogo_envolucro(
-                    confirm.titulo.clone(),
-                    vec![
-                        self.texto(confirm.corpo.clone(), 14.0, p.suave),
-                        div()
-                            .flex()
-                            .gap(px(8.0))
-                            .justify_end()
-                            .child(self.botao(
-                                cx,
-                                "confirm-cancel".into(),
-                                tr.tr("dialog.no"),
-                                false,
-                                false,
-                                |this, _, cx| {
-                                    this.dialogo = Dialogo::Nenhum;
-                                    cx.notify();
-                                },
-                            ))
-                            .child(self.botao(
-                                cx,
-                                "confirm-ok".into(),
-                                confirm.rotulo.clone(),
-                                true,
-                                false,
-                                move |this, _, cx| {
-                                    this.executar_confirmacao(acao.clone(), cx);
-                                },
-                            ))
-                            .into_any_element(),
-                    ],
-                ))
+                let filhos = vec![
+                    self.texto(confirm.corpo.clone(), 14.0, p.suave),
+                    div()
+                        .flex()
+                        .gap(px(8.0))
+                        .justify_end()
+                        .child(self.botao(
+                            cx,
+                            "confirm-cancel".into(),
+                            tr.tr("dialog.no"),
+                            false,
+                            false,
+                            |this, _, cx| {
+                                this.fechar_dialogo();
+                                cx.notify();
+                            },
+                        ))
+                        .child(self.botao(
+                            cx,
+                            "confirm-ok".into(),
+                            confirm.rotulo.clone(),
+                            true,
+                            false,
+                            move |this, _, cx| {
+                                this.executar_confirmacao(acao.clone(), cx);
+                            },
+                        ))
+                        .into_any_element(),
+                ];
+                Some(self.dialogo_envolucro(cx, confirm.titulo.clone(), filhos))
             }
             Dialogo::Inicial { game_id } => {
                 let game_id = game_id.clone();
@@ -3301,52 +3381,51 @@ impl UiApp {
                     .unwrap_or_else(|| game_id.clone());
                 let gid_pc = game_id.clone();
                 let gid_android = game_id.clone();
-                Some(self.dialogo_envolucro(
-                    tr.t("initial.title", &[("name", &nome)]),
-                    vec![
-                        self.texto_forte(tr.tr("initial.heading"), 15.0, p.texto),
-                        self.texto(tr.tr("initial.body"), 13.0, p.suave),
-                        div()
-                            .flex()
-                            .gap(px(8.0))
-                            .flex_wrap()
-                            .child(self.botao(
-                                cx,
-                                "initial-pc".into(),
-                                tr.tr("initial.from_pc"),
-                                true,
-                                false,
-                                move |this, _, cx| {
-                                    this.run_initial_sync(&gid_pc, "pc");
-                                    cx.notify();
-                                },
-                            ))
-                            .child(self.botao(
-                                cx,
-                                "initial-android".into(),
-                                tr.tr("initial.from_android"),
-                                false,
-                                false,
-                                move |this, _, cx| {
-                                    this.run_initial_sync(&gid_android, "android");
-                                    cx.notify();
-                                },
-                            ))
-                            .child(self.botao(
-                                cx,
-                                "initial-cancel".into(),
-                                tr.tr("initial.cancel"),
-                                false,
-                                false,
-                                |this, _, cx| {
-                                    this.dialogo = Dialogo::Nenhum;
-                                    cx.notify();
-                                },
-                            ))
-                            .into_any_element(),
-                        self.texto(tr.tr("initial.footer"), 12.0, p.suave),
-                    ],
-                ))
+                let titulo = tr.t("initial.title", &[("name", &nome)]);
+                let filhos = vec![
+                    self.texto_forte(tr.tr("initial.heading"), 15.0, p.texto),
+                    self.texto(tr.tr("initial.body"), 13.0, p.suave),
+                    div()
+                        .flex()
+                        .gap(px(8.0))
+                        .flex_wrap()
+                        .child(self.botao(
+                            cx,
+                            "initial-pc".into(),
+                            tr.tr("initial.from_pc"),
+                            true,
+                            false,
+                            move |this, _, cx| {
+                                this.run_initial_sync(&gid_pc, "pc");
+                                cx.notify();
+                            },
+                        ))
+                        .child(self.botao(
+                            cx,
+                            "initial-android".into(),
+                            tr.tr("initial.from_android"),
+                            false,
+                            false,
+                            move |this, _, cx| {
+                                this.run_initial_sync(&gid_android, "android");
+                                cx.notify();
+                            },
+                        ))
+                        .child(self.botao(
+                            cx,
+                            "initial-cancel".into(),
+                            tr.tr("initial.cancel"),
+                            false,
+                            false,
+                            |this, _, cx| {
+                                this.fechar_dialogo();
+                                cx.notify();
+                            },
+                        ))
+                        .into_any_element(),
+                    self.texto(tr.tr("initial.footer"), 12.0, p.suave),
+                ];
+                Some(self.dialogo_envolucro(cx, titulo, filhos))
             }
             Dialogo::Wifi { atual, .. } => {
                 let atual = atual.clone();
@@ -3383,7 +3462,7 @@ impl UiApp {
                         false,
                         false,
                         |this, _, cx| {
-                            this.dialogo = Dialogo::Nenhum;
+                            this.fechar_dialogo();
                             this.campo_ativo = None;
                             cx.notify();
                         },
@@ -3400,7 +3479,7 @@ impl UiApp {
                         },
                     ));
                 filhos.push(botoes.into_any_element());
-                Some(self.dialogo_envolucro(tr.tr("wifi.title"), filhos))
+                Some(self.dialogo_envolucro(cx, tr.tr("wifi.title"), filhos))
             }
             Dialogo::Jogo(dlg) => {
                 let titulo = if dlg.editing.is_some() {
@@ -3491,7 +3570,7 @@ impl UiApp {
                             false,
                             false,
                             |this, _, cx| {
-                                this.dialogo = Dialogo::Nenhum;
+                                this.fechar_dialogo();
                                 this.campo_ativo = None;
                                 cx.notify();
                             },
@@ -3509,7 +3588,7 @@ impl UiApp {
                         ))
                         .into_any_element(),
                 );
-                Some(self.dialogo_envolucro(titulo, filhos))
+                Some(self.dialogo_envolucro(cx, titulo, filhos))
             }
             Dialogo::Backups {
                 game_id,
@@ -3565,7 +3644,7 @@ impl UiApp {
                     false,
                     false,
                     |this, _, cx| {
-                        this.dialogo = Dialogo::Nenhum;
+                        this.fechar_dialogo();
                         cx.notify();
                     },
                 ));
@@ -3599,7 +3678,7 @@ impl UiApp {
                     }
                 }
                 filhos.push(botoes.into_any_element());
-                Some(self.dialogo_envolucro(tr.t("backups.title", &[("name", &nome)]), filhos))
+                Some(self.dialogo_envolucro(cx, tr.t("backups.title", &[("name", &nome)]), filhos))
             }
             Dialogo::Escolher => Some(self.render_escolher(cx)),
             Dialogo::Atualizacao => Some(self.render_atualizacao(cx)),
@@ -3765,14 +3844,14 @@ impl UiApp {
                     false,
                     false,
                     |this, _, cx| {
-                        this.dialogo = Dialogo::Nenhum;
+                        this.fechar_dialogo();
                         this.campo_ativo = None;
                         cx.notify();
                     },
                 ))
                 .into_any_element(),
         );
-        self.dialogo_envolucro(tr.tr("choose.title"), filhos)
+        self.dialogo_envolucro(cx, tr.tr("choose.title"), filhos)
     }
 
     fn render_atualizacao(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -3920,7 +3999,7 @@ impl UiApp {
                                 false,
                                 false,
                                 |this, _, cx| {
-                                    this.dialogo = Dialogo::Nenhum;
+                                    this.fechar_dialogo();
                                     cx.notify();
                                 },
                             ))
@@ -3941,13 +4020,13 @@ impl UiApp {
                     false,
                     false,
                     |this, _, cx| {
-                        this.dialogo = Dialogo::Nenhum;
+                        this.fechar_dialogo();
                         cx.notify();
                     },
                 ))
                 .into_any_element(),
         );
-        self.dialogo_envolucro(tr.tr("update.title"), filhos)
+        self.dialogo_envolucro(cx, tr.tr("update.title"), filhos)
     }
 }
 

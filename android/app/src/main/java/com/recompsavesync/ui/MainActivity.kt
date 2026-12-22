@@ -428,7 +428,6 @@ class MainActivity : BaseActivity() {
             else reasons += "${game.name}: ${getString(reason)}"
         }
         val builder = androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle(R.string.select_save)
         if (eligible.isEmpty()) {
             builder.setMessage(
                 (listOf(getString(R.string.sync_sheet_empty)) + reasons)
@@ -439,7 +438,7 @@ class MainActivity : BaseActivity() {
                 syncNow(eligible[which])
             }.setNegativeButton(R.string.btn_cancel, null)
         }
-        builder.show()
+        builder.showWithClose(R.string.select_save)
     }
 
     override fun onResume() {
@@ -707,11 +706,10 @@ class MainActivity : BaseActivity() {
         LogStore.log("${game.name}: compatibilidade do save não "
             + "verificada - a pedir confirmação antes de continuar.")
         androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle(R.string.compat_warn_title)
             .setMessage(getString(messageRes, game.name))
             .setPositiveButton(confirmRes) { _, _ -> onConfirm() }
             .setNegativeButton(R.string.btn_cancel, null)
-            .show()
+            .showWithClose(R.string.compat_warn_title)
     }
 
     private fun setGameEnabled(game: GameProfile, enabled: Boolean) {
@@ -1286,7 +1284,6 @@ class MainActivity : BaseActivity() {
         }
         menu.menu.add(getString(R.string.menu_reset_initial)).setOnMenuItemClickListener {
             androidx.appcompat.app.AlertDialog.Builder(this)
-                .setTitle(R.string.reset_initial_title)
                 .setMessage(getString(R.string.reset_initial_message, game.name))
                 .setPositiveButton(R.string.btn_choose_initial) { _, _ ->
                     InitialSync.reset(this, game.gameId)
@@ -1299,7 +1296,7 @@ class MainActivity : BaseActivity() {
                     showInitialChooser(game)
                 }
                 .setNegativeButton(R.string.btn_cancel, null)
-                .show()
+                .showWithClose(R.string.reset_initial_title)
             true
         }
         menu.menu.add(
@@ -1320,7 +1317,6 @@ class MainActivity : BaseActivity() {
         }
         menu.menu.add(getString(R.string.menu_remove)).setOnMenuItemClickListener {
             androidx.appcompat.app.AlertDialog.Builder(this)
-                .setTitle(R.string.remove_title)
                 .setMessage(getString(R.string.remove_message, game.name))
                 .setPositiveButton(R.string.remove_confirm) { _, _ ->
                     GameProfiles.save(prefs(this),
@@ -1329,7 +1325,7 @@ class MainActivity : BaseActivity() {
                     renderGames()
                 }
                 .setNegativeButton(R.string.btn_cancel, null)
-                .show()
+                .showWithClose(R.string.remove_title)
             true
         }
         menu.show()
@@ -1344,7 +1340,6 @@ class MainActivity : BaseActivity() {
             + "(${game.name}).")
         try {
             androidx.appcompat.app.AlertDialog.Builder(this)
-                .setTitle(R.string.initial_title)
                 .setMessage(getString(R.string.initial_message))
                 .setPositiveButton(R.string.initial_from_phone) { _, _ ->
                     onInitialChosen(game, InitialSync.SOURCE_ANDROID)
@@ -1353,7 +1348,7 @@ class MainActivity : BaseActivity() {
                     onInitialChosen(game, InitialSync.SOURCE_PC)
                 }
                 .setNeutralButton(R.string.btn_cancel, null)
-                .show()
+                .showWithClose(R.string.initial_title)
         } catch (e: Exception) {
             // Um seletor que não abre e não diz nada é o bug do botão
             // "morto": regista e explica, em vez de falhar em silêncio.

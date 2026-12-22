@@ -197,7 +197,6 @@ class ConnectionActivity : BaseActivity() {
     private fun useCurrentWifi() {
         if (!WifiGate.hasLocationPermission(this)) {
             androidx.appcompat.app.AlertDialog.Builder(this)
-                .setTitle(R.string.wifi_location_why_title)
                 .setMessage(R.string.wifi_location_why)
                 .setPositiveButton(android.R.string.ok) { _, _ ->
                     requestPermissions(
@@ -206,7 +205,7 @@ class ConnectionActivity : BaseActivity() {
                     )
                 }
                 .setNegativeButton(R.string.btn_cancel, null)
-                .show()
+                .showWithClose(R.string.wifi_location_why_title)
             return
         }
         addCurrentWifiToField()

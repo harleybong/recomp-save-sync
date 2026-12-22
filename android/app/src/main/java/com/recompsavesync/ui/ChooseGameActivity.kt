@@ -136,13 +136,12 @@ class ChooseGameActivity : BaseActivity() {
         LogStore.log("${port.name}: compatibilidade do save não "
             + "verificada - a pedir confirmação antes de adicionar.")
         androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle(R.string.choose_unverified_title)
             .setMessage(getString(R.string.choose_unverified_message, port.name))
             .setPositiveButton(R.string.choose_unverified_confirm) { _, _ ->
                 addAndEdit(port)
             }
             .setNegativeButton(R.string.btn_cancel, null)
-            .show()
+            .showWithClose(R.string.choose_unverified_title)
     }
 
     /** Cria o perfil DESATIVADO (sem caminho de save) e abre a

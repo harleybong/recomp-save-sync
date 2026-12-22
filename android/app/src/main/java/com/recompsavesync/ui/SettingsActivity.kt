@@ -315,13 +315,12 @@ class SettingsActivity : BaseActivity() {
                             getString(R.string.update_available, release.version)
                         LogStore.log("Atualização disponível: ${release.tag}")
                         androidx.appcompat.app.AlertDialog.Builder(this)
-                            .setTitle(getString(R.string.update_available, release.version))
                             .setMessage(getString(R.string.update_no_silent))
                             .setPositiveButton(R.string.update_download) { _, _ ->
                                 downloadAndInstall(release)
                             }
                             .setNegativeButton(R.string.btn_cancel, null)
-                            .show()
+                            .showWithClose(getString(R.string.update_available, release.version))
                     }
                 }
             }
@@ -353,7 +352,7 @@ class SettingsActivity : BaseActivity() {
                                 downloadAndInstall(release)
                             }
                             .setNegativeButton(R.string.btn_cancel, null)
-                            .show()
+                            .showWithClose(null)
                     }
                     else -> {
                         if (!ApkInstaller.installApk(this, apk)) {
