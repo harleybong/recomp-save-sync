@@ -125,7 +125,9 @@ impl DiscoveryResponder {
             }
         };
         let _ = sock.set_broadcast(true);
-        let _ = sock.set_read_timeout(Some(Duration::from_secs(1)));
+        // Bloqueio sem timeout (otimização 2): o stop acorda a
+        // escuta com um datagrama para si próprio, em vez de o
+        // socket acordar de segundo em segundo para conferir.
         (self.log)(&format!("[discovery] a ouvir UDP {DISCOVERY_PORT}"));
         let mut buf = [0u8; 1024];
         let mut wifi_blocked_logged = false;
@@ -174,6 +176,12 @@ impl DiscoveryResponder {
 
     pub fn stop(&self) {
         *self.stop.lock().unwrap() = true;
+        // Acorda o recv_from bloqueado. O conteúdo não é a
+        // mensagem de descoberta, e o laço confere o stop antes
+        // de tratar qualquer datagrama.
+        if let Ok(sock) = UdpSocket::bind("127.0.0.1:0") {
+            let _ = sock.send_to(b"stop", ("127.0.0.1", DISCOVERY_PORT));
+        }
     }
 }
 

@@ -110,7 +110,10 @@ object UpdateChecker {
 
     /** Baixa o APK da release para o cache. Devolve o arquivo ou
      *  null. Corre numa thread em segundo plano. */
-    fun downloadApk(ctx: Context, release: Release): File? {
+    fun downloadApk(
+        ctx: Context, release: Release,
+        onProgress: (Int) -> Unit = {},
+    ): File? {
         val url = release.apkUrl ?: return null
         return try {
             val c = URL(url).openConnection() as HttpURLConnection
@@ -125,11 +128,32 @@ object UpdateChecker {
             }
             val dir = File(ctx.cacheDir, "update").apply { mkdirs() }
             val out = File(dir, "recomp-save-sync-${release.tag}.apk")
+            val total = if (release.apkSize > 0) release.apkSize
+                else c.contentLengthLong
+            var done = 0L
+            var lastPct = -1
             c.inputStream.use { input ->
-                out.outputStream().use { output -> input.copyTo(output) }
+                out.outputStream().use { output ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        output.write(buf, 0, n)
+                        done += n
+                        if (total > 0) {
+                            val pct = (done * 100 / total).toInt()
+                            if (pct != lastPct) {
+                                lastPct = pct
+                                onProgress(pct)
+                            }
+                        }
+                    }
+                }
             }
             c.disconnect()
-            if (out.length() > 0) out else null
+            // Tamanho conferido: download cortado nao abre instalador.
+            if (out.length() > 0 &&
+                (release.apkSize <= 0 || out.length() == release.apkSize)) out else null
         } catch (_: Exception) {
             null
         }

@@ -1,13 +1,14 @@
 [package]
 name = "recomp-sync"
-version = "2.0.5"
+version = "3.0.0"
 edition = "2021"
-description = "Recomp Save Sync 2.0 — sync de saves de jogos recompilados (PC <-> Android) só na rede local"
+description = "Recomp Save Sync 3.0 - sync de saves de jogos recompilados (PC <-> Android) so na rede local"
 license = "MIT"
+build = "build.rs"
 
-# Binário `recomp-sync`: CLI/serviço do Windows (a GUI em Tkinter do
-# Python fica para depois; ver rust/README.md). O núcleo vive na lib
-# para os testes e para o futuro núcleo Android via NDK.
+# Binario `recomp-sync`: CLI/servico do Windows e interface GPUI
+# da previa normal aprovada. O nucleo vive na lib para os testes e para o nucleo
+# Android via NDK, sem nenhuma dependencia de GUI na lib.
 [[bin]]
 name = "recomp-sync"
 path = "src/main.rs"
@@ -27,30 +28,25 @@ ureq = "2"
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.55"
-# UI Windows (decisão do Harley, 2026-12-09): a framework MAIS LEVE em
-# uso (RAM/arranque), não o menor exe — egui/eframe. Ver rust/README.md.
-# Só o binário importa eframe (via `mod ui_app` em main.rs); a lib não
-# importa nada de GUI — o Cargo não tem deps só de binário, por isso o
-# crate fica aqui, mas nenhum módulo da lib o usa.
-eframe = "0.32"
-egui = "0.32"
-# Bandeja do sistema: `tray-icon` 0.21 partilha o winit 0.30 com o
-# eframe 0.32 e expõe os eventos por canal (`TrayIconEvent::receiver()`),
-# sondado a cada frame pela UI. Ver `ui_tray.rs` (módulo do binário).
+# UI Windows 3.0 em GPUI vendorizado (copia provada do Perin, com
+# shaders de include embutido e janela escondida que nao ressuscita
+# em mudanca de tela). Dependencia por caminho porque o [patch] so
+# valeria na raiz do workspace, fora da propriedade desta fase.
+# Sem a feature windows-manifest: ela embutia um segundo manifesto
+# e colidia com o nosso no link MSVC (CVT1100). O manifesto unico
+# de controles comuns versao 6 entra pelo build.rs.
+gpui = { path = "vendor/gpui", version = "0.2", default-features = false }
+raw-window-handle = "0.6"
+# Bandeja do sistema, com handlers globais e menu no botao direito.
 tray-icon = "0.21"
-# A thread da bandeja mostra a janela ao nível do Win32
-# (`FindWindowW`/`ShowWindow`) — o `Visible(true)` do egui só é
-# aplicado dentro de um frame, e uma janela escondida não gera frames.
-# Ver `ui_tray.rs`. O `windows-sys` 0.59 já vem na árvore (tray-icon).
-# `Win32_System_Console` é o `AttachConsole` do `main.rs`: os modos
-# CLI ligam-se à consola do processo-pai quando existe, sem nunca
-# criarem uma consola nova (o exe é GUI).
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Console"] }
-# Seletor de pasta nativo (diálogo adicionar/editar jogo).
-rfd = "0.18"
-# Capas dos jogos (2.0): descodificar PNG/JPEG/WebP do SteamGridDB.
-# O crate já vem na árvore via eframe (só com png+bmp) — aqui só se
-# ligam os formatos das capas, sem dependência nova na árvore.
+# AttachConsole dos modos CLI no main.rs. O resto do Win32 da janela
+# e da bandeja e FFI proprio em ui_tray.rs, como no Perin.
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Console"] }
+# Seletor de pasta nativo (dialogo adicionar/editar jogo), com pai
+# construido do HWND guardado.
+rfd = "0.15"
+# Capas dos jogos: decodificar PNG/JPEG/WebP fora da thread da UI e
+# entregar a miniatura pronta (otimizacao 8).
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 
 [dev-dependencies]

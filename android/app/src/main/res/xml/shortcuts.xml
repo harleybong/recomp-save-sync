@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="sync" android:enabled="true" android:icon="@drawable/ic_nav_sync" android:shortcutShortLabel="@string/shortcut_sync_short" android:shortcutLongLabel="@string/shortcut_sync_long">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.recompsavesync" android:targetClass="com.recompsavesync.ui.MainActivity">
+            <extra android:name="shortcut_dest" android:value="sync" />
+        </intent>
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+    <shortcut android:shortcutId="pair" android:enabled="true" android:icon="@drawable/ic_nav_pair" android:shortcutShortLabel="@string/shortcut_pair_short" android:shortcutLongLabel="@string/shortcut_pair_long">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.recompsavesync" android:targetClass="com.recompsavesync.ui.MainActivity">
+            <extra android:name="shortcut_dest" android:value="pair" />
+        </intent>
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+    <shortcut android:shortcutId="games" android:enabled="true" android:icon="@drawable/ic_nav_games" android:shortcutShortLabel="@string/shortcut_games_short" android:shortcutLongLabel="@string/shortcut_games_long">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.recompsavesync" android:targetClass="com.recompsavesync.ui.MainActivity">
+            <extra android:name="shortcut_dest" android:value="games" />
+        </intent>
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+    <shortcut android:shortcutId="history" android:enabled="true" android:icon="@drawable/ic_nav_history" android:shortcutShortLabel="@string/shortcut_history_short" android:shortcutLongLabel="@string/shortcut_history_long">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.recompsavesync" android:targetClass="com.recompsavesync.ui.MainActivity">
+            <extra android:name="shortcut_dest" android:value="history" />
+        </intent>
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+</shortcuts>

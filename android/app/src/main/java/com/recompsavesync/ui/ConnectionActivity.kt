@@ -11,7 +11,6 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AppCompatActivity
 import com.recompsavesync.R
 import com.recompsavesync.shizuku.ShizukuInstaller
 import com.recompsavesync.shizuku.ShizukuShell
@@ -21,9 +20,10 @@ import com.recompsavesync.sync.SyncClient
 import com.recompsavesync.sync.WifiGate
 import rikka.shizuku.Shizuku
 
-/** Tela de ligação — IP/token do PC, descoberta, Shizuku e acesso de uso.
+/** Tela de ligação - IP/token do PC, descoberta, Shizuku e acesso de uso.
  *  Fica fora da tela principal para ela continuar limpa. */
-class ConnectionActivity : AppCompatActivity() {
+class ConnectionActivity : BaseActivity() {
+    override val navDest: NavDest = NavDest.PAIR
 
     companion object {
         private const val LOCATION_REQ = 2001
@@ -44,22 +44,18 @@ class ConnectionActivity : AppCompatActivity() {
             runOnUiThread {
                 if (grantResult == PackageManager.PERMISSION_GRANTED) {
                     refreshShizuku()
-                    Toast.makeText(this, "Permissão do Shizuku concedida.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, R.string.toast_shizuku_granted, Toast.LENGTH_LONG).show()
                 } else {
-                    Toast.makeText(this, "Permissão do Shizuku negada.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, R.string.toast_shizuku_denied, Toast.LENGTH_LONG).show()
                 }
             }
         }
 
-    override fun attachBaseContext(newBase: Context) {
-        super.attachBaseContext(LocaleHelper.wrap(newBase))
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_connection)
         // Barra flutuante (1.1.7): Ligação é a aba ativa aqui.
-        BottomNav.bind(this, BottomNav.Tab.CONNECTION)
         SupportSection.bind(this)
         // Apoie o projeto (1.1.10): seção no fim da tela.
         etPcIp = findViewById(R.id.etPcIp)
@@ -86,9 +82,9 @@ class ConnectionActivity : AppCompatActivity() {
         }
         findViewById<Button>(R.id.btnShizuku).setOnClickListener {
             if (!ShizukuShell.isRunning()) {
-                Toast.makeText(this, "Abra o app Shizuku e inicie-o primeiro.", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, R.string.toast_shizuku_open_first, Toast.LENGTH_LONG).show()
             } else if (!ShizukuShell.requestPermission(MainActivity.SHIZUKU_REQ)) {
-                Toast.makeText(this, "Não consegui pedir a permissão — abra o Shizuku e inicie-o primeiro.", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, R.string.toast_shizuku_permission_failed, Toast.LENGTH_LONG).show()
             }
         }
         // Shizuku embutido (1.1.0): instala o APK que vem dentro
@@ -110,7 +106,7 @@ class ConnectionActivity : AppCompatActivity() {
         }
         findViewById<Button>(R.id.btnSave).setOnClickListener {
             saveSettings()
-            Toast.makeText(this, "Ligação salva.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, R.string.toast_connection_saved, Toast.LENGTH_SHORT).show()
             finish()
         }
 
@@ -179,7 +175,7 @@ class ConnectionActivity : AppCompatActivity() {
 
     /** "Usar a rede Wi-Fi atual": lê o SSID e junta-o às redes
      *  permitidas. No Android 13+ ler o SSID exige a permissão de
-     *  localização — explica-se o porquê antes de a pedir; sem ela,
+     *  localização - explica-se o porquê antes de a pedir; sem ela,
      *  o utilizador digita o SSID à mão. */
     private fun useCurrentWifi() {
         if (!WifiGate.hasLocationPermission(this)) {
@@ -259,7 +255,7 @@ class ConnectionActivity : AppCompatActivity() {
                 Toast.LENGTH_LONG).show()
             return
         }
-        tvPcResult.text = "Procurando o PC na rede…"
+        tvPcResult.text = getString(R.string.status_searching_pc)
         Thread {
             try {
                 val found = SyncClient.discover()

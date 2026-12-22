@@ -28,7 +28,7 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="10dp"
             android:text="@string/support_title"
-            android:textColor="@color/text"
+            android:textColor="?attr/appText"
             android:textSize="16sp"
             android:textStyle="bold" />
     </LinearLayout>
@@ -38,7 +38,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
         android:text="@string/support_text"
-        android:textColor="@color/secondary"
+        android:textColor="?attr/appSecondary"
         android:textSize="13sp" />
 
     <Button
@@ -58,6 +58,6 @@
         android:layout_marginTop="8dp"
         android:gravity="center"
         android:text="@string/support_url"
-        android:textColor="@color/secondary"
+        android:textColor="?attr/appSecondary"
         android:textSize="12sp" />
 </LinearLayout>

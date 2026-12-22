@@ -1,66 +1,35 @@
-//! Bandeja do sistema (tray) — port de `windows/recomp_sync/tray.py`.
-//!
-//! `tray-icon` 0.21 partilha o winit 0.30 com o eframe 0.32 e expõe os
-//! eventos por canal (`TrayIconEvent::receiver()` /
-//! `MenuEvent::receiver()`). Menu: Abrir / Sincronizar agora / Sair —
-//! o mesmo do Python. Clique esquerdo (ou duplo clique) no ícone
-//! mostra a janela; fechar (X) esconde-a na bandeja em vez de sair
-//! (ver `UiApp::update` — `CancelClose`).
-//!
-//! Os eventos são lidos por threads dedicadas, NÃO no `update()`.
-//! Causa (confirmada no winit 0.30.13 / eframe 0.32.3): uma janela
-//! escondida não gera `WM_PAINT` — o Win32 só pinta janelas visíveis
-//! — e o winit só emite `WindowEvent::RedrawRequested` a partir do
-//! `WM_PAINT`; o eframe só corre a UI (`App::update`) nesse evento.
-//! O `request_repaint_after(500ms)` do `update()` acorda o ciclo, mas
-//! o `request_redraw()` daí resultante é um `RedrawWindow` sem efeito
-//! numa janela escondida. Resultado: com o app escondido o `update()`
-//! nunca mais corria, o `poll()` nunca lia os canais e o "Abrir" (tal
-//! como o "Sair" e o "Sincronizar agora") ficava sem efeito para
-//! sempre. O `poll()` continua no `update()` como reserva para quando
-//! a janela está visível.
-//!
-//! E atenção: um `egui::Context` clonado com `send_viewport_cmd` +
-//! `request_repaint()` SOZINHO não chegava — os comandos de viewport
-//! só são aplicados dentro de um frame (`process_viewport_commands`
-//! corre em `run_ui_and_paint`), e o `request_repaint()` cai no mesmo
-//! `request_redraw()` sem `WM_PAINT`. Por isso a thread, ao receber
-//! "Abrir", mostra primeiro a janela ao nível do Win32
-//! (`ShowWindow(SW_SHOW)` por `FindWindowW` pelo título — o eframe
-//! não expõe o `HWND` ao app); o `WM_PAINT` daí resultante volta a
-//! pôr os frames a correr e os comandos `Visible(true)`/`Focus` são
-//! então aplicados. O "Sair" faz o mesmo para o `Close` poder ser
-//! aplicado (a janela só pisca um instante).
-//!
-//! O ícone é desenhado em código (quadrado azul com seta circular
-//! branca), como o Pillow faz no Python — sem ficheiro de imagem.
-//! Sem bandeja (falha ao criar), a UI continua normal, como o Python
-//! sem o pystray — mas a 2ª instância (`show_rx`) continua vigiada
-//! pela sua própria thread.
-//!
-//! O `Tray` guarda o ícone vivo enquanto a UI existir; as threads são
-//! destacadas e vivem até o processo sair (os canais são globais e
-//! nunca fecham antes disso).
+//! Bandeja, janela e visibilidade desejada, pelo padrão provado
+//! do Perin e do Farol. Fechar e minimizar escondem para a
+//! bandeja sem moldura fantasma, a janela escondida nunca
+//! ressuscita com mudança de tela, sessão ou monitor, e quem
+//! mostra é sempre o caminho completo daqui, nunca um ShowWindow
+//! solto de segunda abertura.
 
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Arc};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use std::sync::mpsc::Receiver;
 
-use eframe::egui;
-use tray_icon::{
-    menu::{Menu, MenuEvent, MenuItem},
-    Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent,
-};
+use tray_icon::menu::{Menu, MenuEvent, MenuItem};
+use tray_icon::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
 use recomp_sync::i18n::Translator;
-use recomp_sync::service::Service;
+use recomp_sync::single_instance::WINDOW_TITLE;
 
-/// Título da janela principal — tem de ser igual ao `with_title` do
-/// `run_gui` (`ui_app.rs`): é por ele que se encontra a janela no
-/// Win32 (`FindWindowW`).
-pub const WINDOW_TITLE: &str = "Recomp Save Sync 2.0";
+pub use recomp_sync::single_instance::WINDOW_TITLE as TITULO_JANELA;
 
-/// Ação pedida pela bandeja (a UI executa-a no `update()` — reserva;
-/// a thread dedicada já trata os mesmos eventos, ver abaixo).
+/// Tamanho lógico fixo da janela. Sem redimensionar, sem
+/// maximizar, sem tela cheia.
+pub const LARGURA_JANELA: f32 = 1120.0;
+pub const ALTURA_JANELA: f32 = 720.0;
+
+const AUMID: &str = "HarleyNascimento.RecompSaveSync";
+
+static JANELA_HWND: AtomicIsize = AtomicIsize::new(0);
+static VISIBILIDADE_DESEJADA: AtomicBool = AtomicBool::new(true);
+static FECHAR_PARA_BANDEJA: AtomicBool = AtomicBool::new(true);
+static BANDEJA_CRIADA: AtomicBool = AtomicBool::new(false);
+static BANDEJA_FALHOU: AtomicBool = AtomicBool::new(false);
+static ESCONDIDA_DESDE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayAction {
     Show,
@@ -69,310 +38,591 @@ pub enum TrayAction {
 }
 
 pub struct Tray {
-    /// Guardar o ícone é o que o mantém vivo — largá-lo remove-o da
-    /// bandeja.
-    _icon: TrayIcon,
+    _icon: Option<TrayIcon>,
+    rx: Receiver<TrayAction>,
+    pub failed: bool,
 }
 
 impl Tray {
-    /// Cria o ícone da bandeja com o menu e arranca as threads que
-    /// leem os eventos. `None` se não der para criar o ícone (a UI
-    /// continua sem bandeja) — a 2ª instância continua vigiada na
-    /// mesma.
-    ///
-    /// `ctx` é o `egui::Context` clonado da criação da UI (é
-    /// `Send + Sync` e serve para enviar comandos de viewport a
-    /// partir das threads); `quit_requested`/`visible` são o estado
-    /// partilhado com a `UiApp` (o `update()` não corre com a janela
-    /// escondida, por isso a thread tem de os escrever).
-    pub fn build(
-        tr: &Translator,
-        ctx: egui::Context,
-        svc: Arc<Service>,
-        quit_requested: Arc<AtomicBool>,
-        visible: Arc<AtomicBool>,
-        show_rx: mpsc::Receiver<()>,
-    ) -> Option<Tray> {
-        // A 2ª instância é vigiada mesmo que a bandeja falhe a criar.
-        spawn_show_watcher(ctx.clone(), Arc::clone(&visible), show_rx);
-        let (rgba, width, height) = make_icon_rgba();
-        let icon = Icon::from_rgba(rgba, width, height).ok()?;
+    /// Cria o ícone conferido na abertura, inclusive no início
+    /// minimizado. Sem ícone, `failed` avisa a interface e
+    /// fechar não esconde a janela sem volta.
+    pub fn criar(tr: &Translator) -> Tray {
+        let (tx, rx) = std::sync::mpsc::channel::<TrayAction>();
         let menu = Menu::new();
-        let open = MenuItem::with_id("tray-open", tr.tr("tray.open"), true, None);
-        let sync = MenuItem::with_id("tray-sync", tr.tr("tray.sync_now"), true, None);
-        let quit = MenuItem::with_id("tray-quit", tr.tr("tray.quit"), true, None);
-        menu.append(&open).ok()?;
-        menu.append(&sync).ok()?;
-        menu.append(&quit).ok()?;
-        let icon = TrayIconBuilder::new()
-            .with_menu(Box::new(menu))
-            .with_tooltip("Recomp Save Sync")
-            .with_icon(icon)
-            .build()
-            .ok()?;
-        spawn_tray_watcher(ctx, svc, quit_requested, visible);
-        Some(Tray { _icon: icon })
-    }
-
-    /// Esvazia os canais de eventos e devolve as ações pedidas.
-    /// Reserva para quando a janela está visível — a thread dedicada
-    /// já consome os mesmos eventos; cada evento só é lido uma vez.
-    pub fn poll(&self) -> Vec<TrayAction> {
-        let mut actions = Vec::new();
-        while let Ok(event) = TrayIconEvent::receiver().try_recv() {
-            match event {
+        let abrir = MenuItem::new(tr.tr("tray.open"), true, None);
+        let sincronizar = MenuItem::new(tr.tr("tray.sync_now"), true, None);
+        let sair = MenuItem::new(tr.tr("tray.quit"), true, None);
+        let _ = menu.append(&abrir);
+        let _ = menu.append(&sincronizar);
+        let _ = menu.append(&sair);
+        let abrir_id = abrir.id().clone();
+        let sincronizar_id = sincronizar.id().clone();
+        let sair_id = sair.id().clone();
+        let tx_menu = tx.clone();
+        MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
+            let action = if event.id == abrir_id {
+                Some(TrayAction::Show)
+            } else if event.id == sincronizar_id {
+                Some(TrayAction::SyncNow)
+            } else if event.id == sair_id {
+                Some(TrayAction::Quit)
+            } else {
+                None
+            };
+            if let Some(action) = action {
+                let _ = tx_menu.send(action);
+            }
+        }));
+        let tx_icon = tx;
+        TrayIconEvent::set_event_handler(Some(move |event: TrayIconEvent| {
+            // Clique esquerdo ao soltar e clique duplo abrem. O
+            // menu é só do botão direito.
+            let abrir = matches!(
+                event,
                 TrayIconEvent::Click {
                     button: MouseButton::Left,
                     button_state: MouseButtonState::Up,
                     ..
+                } | TrayIconEvent::DoubleClick {
+                    button: MouseButton::Left,
+                    ..
                 }
-                | TrayIconEvent::DoubleClick { .. } => actions.push(TrayAction::Show),
-                _ => {}
+            );
+            if abrir {
+                let _ = tx_icon.send(TrayAction::Show);
+            }
+        }));
+        let icon = icone_cartucho();
+        let builder = TrayIconBuilder::new()
+            .with_menu(Box::new(menu))
+            .with_menu_on_left_click(false)
+            .with_tooltip("Recomp Save Sync")
+            .with_icon(icon);
+        match builder.build() {
+            Ok(icon) => {
+                BANDEJA_CRIADA.store(true, Ordering::SeqCst);
+                BANDEJA_FALHOU.store(false, Ordering::SeqCst);
+                Tray {
+                    _icon: Some(icon),
+                    rx,
+                    failed: false,
+                }
+            }
+            Err(_) => {
+                BANDEJA_CRIADA.store(false, Ordering::SeqCst);
+                BANDEJA_FALHOU.store(true, Ordering::SeqCst);
+                Tray {
+                    _icon: None,
+                    rx,
+                    failed: true,
+                }
             }
         }
-        while let Ok(event) = MenuEvent::receiver().try_recv() {
-            if event.id == "tray-open" {
-                actions.push(TrayAction::Show);
-            } else if event.id == "tray-sync" {
-                actions.push(TrayAction::SyncNow);
-            } else if event.id == "tray-quit" {
-                actions.push(TrayAction::Quit);
-            }
+    }
+
+    pub fn poll(&self) -> Vec<TrayAction> {
+        let mut actions = Vec::new();
+        while let Ok(action) = self.rx.try_recv() {
+            actions.push(action);
         }
         actions
     }
 }
 
-/// Threads que leem os eventos da bandeja e da 2ª instância sem
-/// depender de frames: cada uma bloqueia no seu canal (`recv()`) e
-/// acorda no instante do evento, mesmo com a janela escondida.
-fn spawn_tray_watcher(
-    ctx: egui::Context,
-    svc: Arc<Service>,
-    quit_requested: Arc<AtomicBool>,
-    visible: Arc<AtomicBool>,
-) {
-    // Cliques no ícone (esquerdo ao largar, ou duplo clique).
-    let ctx_icon = ctx.clone();
-    let visible_icon = Arc::clone(&visible);
-    std::thread::spawn(move || {
-        while let Ok(event) = TrayIconEvent::receiver().recv() {
-            match event {
-                TrayIconEvent::Click {
-                    button: MouseButton::Left,
-                    button_state: MouseButtonState::Up,
-                    ..
-                }
-                | TrayIconEvent::DoubleClick { .. } => {
-                    show_window(&ctx_icon, &visible_icon);
-                }
-                _ => {}
-            }
-        }
-    });
-    // Itens do menu (Abrir / Sincronizar agora / Sair).
-    std::thread::spawn(move || {
-        while let Ok(event) = MenuEvent::receiver().recv() {
-            if event.id == "tray-open" {
-                show_window(&ctx, &visible);
-            } else if event.id == "tray-sync" {
-                let svc = Arc::clone(&svc);
-                std::thread::spawn(move || {
-                    svc.sync_now(None);
-                });
-            } else if event.id == "tray-quit" {
-                quit(&ctx, &quit_requested);
-            }
-        }
-    });
-}
-
-/// A 2ª instância (`SingleInstance`, ver `main.rs`) pedia para
-/// mostrar a janela, mas o pedido só era lido no `update()` — o mesmo
-/// problema latente da bandeja. Agora tem a sua thread, que funciona
-/// mesmo sem bandeja.
-fn spawn_show_watcher(ctx: egui::Context, visible: Arc<AtomicBool>, show_rx: mpsc::Receiver<()>) {
-    std::thread::spawn(move || {
-        while show_rx.recv().is_ok() {
-            show_window(&ctx, &visible);
-        }
-    });
-}
-
-/// Mostra a janela a pedido da bandeja ou da 2ª instância, a partir
-/// de uma thread que não é a da UI.
-fn show_window(ctx: &egui::Context, visible: &Arc<AtomicBool>) {
-    // Marcar primeiro: a vigia anti-pisca (`spawn_hide_watchdog`)
-    // lê este estado — se a janela aparecesse antes de ele estar
-    // a `true`, a vigia podia escondê-la outra vez.
-    visible.store(true, Ordering::SeqCst);
-    // Os comandos só são aplicados dentro de um frame — e com a janela
-    // escondida não há frames. Por isso a janela é mostrada primeiro
-    // ao nível do Win32 (ver `show_window_native`); o `WM_PAINT` daí
-    // resultante volta a pôr o `update()` a correr e os comandos são
-    // então aplicados (o `Focus` traz a janela para a frente).
-    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
-    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
-    ctx.request_repaint();
-    show_window_native();
-}
-
-/// Vigia anti-pisca do arranque escondido (2.0.2).
-///
-/// Causa (confirmada no eframe 0.32.3): o `EpiIntegration::post_rendering`
-/// faz `window.set_visible(true)` depois do primeiro quadro, sem olhar
-/// ao `with_visible(false)` do `ViewportBuilder` — o eframe parte do
-/// princípio de que a janela escondida é só para evitar o clarão branco
-/// do arranque. Sem isto, um arranque escondido (`--tray` ou "Iniciar
-/// minimizado") mostrava a janela na mesma.
-///
-/// A thread esconde a janela de novo ao nível do Win32 (`ShowWindow
-/// (SW_HIDE)`) mal ela aparece — sondagem de 1 ms, por isso a janela
-/// fica visível menos de um quadro (sem piscar). Sai quando o
-/// utilizador mostra a janela (`visible`), quando pedem para sair
-/// (`quit_requested`), 500 ms depois de a ter escondido uma vez, ou
-/// ao fim de 10 s. Nota: há uma corrida mínima com o "Sair" da
-/// bandeja (que mostra a janela para o `Close` poder ser aplicado) —
-/// se a vigia a esconder nesse instante, o fecho fica à espera do
-/// próximo "Abrir"; na prática a vigia já saiu nessa altura.
-pub fn spawn_hide_watchdog(visible: Arc<AtomicBool>, quit_requested: Arc<AtomicBool>) {
-    std::thread::spawn(move || {
-        use windows_sys::Win32::Foundation::HWND;
-        use windows_sys::Win32::UI::WindowsAndMessaging::{
-            FindWindowW, IsWindowVisible, ShowWindow, SW_HIDE,
-        };
-        let title: Vec<u16> = WINDOW_TITLE
-            .encode_utf16()
-            .chain(std::iter::once(0))
-            .collect();
-        let start = std::time::Instant::now();
-        let mut hwnd: HWND = unsafe { FindWindowW(std::ptr::null(), title.as_ptr()) };
-        let mut hidden_once_at: Option<std::time::Instant> = None;
-        loop {
-            if visible.load(Ordering::SeqCst) || quit_requested.load(Ordering::SeqCst) {
-                return;
-            }
-            if start.elapsed() > std::time::Duration::from_secs(10) {
-                return;
-            }
-            if let Some(t) = hidden_once_at {
-                if t.elapsed() > std::time::Duration::from_millis(500) {
-                    return;
-                }
-            }
-            if hwnd.is_null() {
-                hwnd = unsafe { FindWindowW(std::ptr::null(), title.as_ptr()) };
-            } else if !quit_requested.load(Ordering::SeqCst)
-                && unsafe { IsWindowVisible(hwnd) } != 0
-            {
-                unsafe { ShowWindow(hwnd, SW_HIDE) };
-                if hidden_once_at.is_none() {
-                    hidden_once_at = Some(std::time::Instant::now());
-                }
-            }
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        }
-    });
-}
-
-/// "Sair" da bandeja, a partir da thread: marca o pedido no estado
-/// partilhado (o `update()` lê-o ao tratar o fecho) e envia o `Close`.
-/// O `Close` também só é aplicado dentro de um frame, por isso a
-/// janela é mostrada primeiro — sem isso o fecho ficava na fila para
-/// sempre. A janela só pisca um instante antes de fechar.
-fn quit(ctx: &egui::Context, quit_requested: &Arc<AtomicBool>) {
-    quit_requested.store(true, Ordering::SeqCst);
-    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-    ctx.request_repaint();
-    show_window_native();
-}
-
-/// Mostra a janela ao nível do Win32. O `Visible(true)` do egui não
-/// chega aqui sozinho: os comandos de viewport só são aplicados dentro
-/// de um frame, e uma janela escondida não gera `WM_PAINT`, logo não
-/// há frames. O `ShowWindow(SW_SHOW)` gera o `WM_PAINT` que volta a
-/// pôr o ciclo de eventos a correr. O `HWND` vem por `FindWindowW`
-/// pelo título — o eframe não expõe a janela ao app.
-fn show_window_native() {
-    use windows_sys::Win32::Foundation::HWND;
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        FindWindowW, SetForegroundWindow, ShowWindow, SW_SHOW,
+/// Ícone de cartucho desenhado em RGBA, legível em 16 px: corpo
+/// roxo, etiqueta amarela, coração rosa e detalhe ciano.
+fn icone_cartucho() -> tray_icon::Icon {
+    const N: u32 = 64;
+    let mut rgba = vec![0u8; (N * N * 4) as usize];
+    let mut px = |x: u32, y: u32, c: [u8; 4]| {
+        let i = ((y * N + x) * 4) as usize;
+        rgba[i..i + 4].copy_from_slice(&c);
     };
-    let title: Vec<u16> = WINDOW_TITLE
-        .encode_utf16()
-        .chain(std::iter::once(0))
-        .collect();
-    let hwnd: HWND = unsafe { FindWindowW(std::ptr::null(), title.as_ptr()) };
-    if hwnd.is_null() {
-        return;
-    }
-    unsafe {
-        ShowWindow(hwnd, SW_SHOW);
-        SetForegroundWindow(hwnd);
-    }
-}
-
-/// Ícone 64x64 RGBA: quadrado azul de cantos arredondados com uma
-/// seta circular branca — o mesmo desenho do `make_icon_image()` do
-/// Python (Pillow): arco de 40° a 320° + ponta de seta no intervalo.
-fn make_icon_rgba() -> (Vec<u8>, u32, u32) {
-    const SIZE: i32 = 64;
-    const CORNER: f64 = 14.0;
-    const CX: f64 = 32.0;
-    const CY: f64 = 32.0;
-    const ARC_R: f64 = 16.0;
-    const ARC_HALF_W: f64 = 2.5;
-    // Ponta da seta (os mesmos 3 vértices do Python, com size = 64):
-    // (45, 16), (55, 24), (45, 32).
-    const TIP: [(f64, f64); 3] = [(45.0, 16.0), (55.0, 24.0), (45.0, 32.0)];
-
-    fn in_triangle(px: f64, py: f64, t: [(f64, f64); 3]) -> bool {
-        let d = |x1: f64, y1: f64, x2: f64, y2: f64, x3: f64, y3: f64| {
-            (x1 - x3) * (y2 - y3) - (x2 - x3) * (y1 - y3)
-        };
-        let d1 = d(px, py, t[0].0, t[0].1, t[1].0, t[1].1);
-        let d2 = d(px, py, t[1].0, t[1].1, t[2].0, t[2].1);
-        let d3 = d(px, py, t[2].0, t[2].1, t[0].0, t[0].1);
-        let has_neg = d1 < 0.0 || d2 < 0.0 || d3 < 0.0;
-        let has_pos = d1 > 0.0 || d2 > 0.0 || d3 > 0.0;
-        !(has_neg && has_pos)
-    }
-
-    let mut rgba = vec![0u8; (SIZE * SIZE * 4) as usize];
-    for y in 0..SIZE {
-        for x in 0..SIZE {
-            let i = ((y * SIZE + x) * 4) as usize;
-            // Dentro do quadrado de cantos arredondados (raio 14)?
-            let qx = (x as f64).clamp(CORNER, SIZE as f64 - 1.0 - CORNER);
-            let qy = (y as f64).clamp(CORNER, SIZE as f64 - 1.0 - CORNER);
-            let dx = x as f64 - qx;
-            let dy = y as f64 - qy;
-            if dx * dx + dy * dy > CORNER * CORNER {
+    for y in 0..N {
+        for x in 0..N {
+            let dentro = (10..54).contains(&x) && (4..60).contains(&y);
+            if !dentro {
                 continue;
             }
-            // Fundo azul.
-            rgba[i] = 37;
-            rgba[i + 1] = 99;
-            rgba[i + 2] = 235;
-            rgba[i + 3] = 255;
-            // Seta circular branca: arco + ponta.
-            let px = x as f64 + 0.5;
-            let py = y as f64 + 0.5;
-            let adx = px - CX;
-            let ady = py - CY;
-            let dist = (adx * adx + ady * ady).sqrt();
-            let mut angle = ady.atan2(adx).to_degrees();
-            if angle < 0.0 {
-                angle += 360.0;
+            let mut cor = [58u8, 32, 120, 255];
+            if (16..48).contains(&x) && (12..44).contains(&y) {
+                cor = [245, 197, 66, 255];
             }
-            let on_arc = (dist - ARC_R).abs() <= ARC_HALF_W && (40.0..=320.0).contains(&angle);
-            if on_arc || in_triangle(px, py, TIP) {
-                rgba[i] = 255;
-                rgba[i + 1] = 255;
-                rgba[i + 2] = 255;
+            if (28..36).contains(&x) && (48..56).contains(&y) {
+                cor = [64, 224, 255, 255];
+            }
+            // Coração simples sobre a etiqueta.
+            let coracao = ((22..30).contains(&x) && (18..26).contains(&y))
+                || ((34..42).contains(&x) && (18..26).contains(&y))
+                || ((24..40).contains(&x) && (24..32).contains(&y))
+                || ((28..36).contains(&x) && (32..38).contains(&y));
+            if coracao {
+                cor = [236, 72, 153, 255];
+            }
+            px(x, y, cor);
+        }
+    }
+    tray_icon::Icon::from_rgba(rgba, N, N).expect("icone de bandeja")
+}
+
+pub fn definir_fechar_para_bandeja(ativo: bool) {
+    FECHAR_PARA_BANDEJA.store(ativo, Ordering::SeqCst);
+}
+
+pub fn fechar_para_bandeja_ativo() -> bool {
+    FECHAR_PARA_BANDEJA.load(Ordering::SeqCst) && BANDEJA_CRIADA.load(Ordering::SeqCst)
+}
+
+pub fn visibilidade_desejada() -> bool {
+    VISIBILIDADE_DESEJADA.load(Ordering::SeqCst)
+}
+
+pub fn guardar_hwnd(hwnd: isize) {
+    if hwnd != 0 {
+        JANELA_HWND.store(hwnd, Ordering::SeqCst);
+    }
+}
+
+pub fn hwnd_guardado() -> isize {
+    JANELA_HWND.load(Ordering::SeqCst)
+}
+
+/// AUMID próprio: a notificação aparece com nome e ícone do app,
+/// nunca como PowerShell nem identidade genérica.
+pub fn registrar_aumid() {
+    unsafe {
+        let nome = wide(AUMID);
+        win::SetCurrentProcessExplicitAppUserModelID(nome.as_ptr());
+    }
+}
+
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain([0]).collect()
+}
+
+mod win {
+    #[link(name = "user32")]
+    extern "system" {
+        pub fn FindWindowW(class: *const u16, title: *const u16) -> isize;
+        pub fn IsWindowVisible(hwnd: isize) -> i32;
+        pub fn IsIconic(hwnd: isize) -> i32;
+        pub fn ShowWindow(hwnd: isize, cmd: i32) -> i32;
+        pub fn SetForegroundWindow(hwnd: isize) -> i32;
+        pub fn GetWindowRect(hwnd: isize, rect: *mut Rect) -> i32;
+        pub fn GetClientRect(hwnd: isize, rect: *mut Rect) -> i32;
+        pub fn SetWindowPos(
+            hwnd: isize,
+            after: isize,
+            x: i32,
+            y: i32,
+            cx: i32,
+            cy: i32,
+            flags: u32,
+        ) -> i32;
+        pub fn GetWindowLongPtrW(hwnd: isize, index: i32) -> isize;
+        pub fn SetWindowLongPtrW(hwnd: isize, index: i32, value: isize) -> isize;
+        pub fn EnumWindows(callback: extern "system" fn(isize, isize) -> i32, param: isize) -> i32;
+        pub fn GetWindowThreadProcessId(hwnd: isize, pid: *mut u32) -> u32;
+        pub fn GetSystemMetrics(index: i32) -> i32;
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        pub fn GetCurrentProcessId() -> u32;
+    }
+    #[link(name = "shell32")]
+    extern "system" {
+        pub fn SetCurrentProcessExplicitAppUserModelID(app_id: *const u16) -> i32;
+    }
+    #[link(name = "dwmapi")]
+    extern "system" {
+        pub fn DwmSetWindowAttribute(
+            hwnd: isize,
+            attribute: u32,
+            value: *const i32,
+            size: u32,
+        ) -> i32;
+    }
+    #[repr(C)]
+    #[derive(Default, Clone, Copy)]
+    pub struct Rect {
+        pub left: i32,
+        pub top: i32,
+        pub right: i32,
+        pub bottom: i32,
+    }
+}
+
+const SW_HIDE: i32 = 0;
+const SW_SHOW: i32 = 5;
+const SW_RESTORE: i32 = 9;
+const GWL_EXSTYLE: i32 = -20;
+const WS_EX_TOOLWINDOW: isize = 0x0000_0080;
+const WS_EX_APPWINDOW: isize = 0x0004_0000;
+const SWP_NOMOVE: u32 = 0x0002;
+const SWP_NOZORDER: u32 = 0x0004;
+const SWP_NOACTIVATE: u32 = 0x0010;
+const SWP_FRAMECHANGED: u32 = 0x0020;
+const DWMWA_NCRENDERING_POLICY: u32 = 2;
+const DWMNCRP_DISABLED: i32 = 1;
+const DWMNCRP_ENABLED: i32 = 2;
+const SM_CXSCREEN: i32 = 0;
+const SM_CYSCREEN: i32 = 1;
+
+pub fn hwnd_principal() -> isize {
+    let guardado = hwnd_guardado();
+    if guardado != 0 {
+        return guardado;
+    }
+    unsafe {
+        let titulo = wide(WINDOW_TITLE);
+        win::FindWindowW(std::ptr::null(), titulo.as_ptr())
+    }
+}
+
+fn rect_janela(hwnd: isize) -> Option<(i32, i32, i32, i32)> {
+    unsafe {
+        let mut r = win::Rect::default();
+        if win::GetWindowRect(hwnd, &mut r) == 0 {
+            return None;
+        }
+        Some((r.left, r.top, r.right - r.left, r.bottom - r.top))
+    }
+}
+
+fn tamanho_cliente(hwnd: isize) -> Option<(i32, i32)> {
+    unsafe {
+        let mut r = win::Rect::default();
+        if win::GetClientRect(hwnd, &mut r) == 0 {
+            return None;
+        }
+        Some((r.right - r.left, r.bottom - r.top))
+    }
+}
+
+/// Área cliente alvo em pixels físicos para o tamanho lógico do
+/// layout na escala dada. Função pura, testável.
+pub fn tamanho_cliente_alvo(largura_logica: f32, altura_logica: f32, escala: f32) -> (i32, i32) {
+    (
+        (largura_logica * escala).round() as i32,
+        (altura_logica * escala).round() as i32,
+    )
+}
+
+/// Correção da janela inteira para a área cliente bater com o
+/// alvo: janela nova é cliente alvo mais moldura medida na janela
+/// real. Função pura, testável.
+pub fn correcao_cliente(
+    janela: (i32, i32),
+    cliente: (i32, i32),
+    alvo: (i32, i32),
+) -> Option<(i32, i32)> {
+    if janela == alvo && cliente == alvo {
+        return None;
+    }
+    let moldura = (janela.0 - cliente.0, janela.1 - cliente.1);
+    let nova = (alvo.0 + moldura.0, alvo.1 + moldura.1);
+    if nova == janela {
+        None
+    } else {
+        Some(nova)
+    }
+}
+
+/// Posição centrada da janela na tela. Função pura, testável.
+pub fn janela_centrada(tela: (i32, i32), janela: (i32, i32)) -> (i32, i32) {
+    (
+        ((tela.0 - janela.0) / 2).max(0),
+        ((tela.1 - janela.1) / 2).max(0),
+    )
+}
+
+/// Janela fora da tela visível? Função pura, testável.
+pub fn janela_fora_da_tela(pos: (i32, i32), tamanho: (i32, i32), tela: (i32, i32)) -> bool {
+    pos.0 + tamanho.0 <= 0 || pos.1 + tamanho.1 <= 0 || pos.0 >= tela.0 || pos.1 >= tela.1
+}
+
+/// Janela auxiliar que pode ficar visível: diálogo do sistema e
+/// popup de menu da bandeja têm tamanhos próprios; a janela dona
+/// do ícone é pequena. O resto do processo é auxiliar do GPUI e
+/// se esconde. Função pura, testável.
+pub fn auxiliar_permitido(largura: i32, altura: i32) -> bool {
+    (largura <= 64 && altura <= 64) || (largura <= 420 && altura <= 640 && largura >= 120)
+}
+
+/// Ação da vigia para o estado atual. Função pura, testável.
+#[derive(Debug, PartialEq, Eq)]
+pub enum AcaoJanela {
+    Nada,
+    Esconder,
+    Mostrar,
+}
+
+pub fn acao_janela(desejada_visivel: bool, visivel: bool, minimizada: bool) -> AcaoJanela {
+    if !desejada_visivel && visivel {
+        AcaoJanela::Esconder
+    } else if desejada_visivel && !visivel {
+        // Minimizada visível é escolha do usuário: não restaurar.
+        let _ = minimizada;
+        AcaoJanela::Mostrar
+    } else {
+        AcaoJanela::Nada
+    }
+}
+
+fn definir_estilo_bandeja(hwnd: isize, escondida: bool) {
+    unsafe {
+        let estilo = win::GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        let novo = if escondida {
+            (estilo | WS_EX_TOOLWINDOW) & !WS_EX_APPWINDOW
+        } else {
+            (estilo | WS_EX_APPWINDOW) & !WS_EX_TOOLWINDOW
+        };
+        if novo != estilo {
+            win::SetWindowLongPtrW(hwnd, GWL_EXSTYLE, novo);
+            win::SetWindowPos(
+                hwnd,
+                0,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            );
+        }
+        let politica = if escondida {
+            DWMNCRP_DISABLED
+        } else {
+            DWMNCRP_ENABLED
+        };
+        win::DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_NCRENDERING_POLICY,
+            &politica,
+            std::mem::size_of::<i32>() as u32,
+        );
+    }
+}
+
+/// Corrige a área cliente para o tamanho exato do layout na
+/// escala atual, medindo janela e cliente reais.
+pub fn corrigir_area_cliente(escala: f32) {
+    let hwnd = hwnd_principal();
+    if hwnd == 0 {
+        return;
+    }
+    let Some((_, _, janela_l, janela_a)) = rect_janela(hwnd) else {
+        return;
+    };
+    let Some(cliente) = tamanho_cliente(hwnd) else {
+        return;
+    };
+    let alvo = tamanho_cliente_alvo(LARGURA_JANELA, ALTURA_JANELA, escala);
+    if let Some((nova_l, nova_a)) = correcao_cliente((janela_l, janela_a), cliente, alvo) {
+        unsafe {
+            win::SetWindowPos(
+                hwnd,
+                0,
+                0,
+                0,
+                nova_l,
+                nova_a,
+                SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+        }
+    }
+}
+
+/// Esconde para a bandeja de verdade: sem moldura, sem sombra,
+/// sem capturar clique e fora da barra de tarefas.
+pub fn esconder_para_bandeja() {
+    VISIBILIDADE_DESEJADA.store(false, Ordering::SeqCst);
+    ESCONDIDA_DESDE.store(agora_ms(), Ordering::SeqCst);
+    let hwnd = hwnd_principal();
+    if hwnd == 0 {
+        return;
+    }
+    definir_estilo_bandeja(hwnd, true);
+    unsafe {
+        win::ShowWindow(hwnd, SW_HIDE);
+    }
+    esconder_auxiliares();
+}
+
+/// Mostra pelo caminho completo: estilo de barra de tarefas,
+/// moldura do DWM de volta, restaura se minimizada, centra se
+/// nasceu escondida fora da tela e traz para a frente.
+pub fn mostrar_janela(escala: f32) {
+    VISIBILIDADE_DESEJADA.store(true, Ordering::SeqCst);
+    let hwnd = hwnd_principal();
+    if hwnd == 0 {
+        return;
+    }
+    definir_estilo_bandeja(hwnd, false);
+    unsafe {
+        if win::IsIconic(hwnd) != 0 {
+            win::ShowWindow(hwnd, SW_RESTORE);
+        } else {
+            win::ShowWindow(hwnd, SW_SHOW);
+        }
+    }
+    corrigir_area_cliente(escala);
+    if let Some((x, y, l, a)) = rect_janela(hwnd) {
+        let tela = unsafe {
+            (
+                win::GetSystemMetrics(SM_CXSCREEN),
+                win::GetSystemMetrics(SM_CYSCREEN),
+            )
+        };
+        if janela_fora_da_tela((x, y), (l, a), tela) {
+            let (cx, cy) = janela_centrada(tela, (l, a));
+            unsafe {
+                win::SetWindowPos(hwnd, 0, cx, cy, 0, 0, 0x0001 | SWP_NOZORDER);
             }
         }
     }
-    (rgba, SIZE as u32, SIZE as u32)
+    unsafe {
+        win::SetForegroundWindow(hwnd);
+    }
+}
+
+fn agora_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+extern "system" fn enum_auxiliar(hwnd: isize, _param: isize) -> i32 {
+    unsafe {
+        let mut pid: u32 = 0;
+        win::GetWindowThreadProcessId(hwnd, &mut pid);
+        if pid != win::GetCurrentProcessId() {
+            return 1;
+        }
+        if hwnd == hwnd_principal() {
+            return 1;
+        }
+        if win::IsWindowVisible(hwnd) == 0 {
+            return 1;
+        }
+        if let Some((_, _, l, a)) = rect_janela(hwnd) {
+            if !auxiliar_permitido(l, a) {
+                win::ShowWindow(hwnd, SW_HIDE);
+            }
+        }
+        1
+    }
+}
+
+/// Esconde janelas auxiliares visíveis do processo, com as
+/// exceções de diálogo, menu e dona do ícone.
+pub fn esconder_auxiliares() {
+    unsafe {
+        win::EnumWindows(enum_auxiliar, 0);
+    }
+}
+
+/// Vigia de visibilidade, chamada pelo pulso da interface depois
+/// de consumir segunda abertura e ações da bandeja. Janela
+/// escondida que o sistema ressuscitou volta a esconder; janela
+/// desejada visível que sumiu volta pelo caminho completo.
+pub fn vigia_visibilidade(escala: f32) {
+    let hwnd = hwnd_principal();
+    if hwnd == 0 {
+        return;
+    }
+    let (visivel, minimizada) =
+        unsafe { (win::IsWindowVisible(hwnd) != 0, win::IsIconic(hwnd) != 0) };
+    match acao_janela(visibilidade_desejada(), visivel, minimizada) {
+        AcaoJanela::Esconder => {
+            // Minimizar vira bandeja quando fechar para bandeja
+            // está ativo; ressurreição também volta a esconder.
+            if fechar_para_bandeja_ativo() || !visibilidade_desejada() {
+                esconder_para_bandeja();
+            }
+        }
+        AcaoJanela::Mostrar => mostrar_janela(escala),
+        AcaoJanela::Nada => {
+            if visivel && minimizada && fechar_para_bandeja_ativo() {
+                esconder_para_bandeja();
+            }
+        }
+    }
+    if !visibilidade_desejada() {
+        esconder_auxiliares();
+    }
+}
+
+/// Arranque escondido: thread curta reescondendo se o GPUI
+/// mostrar a janela depois do primeiro quadro. A janela nasce
+/// com show false e focus false; isto é a rede de segurança.
+pub fn vigia_arranque_escondido() {
+    VISIBILIDADE_DESEJADA.store(false, Ordering::SeqCst);
+    ESCONDIDA_DESDE.store(agora_ms(), Ordering::SeqCst);
+    std::thread::Builder::new()
+        .name("recomp-arranque-escondido".to_string())
+        .spawn(|| {
+            for _ in 0..60 {
+                let hwnd = hwnd_principal();
+                if hwnd != 0 && !visibilidade_desejada() {
+                    unsafe {
+                        if win::IsWindowVisible(hwnd) != 0 {
+                            definir_estilo_bandeja(hwnd, true);
+                            win::ShowWindow(hwnd, SW_HIDE);
+                        }
+                    }
+                    esconder_auxiliares();
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+        })
+        .ok();
+}
+
+/// HWND para pai do seletor de pasta do sistema.
+pub fn hwnd_para_dialogo() -> Option<isize> {
+    let hwnd = hwnd_principal();
+    if hwnd == 0 {
+        None
+    } else {
+        Some(hwnd)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cliente_alvo_e_correcao() {
+        assert_eq!(tamanho_cliente_alvo(1120.0, 720.0, 1.0), (1120, 720));
+        assert_eq!(tamanho_cliente_alvo(1120.0, 720.0, 1.25), (1400, 900));
+        assert_eq!(
+            correcao_cliente((1120, 720), (1120, 720), (1120, 720)),
+            None
+        );
+        assert_eq!(
+            correcao_cliente((1136, 759), (1120, 720), (1400, 900)),
+            Some((1416, 939))
+        );
+    }
+
+    #[test]
+    fn centrada_e_fora_da_tela() {
+        assert_eq!(janela_centrada((1920, 1080), (1120, 720)), (400, 180));
+        assert!(janela_fora_da_tela((-2000, 0), (1120, 720), (1920, 1080)));
+        assert!(!janela_fora_da_tela((100, 100), (1120, 720), (1920, 1080)));
+    }
+
+    #[test]
+    fn auxiliar_e_acao() {
+        assert!(auxiliar_permitido(32, 32));
+        assert!(auxiliar_permitido(300, 400));
+        assert!(!auxiliar_permitido(1120, 720));
+        assert_eq!(acao_janela(false, true, false), AcaoJanela::Esconder);
+        assert_eq!(acao_janela(true, false, false), AcaoJanela::Mostrar);
+        assert_eq!(acao_janela(true, true, false), AcaoJanela::Nada);
+        assert_eq!(acao_janela(false, false, false), AcaoJanela::Nada);
+    }
 }

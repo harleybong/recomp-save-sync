@@ -1,8 +1,8 @@
 [package]
 name = "recomp-sync-android"
-version = "2.0.5"
+version = "3.0.0"
 edition = "2021"
-description = "Recomp Save Sync 2.0 — núcleo de sync do Android em Rust via NDK (ponte JNI; a UI continua Kotlin)"
+description = "Recomp Save Sync 3.0 — núcleo de sync do Android em Rust via NDK (ponte JNI; a UI continua Kotlin)"
 license = "MIT"
 
 # Biblioteca partilhada JNI: o Gradle carrega-a como

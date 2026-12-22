@@ -25,6 +25,7 @@
 //! congelava a tela ao abrir.
 
 use std::fs;
+use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime};
@@ -163,6 +164,77 @@ fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
     fs::rename(&tmp, path)
 }
 
+/// Como `write_atomic`, para bytes do índice de capas.
+fn write_atomic_bytes(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let tmp = path.with_extension("tmp");
+    fs::write(&tmp, bytes)?;
+    fs::rename(&tmp, path)
+}
+
+/// Índice enxuto de capas ao lado do cache do catálogo
+/// (otimização 23): só os ports com capa e só os campos que a
+/// procura da home usa. Abrir a home lê o índice em vez de
+/// parsear os cerca de 9 MB do catálogo inteiro.
+pub fn cover_index_file(cache_dir: &Path) -> PathBuf {
+    cache_dir.join("index.covers.json")
+}
+
+fn write_cover_index(cache_dir: &Path, ports: &[Port]) {
+    let slim: Vec<Port> = ports
+        .iter()
+        .filter(|p| {
+            p.cover_url
+                .as_deref()
+                .map(str::trim)
+                .is_some_and(|u| !u.is_empty())
+        })
+        .cloned()
+        .collect();
+    if let Ok(bytes) = serde_json::to_vec(&slim) {
+        let _ = write_atomic_bytes(&cover_index_file(cache_dir), &bytes);
+    }
+}
+
+/// Índice de capas fresco, ou `None` para cair no carregamento do
+/// catálogo. Fresco é: existe, tem menos de 24 h e não é mais
+/// velho que o cache do catálogo, para vencer junto com ele.
+/// Índice corrompido também devolve `None` e é refeito no próximo
+/// carregamento do catálogo.
+pub fn load_cover_index(cache_dir: &Path) -> Option<Vec<Port>> {
+    let index = cover_index_file(cache_dir);
+    let catalog = cache_file(cache_dir);
+    let index_md = fs::metadata(&index).ok()?;
+    let catalog_md = fs::metadata(&catalog).ok()?;
+    let index_mtime = index_md.modified().ok()?;
+    let catalog_mtime = catalog_md.modified().ok()?;
+    if index_mtime
+        .elapsed()
+        .map(|e| e.as_secs() >= CACHE_MAX_AGE_SECS)
+        .unwrap_or(true)
+    {
+        return None;
+    }
+    // Tolerância de 2 s: índice e catálogo são gravados em
+    // sequência no mesmo carregamento.
+    if catalog_mtime > index_mtime + Duration::from_secs(2) {
+        return None;
+    }
+    let file = fs::File::open(&index).ok()?;
+    let mut ports: Vec<Port> = serde_json::from_reader(BufReader::new(file)).ok()?;
+    for port in &mut ports {
+        port.search_text = make_search_text(
+            &port.name,
+            &port.game,
+            &port.id,
+            port.android_package.as_deref(),
+        );
+    }
+    Some(ports)
+}
+
 fn touch(path: &Path) {
     if let Ok(file) = fs::OpenOptions::new().write(true).open(path) {
         let _ = file.set_modified(SystemTime::now());
@@ -170,7 +242,10 @@ fn touch(path: &Path) {
 }
 
 enum Download {
-    Fresh(String, Validators),
+    /// Arquivo temporário com o catálogo baixado em fluxo, ainda
+    /// por parsear. Só vira cache depois do parse bom, para um
+    /// download inválido nunca substituir o cache bom.
+    Fresh(PathBuf, Validators),
     NotModified,
     Failed,
 }
@@ -192,11 +267,12 @@ pub fn load(cache_dir: &Path, force_refresh: bool) -> Loaded {
             })
             .unwrap_or(false);
     if fresh {
-        if let Ok(text) = fs::read_to_string(&cache) {
-            if let Some(mut loaded) = parse(&text) {
-                loaded.source = Source::Cache;
-                return loaded;
+        if let Some(mut loaded) = parse_cache_file(&cache) {
+            loaded.source = Source::Cache;
+            if load_cover_index(cache_dir).is_none() {
+                write_cover_index(cache_dir, &loaded.ports);
             }
+            return loaded;
         }
     }
     let validators = if cache.exists() {
@@ -204,36 +280,31 @@ pub fn load(cache_dir: &Path, force_refresh: bool) -> Loaded {
     } else {
         None
     };
-    match download_any(validators.as_ref()) {
-        Download::Fresh(text, new_validators) => {
-            if let Some(mut loaded) = parse(&text) {
+    match download_any(cache_dir, validators.as_ref()) {
+        Download::Fresh(temp, new_validators) => {
+            if let Some(mut loaded) = install_downloaded_catalog(&temp, &cache) {
                 loaded.source = Source::Network;
-                let _ = write_atomic(&cache, &text);
                 if let Ok(meta) = serde_json::to_string(&new_validators) {
                     let _ = write_atomic(&validators_file(cache_dir), &meta);
                 }
+                write_cover_index(cache_dir, &loaded.ports);
                 return loaded;
             }
         }
         Download::NotModified => {
-            // O catalogo nao mudou: reaproveita o cache sem baixar
-            // nem reparsear a rede, e renova a idade do cache.
-            if let Ok(text) = fs::read_to_string(&cache) {
-                if let Some(mut loaded) = parse(&text) {
-                    touch(&cache);
-                    loaded.source = Source::Cache;
-                    return loaded;
-                }
+            if let Some(mut loaded) = parse_cache_file(&cache) {
+                touch(&cache);
+                loaded.source = Source::Cache;
+                write_cover_index(cache_dir, &loaded.ports);
+                return loaded;
             }
         }
         Download::Failed => {}
     }
     if cache.exists() {
-        if let Ok(text) = fs::read_to_string(&cache) {
-            if let Some(mut loaded) = parse(&text) {
-                loaded.source = Source::Cache;
-                return loaded;
-            }
+        if let Some(mut loaded) = parse_cache_file(&cache) {
+            loaded.source = Source::Cache;
+            return loaded;
         }
     }
     Loaded {
@@ -244,7 +315,37 @@ pub fn load(cache_dir: &Path, force_refresh: bool) -> Loaded {
     }
 }
 
-fn download_any(validators: Option<&Validators>) -> Download {
+/// Parse do cache direto do arquivo, em fluxo (otimização 22):
+/// sem guardar o texto inteiro de cerca de 9 MB em string.
+fn parse_cache_file(cache: &Path) -> Option<Loaded> {
+    let file = fs::File::open(cache).ok()?;
+    parse_reader(BufReader::new(file))
+}
+
+/// Parseia o catálogo baixado e só então o instala como cache.
+/// Inválido: apaga o temporário e o cache bom fica intacto.
+fn install_downloaded_catalog(temp: &Path, cache: &Path) -> Option<Loaded> {
+    let loaded = parse_cache_file(temp);
+    match loaded {
+        Some(loaded) => {
+            if let Some(parent) = cache.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            if fs::rename(temp, cache).is_err() {
+                // Rename entre pastas pode falhar; copia e apaga.
+                let _ = fs::copy(temp, cache);
+                let _ = fs::remove_file(temp);
+            }
+            Some(loaded)
+        }
+        None => {
+            let _ = fs::remove_file(temp);
+            None
+        }
+    }
+}
+
+fn download_any(cache_dir: &Path, validators: Option<&Validators>) -> Download {
     let agent = ureq::AgentBuilder::new()
         .timeout(Duration::from_secs(60))
         .build();
@@ -277,9 +378,33 @@ fn download_any(validators: Option<&Validators>) -> Download {
                     etag: r.header("ETag").map(|v| v.to_string()),
                     last_modified: r.header("Last-Modified").map(|v| v.to_string()),
                 };
-                if let Ok(text) = r.into_string() {
-                    if !text.trim().is_empty() {
-                        return Download::Fresh(text, new_validators);
+                // Em fluxo para temporário (otimização 22), com
+                // buffer de 64 KiB: os cerca de 9 MB nunca viram
+                // string inteira na memória.
+                let _ = fs::create_dir_all(cache_dir);
+                let temp = cache_dir.join(format!("index.download-{}.tmp", std::process::id()));
+                let gravado = (|| -> std::io::Result<u64> {
+                    let mut leitor = r.into_reader();
+                    let mut arquivo = fs::File::create(&temp)?;
+                    let mut buf = [0u8; 64 * 1024];
+                    let mut total: u64 = 0;
+                    loop {
+                        let n = leitor.read(&mut buf)?;
+                        if n == 0 {
+                            break;
+                        }
+                        std::io::Write::write_all(&mut arquivo, &buf[..n])?;
+                        total += n as u64;
+                    }
+                    Ok(total)
+                })();
+                match gravado {
+                    Ok(total) if total > 0 => {
+                        return Download::Fresh(temp, new_validators);
+                    }
+                    _ => {
+                        let _ = fs::remove_file(&temp);
+                        continue;
                     }
                 }
             }
@@ -337,7 +462,14 @@ fn non_empty(value: Option<String>) -> Option<String> {
 /// jogo e, do primeiro fork, pacote e repositório. O arquivo tem
 /// cerca de 9 MB e mais de 800 ports.
 pub fn parse(text: &str) -> Option<Loaded> {
-    let root: RawCatalog = serde_json::from_str(text).ok()?;
+    parse_reader(std::io::Cursor::new(text.as_bytes()))
+}
+
+/// Parse em fluxo direto do leitor (otimização 22), extraindo só
+/// os campos usados. Campo ausente, nulo e ordem diferente são
+/// tratados igual ao parse de texto, porque é o mesmo formato.
+pub fn parse_reader<R: Read>(reader: R) -> Option<Loaded> {
+    let root: RawCatalog = serde_json::from_reader(reader).ok()?;
     let generated_at = non_empty(root.generated_at);
     let mut ports = Vec::with_capacity(root.ports.len());
     for o in root.ports {
@@ -534,6 +666,60 @@ mod tests {
         let back = read_validators(dir.path()).unwrap();
         assert_eq!(back.url, URLS[0]);
         assert_eq!(back.etag.as_deref(), Some("\"abc\""));
+    }
+
+    #[test]
+    fn parse_em_fluxo_com_nulos_e_extras() {
+        let texto = r#"{"extra": 1, "ports": [
+            {"name": null, "id": "a", "game": null, "forks": null, "art": null, "lixo": [1,2]},
+            {"id": "b", "name": "B", "game": "B", "forks": [{"package": null, "repo": null}], "art": {"cover": null}}
+        ], "generated_at": null}"#;
+        let loaded = parse_reader(std::io::Cursor::new(texto.as_bytes())).unwrap();
+        assert_eq!(loaded.ports.len(), 2);
+        assert_eq!(loaded.ports[0].name, "a");
+        assert!(loaded.ports[1].cover_url.is_none());
+    }
+
+    #[test]
+    fn download_invalido_nao_substitui_cache_bom() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = cache_file(dir.path());
+        fs::write(&cache, SAMPLE).unwrap();
+        let temp = dir.path().join("baixado.tmp");
+        fs::write(&temp, "isto nao e json").unwrap();
+        assert!(install_downloaded_catalog(&temp, &cache).is_none());
+        assert_eq!(fs::read_to_string(&cache).unwrap(), SAMPLE);
+        assert!(!temp.exists());
+        // Válido instala e vira o novo cache.
+        fs::write(&temp, SAMPLE).unwrap();
+        assert!(install_downloaded_catalog(&temp, &cache).is_some());
+        assert!(!temp.exists());
+    }
+
+    #[test]
+    fn indice_de_capas_fresco_vencido_e_corrompido() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(cache_file(dir.path()), SAMPLE).unwrap();
+        let loaded = parse(SAMPLE).unwrap();
+        write_cover_index(dir.path(), &loaded.ports);
+        let index = load_cover_index(dir.path()).expect("indice fresco");
+        assert_eq!(index.len(), 1);
+        assert_eq!(
+            index[0].cover_url.as_deref(),
+            Some("https://exemplo.com/capa.jpg")
+        );
+        // Corrompido cai para o caminho do catalogo.
+        fs::write(cover_index_file(dir.path()), "lixo").unwrap();
+        assert!(load_cover_index(dir.path()).is_none());
+        // Catalogo mais novo que o indice: indice vencido junto.
+        write_cover_index(dir.path(), &loaded.ports);
+        let futuro = SystemTime::now() + Duration::from_secs(60);
+        let f = fs::OpenOptions::new()
+            .write(true)
+            .open(cache_file(dir.path()))
+            .unwrap();
+        f.set_modified(futuro).unwrap();
+        assert!(load_cover_index(dir.path()).is_none());
     }
 
     #[test]

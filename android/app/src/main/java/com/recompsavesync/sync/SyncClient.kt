@@ -38,8 +38,8 @@ class SyncClient(val host: String, val port: Int = 8765, val token: String = "")
         try {
             c.inputStream.readBytes()
         } catch (_: Exception) {
+            c.disconnect()
         }
-        c.disconnect()
         code
     } catch (_: IOException) {
         -1
@@ -51,9 +51,8 @@ class SyncClient(val host: String, val port: Int = 8765, val token: String = "")
 
     fun manifest(gameId: String): List<RemoteFile> {
         val c = conn("/api/manifest?game=" + URLEncoder.encode(gameId, "UTF-8"))
-        if (c.responseCode != 200) throw IOException("manifest HTTP ${c.responseCode}")
+        if (c.responseCode != 200) { c.disconnect(); throw IOException("manifest HTTP ${c.responseCode}") }
         val body = c.inputStream.readBytes().decodeToString()
-        c.disconnect()
         val files = JSONObject(body).getJSONArray("files")
         return (0 until files.length()).map { i ->
             val o = files.getJSONObject(i)
@@ -65,10 +64,8 @@ class SyncClient(val host: String, val port: Int = 8765, val token: String = "")
         val q = "game=" + URLEncoder.encode(gameId, "UTF-8") +
             "&file=" + URLEncoder.encode(rel, "UTF-8")
         val c = conn("/api/download?$q")
-        if (c.responseCode != 200) throw IOException("download HTTP ${c.responseCode}")
-        val data = c.inputStream.readBytes()
-        c.disconnect()
-        return data
+        if (c.responseCode != 200) { c.disconnect(); throw IOException("download HTTP ${c.responseCode}") }
+        return c.inputStream.readBytes()
     }
 
     fun upload(gameId: String, rel: String, data: ByteArray) {
@@ -79,8 +76,11 @@ class SyncClient(val host: String, val port: Int = 8765, val token: String = "")
         c.setRequestProperty("Content-Type", "application/octet-stream")
         c.setFixedLengthStreamingMode(data.size)
         c.outputStream.use { it.write(data) }
-        if (c.responseCode != 200) throw IOException("upload HTTP ${c.responseCode}")
-        c.disconnect()
+        if (c.responseCode != 200) {
+            c.disconnect()
+            throw IOException("upload HTTP ${c.responseCode}")
+        }
+        try { c.inputStream.readBytes() } catch (_: Exception) { c.disconnect() }
     }
 
     /** Estado do sync inicial no servidor (ver InitialSync):
@@ -94,7 +94,6 @@ class SyncClient(val host: String, val port: Int = 8765, val token: String = "")
                 null
             } else {
                 val body = c.inputStream.readBytes().decodeToString()
-                c.disconnect()
                 JSONObject(body)
             }
         } catch (_: IOException) {
@@ -115,8 +114,11 @@ class SyncClient(val host: String, val port: Int = 8765, val token: String = "")
         }.toString().toByteArray()
         c.setFixedLengthStreamingMode(body.size)
         c.outputStream.use { it.write(body) }
-        if (c.responseCode != 200) throw IOException("initial HTTP ${c.responseCode}")
-        c.disconnect()
+        if (c.responseCode != 200) {
+            c.disconnect()
+            throw IOException("initial HTTP ${c.responseCode}")
+        }
+        try { c.inputStream.readBytes() } catch (_: Exception) { c.disconnect() }
     }
 
     companion object {

@@ -65,6 +65,13 @@ data class GameProfile(
     }
 }
 
+/** Marcador interno da nota de save nao verificado; o texto
+ *  visivel vem de strings nos tres idiomas. */
+const val NOTE_SAVE_PATH_UNVERIFIED = "note:save_path_unverified"
+private const val NOTE_SAVE_PATH_UNVERIFIED_OLD =
+    "Save a confirmar: subdiretório exato dentro de files/ " +
+        "ainda não verificado no aparelho. Não ativar sem confirmar."
+
 /** Normaliza um caminho de save: tira espaços nas pontas e os
  *  espaços acidentais à volta das barras — copy/paste quebrado
  *  ("…/Android/ data/ org.wwhdrecomp.app/…") foi a causa real do
@@ -117,8 +124,7 @@ val DEFAULT_GAMES = listOf(
         pcProcessNames = listOf("savagewind.exe"),
         include = listOf("*"),
         enabled = false,
-        note = "Save a confirmar: subdiretório exato dentro de files/ " +
-            "ainda não verificado no aparelho. Não ativar sem confirmar.",
+        note = NOTE_SAVE_PATH_UNVERIFIED,
     ),
 )
 
@@ -154,15 +160,29 @@ object GameProfiles {
         return migrated
     }
 
+    // Cache de perfis (otimizacao 16): chave e o JSON bruto guardado;
+    // qualquer gravacao muda o texto e invalida sozinha.
+    @Volatile private var cachedRaw: String? = null
+    @Volatile private var cachedList: List<GameProfile>? = null
+
     fun load(prefs: SharedPreferences): List<GameProfile> {
         val raw = prefs.getString(KEY, null) ?: return DEFAULT_GAMES
-        return try {
+        cachedList?.takeIf { cachedRaw == raw }?.let { return it }
+        val parsed = try {
             val arr = JSONArray(raw)
-            val list = (0 until arr.length()).map { GameProfile.fromJson(arr.getJSONObject(it)) }
+            val list = (0 until arr.length()).map {
+                val g = GameProfile.fromJson(arr.getJSONObject(it))
+                if (g.note == NOTE_SAVE_PATH_UNVERIFIED_OLD) {
+                    g.copy(note = NOTE_SAVE_PATH_UNVERIFIED)
+                } else g
+            }
             if (list.isEmpty()) DEFAULT_GAMES else list
         } catch (_: Exception) {
             DEFAULT_GAMES
         }
+        cachedRaw = raw
+        cachedList = parsed
+        return parsed
     }
 
     fun save(prefs: SharedPreferences, games: List<GameProfile>) {
@@ -174,7 +194,10 @@ object GameProfiles {
         }
         val arr = JSONArray()
         clean.forEach { arr.put(it.toJson()) }
-        prefs.edit().putString(KEY, arr.toString()).apply()
+        val raw = arr.toString()
+        prefs.edit().putString(KEY, raw).apply()
+        cachedRaw = raw
+        cachedList = clean
     }
 
     fun enabled(prefs: SharedPreferences): List<GameProfile> =

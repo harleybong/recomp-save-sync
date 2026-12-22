@@ -126,7 +126,7 @@ class DailySyncWorker(ctx: Context, params: WorkerParameters) :
                 synced++
             } catch (e: Exception) {
                 GameSyncState.setStatus(applicationContext, game.gameId,
-                    "error", "Não foi possível sincronizar.")
+                    "error", messageCode = "sync_failed")
                 LogStore.log("Sync diário: erro em ${game.name}: ${e.message}")
             } finally {
                 SyncInProgress.release(game.gameId, lockToken)

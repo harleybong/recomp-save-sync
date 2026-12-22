@@ -6,7 +6,9 @@ import android.content.pm.PackageManager
 import android.os.IBinder
 import android.os.Looper
 import com.recompsavesync.shell.IShellService
+import com.recompsavesync.R
 import com.recompsavesync.shell.ShellUserService
+import com.recompsavesync.sync.AppStrings
 import rikka.shizuku.Shizuku
 import java.io.IOException
 
@@ -153,14 +155,14 @@ object ShizukuShell {
         synchronized(lock) {
             service?.let { return it }
             if (!isRunning() || !hasPermission()) {
-                throw IOException("Shizuku não está ativo ou sem permissão")
+                throw IOException(AppStrings.get(R.string.shizuku_not_active))
             }
             // Na thread principal não se pode esperar pelo bind (o
             // onServiceConnected também corre nela) — quem chama tenta
             // de novo no próximo poll.
             if (Looper.myLooper() == Looper.getMainLooper()) {
                 bindAsync()
-                throw IOException("Serviço Shizuku ainda a ligar — tente de novo")
+                throw IOException(AppStrings.get(R.string.shizuku_starting_retry))
             }
             // Bind preso: o pedido foi feito há mais de 20 s e o
             // onServiceConnected nunca chegou (o processo do
@@ -179,7 +181,7 @@ object ShizukuShell {
                     log("Shizuku: a ligar o serviço de shell…")
                 } catch (e: Exception) {
                     binding = false
-                    throw IOException("Falha ao ligar ao Shizuku: ${e.message}", e)
+                    throw IOException(AppStrings.get(R.string.shizuku_bind_failed, e.message ?: ""), e)
                 }
             }
             val deadline = System.currentTimeMillis() + 15_000
@@ -187,7 +189,7 @@ object ShizukuShell {
                 lock.wait(1000)
             }
             return service ?: throw IOException(
-                "Não consegui ligar ao serviço Shizuku (bind sem resposta em 15 s)")
+                AppStrings.get(R.string.shizuku_bind_timeout))
         }
     }
 
@@ -198,7 +200,7 @@ object ShizukuShell {
             svc.exec(command)
         } catch (e: Exception) {
             synchronized(lock) { service = null }
-            throw IOException("Falha ao correr comando via Shizuku: ${e.message}", e)
+            throw IOException(AppStrings.get(R.string.shizuku_command_failed, e.message ?: ""), e)
         }
         val nl = out.indexOf('\n')
         val exit = if (nl >= 0) out.substring(0, nl).toIntOrNull() ?: -1 else -1
@@ -249,10 +251,11 @@ object ShizukuShell {
     fun writeFileBase64(path: String, data: ByteArray): Boolean {
         val b64 = android.util.Base64.encodeToString(data, android.util.Base64.NO_WRAP)
         val dir = path.substringBeforeLast("/")
-        // Escreve em blocos para não rebentar o limite de tamanho do comando.
+        // Blocos de 64 KiB de base64 (otimizacao 13): bem abaixo do
+        // limite de transacao do Binder e do tamanho de comando.
         val tmp = "$path.tmp"
         var ok = run("mkdir -p ${shellQuote(dir)} && : > ${shellQuote(tmp)}").exitCode == 0
-        b64.chunked(8192).forEach { chunk ->
+        b64.chunked(65536).forEach { chunk ->
             if (run("printf '%s' '$chunk' >> ${shellQuote(tmp)}").exitCode != 0) ok = false
         }
         if (!ok) return false
@@ -295,5 +298,83 @@ object ShizukuShell {
         val r = run("find ${shellQuote(dir)} -type f 2>/dev/null | wc -l")
         if (r.exitCode != 0) return 0
         return r.stdout.decodeToString().trim().toIntOrNull() ?: 0
+    }
+
+    /** SHA-256 no shell (otimizacao 12): o arquivo nao atravessa o
+     *  Binder em base64. Sem sha256sum ou saida ilegivel, null e o
+     *  chamador cai na leitura atual. */
+    fun sha256File(path: String): String? {
+        val r = try {
+            run("sha256sum ${shellQuote(path)} 2>/dev/null")
+        } catch (_: Exception) {
+            return null
+        }
+        if (r.exitCode != 0) return null
+        return parseSha256Sum(r.stdout.decodeToString())
+    }
+
+    fun parseSha256Sum(output: String): String? {
+        val hash = output.trim().split(Regex("\\s+")).firstOrNull() ?: return null
+        return hash.takeIf { it.length == 64 && it.all { c -> c in '0'..'9' || c in 'a'..'f' } }
+    }
+
+    /** stat de varias pastas num comando so (otimizacao 14). */
+    fun listFilesBatch(dirs: List<String>): Map<String, List<Triple<String, Long, Long>>> {
+        if (dirs.isEmpty()) return emptyMap()
+        if (dirs.size == 1) return mapOf(dirs[0] to listFiles(dirs[0]))
+        val cmd = dirs.mapIndexed { i, dir ->
+            "echo '@@DIR$i@@'; stat -c '%s|%Y|%n' ${shellQuote(dir)}/* 2>/dev/null"
+        }.joinToString("; ") + "; true"
+        val r = run(cmd)
+        return parseStatBatch(r.stdout.decodeToString(), dirs)
+    }
+
+    fun parseStatBatch(
+        output: String, dirs: List<String>,
+    ): Map<String, List<Triple<String, Long, Long>>> {
+        val result = dirs.associateWith { mutableListOf<Triple<String, Long, Long>>() }
+        var current: MutableList<Triple<String, Long, Long>>? = null
+        for (line in output.lines()) {
+            val marker = Regex("@@DIR(\\d+)@@").matchEntire(line.trim())
+            if (marker != null) {
+                current = result[dirs.getOrNull(marker.groupValues[1].toInt())]
+                continue
+            }
+            if (line.isBlank()) continue
+            val parts = line.split("|")
+            if (parts.size >= 3) {
+                val size = parts[0].toLongOrNull()
+                val mtime = parts[1].toLongOrNull()
+                if (size != null && mtime != null) {
+                    current?.add(Triple(parts[2].substringAfterLast("/"), size, mtime))
+                }
+            }
+        }
+        return result
+    }
+
+    /** Contagem de arquivos de varias pastas num comando so. */
+    fun countFilesBatch(dirs: List<String>): Map<String, Int> {
+        if (dirs.isEmpty()) return emptyMap()
+        val cmd = dirs.mapIndexed { i, dir ->
+            "echo '@@DIR$i@@'; find ${shellQuote(dir)} -type f 2>/dev/null | wc -l"
+        }.joinToString("; ") + "; true"
+        val r = run(cmd)
+        return parseCountBatch(r.stdout.decodeToString(), dirs)
+    }
+
+    fun parseCountBatch(output: String, dirs: List<String>): Map<String, Int> {
+        val result = dirs.associateWith { 0 }.toMutableMap()
+        var current: String? = null
+        for (line in output.lines()) {
+            val marker = Regex("@@DIR(\\d+)@@").matchEntire(line.trim())
+            if (marker != null) {
+                current = dirs.getOrNull(marker.groupValues[1].toInt())
+                continue
+            }
+            val n = line.trim().toIntOrNull()
+            if (n != null && current != null) result[current] = n
+        }
+        return result
     }
 }

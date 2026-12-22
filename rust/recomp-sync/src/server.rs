@@ -64,8 +64,11 @@ fn json_response(code: u16, obj: &serde_json::Value) -> Response<std::io::Cursor
         .with_header(Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]).unwrap())
 }
 
-fn bytes_response(code: u16, data: Vec<u8>) -> Response<std::io::Cursor<Vec<u8>>> {
-    Response::from_data(data)
+/// Resposta com o arquivo em fluxo (otimização 5): o tiny_http lê
+/// do disco em blocos, sem o arquivo inteiro na memória. O tamanho
+/// vai no Content-Length a partir do metadata.
+fn file_response(code: u16, file: fs::File) -> Response<fs::File> {
+    Response::from_file(file)
         .with_status_code(code)
         .with_header(
             Header::from_bytes(&b"Content-Type"[..], &b"application/octet-stream"[..]).unwrap(),
@@ -244,9 +247,9 @@ impl SyncServer {
                     }
                 };
                 let f = self.game_dir(&game).join(&rel);
-                match fs::read(&f) {
-                    Ok(data) => {
-                        let _ = req.respond(bytes_response(200, data));
+                match fs::File::open(&f) {
+                    Ok(file) => {
+                        let _ = req.respond(file_response(200, file));
                     }
                     Err(_) => {
                         let _ = req.respond(json_response(
@@ -298,9 +301,9 @@ impl SyncServer {
                     return;
                 };
                 let f = self.game_dir(&game).join(".versions").join(&ver).join(&rel);
-                match fs::read(&f) {
-                    Ok(data) => {
-                        let _ = req.respond(bytes_response(200, data));
+                match fs::File::open(&f) {
+                    Ok(file) => {
+                        let _ = req.respond(file_response(200, file));
                     }
                     Err(_) => {
                         let _ = req.respond(json_response(
@@ -381,28 +384,63 @@ impl SyncServer {
                         return;
                     }
                 };
-                let mut data = Vec::new();
-                let _ = req.as_reader().read_to_end(&mut data);
+                // Upload em fluxo (otimização 5): grava em
+                // temporário com buffer de 64 KiB, guarda a versão
+                // antiga e só então renomeia. Upload cortado a
+                // meio nunca substitui o arquivo bom.
+                let esperado = req.body_length();
                 let gdir = self.game_dir(&game);
                 let dest = gdir.join(&rel);
-                if dest.is_file() {
-                    // Guarda a versão antiga antes de sobrescrever.
-                    let stamp = sync_core::timestamp_now();
-                    let vdest = gdir.join(".versions").join(stamp).join(&rel);
-                    if let Some(parent) = vdest.parent() {
-                        let _ = fs::create_dir_all(parent);
-                    }
-                    let _ = fs::copy(&dest, &vdest);
+                if let Some(parent) = dest.parent() {
+                    let _ = fs::create_dir_all(parent);
                 }
-                match sync_core::write_atomic(&data, &dest) {
-                    Ok(_) => {
-                        (self.log)(&format!(
-                            "[http] upload {game}/{rel} ({} bytes)",
-                            data.len()
-                        ));
-                        // Sync inicial com origem no celular: o upload
-                        // chegou ao store — o reconciler copia para a
-                        // pasta do jogo no próximo tick.
+                let tmp = dest.with_file_name(format!(
+                    "{}.upload-tmp",
+                    dest.file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| "file".to_string())
+                ));
+                let gravado = (|| -> std::io::Result<u64> {
+                    use std::io::Write as _;
+                    let leitor = req.as_reader();
+                    let mut arquivo = fs::File::create(&tmp)?;
+                    let mut buf = [0u8; 64 * 1024];
+                    let mut total: u64 = 0;
+                    loop {
+                        let n = leitor.read(&mut buf)?;
+                        if n == 0 {
+                            break;
+                        }
+                        arquivo.write_all(&buf[..n])?;
+                        total += n as u64;
+                    }
+                    drop(arquivo);
+                    if let Some(esperado) = esperado {
+                        if total != esperado as u64 {
+                            return Err(std::io::Error::new(
+                                std::io::ErrorKind::UnexpectedEof,
+                                "upload cortado",
+                            ));
+                        }
+                    }
+                    Ok(total)
+                })();
+                let resultado = gravado.and_then(|total| {
+                    if dest.is_file() {
+                        // Guarda a versão antiga antes de sobrescrever.
+                        let stamp = sync_core::timestamp_now();
+                        let vdest = gdir.join(".versions").join(stamp).join(&rel);
+                        if let Some(parent) = vdest.parent() {
+                            let _ = fs::create_dir_all(parent);
+                        }
+                        let _ = fs::copy(&dest, &vdest);
+                    }
+                    fs::rename(&tmp, &dest)?;
+                    Ok(total)
+                });
+                match resultado {
+                    Ok(total) => {
+                        (self.log)(&format!("[http] upload {game}/{rel} ({total} bytes)"));
                         if let Some(m) = initial::read_marker(&self.store_root, &game) {
                             if m.source.as_deref() == Some("android") && !m.done {
                                 (self.log)(&format!(
@@ -412,10 +450,11 @@ impl SyncServer {
                         }
                         let _ = req.respond(json_response(
                             200,
-                            &serde_json::json!({"ok": true, "rel": rel, "size": data.len()}),
+                            &serde_json::json!({"ok": true, "rel": rel, "size": total}),
                         ));
                     }
                     Err(e) => {
+                        let _ = fs::remove_file(&tmp);
                         let _ = req.respond(json_response(
                             500,
                             &serde_json::json!({"error": format!("não consegui guardar: {e}")}),

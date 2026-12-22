@@ -22,25 +22,42 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::initial;
 use crate::log::LogFn;
 use crate::sync_core::{self, KEEP_BACKUPS};
 
-/// `{rel: (tamanho, mtime)}` — barato, sem hash; basta para detectar mudança.
+/// `{rel: (tamanho, mtime)}` - barato, sem hash; basta para
+/// detectar mudança.
 pub fn fingerprint(folder: &Path, include: Option<&[String]>) -> HashMap<String, (u64, f64)> {
-    let mut out: HashMap<String, (u64, f64)> = HashMap::new();
+    let mut out = HashMap::new();
+    let mut stack = Vec::new();
+    fingerprint_into(folder, include, &mut out, &mut stack);
+    out
+}
+
+/// Como `fingerprint`, reaproveitando o mapa e a pilha de pastas
+/// de quem chama (otimização 3): o poll de 5 s não aloca mapa novo,
+/// vetor de arquivos nem pilha nova a cada volta. O resultado é o
+/// mesmo, inclusive arquivo removido e subpasta.
+pub fn fingerprint_into(
+    folder: &Path,
+    include: Option<&[String]>,
+    out: &mut HashMap<String, (u64, f64)>,
+    stack: &mut Vec<PathBuf>,
+) {
+    out.clear();
+    stack.clear();
     if !folder.is_dir() {
-        return out;
+        return;
     }
     let match_all = include.is_none()
         || include
             .map(|l| l.is_empty() || (l.len() == 1 && l[0] == "*"))
             .unwrap_or(true);
-    let mut stack = vec![folder.to_path_buf()];
-    let mut files: Vec<(PathBuf, std::fs::Metadata)> = Vec::new();
+    stack.push(folder.to_path_buf());
     while let Some(dir) = stack.pop() {
         let Ok(rd) = std::fs::read_dir(&dir) else {
             continue;
@@ -48,41 +65,38 @@ pub fn fingerprint(folder: &Path, include: Option<&[String]>) -> HashMap<String,
         for e in rd.flatten() {
             let p = e.path();
             // Um só `metadata` por entrada, seguindo ligações
-            // simbólicas como `is_dir` e `is_file` faziam. Antes
-            // eram até três consultas ao disco por arquivo, a cada
-            // poll de 5 s. Sem ordenar: o resultado é um mapa.
+            // simbólicas como `is_dir` e `is_file` faziam.
             let Ok(md) = std::fs::metadata(&p) else {
                 continue;
             };
             if md.is_dir() {
                 stack.push(p);
-            } else if md.is_file() {
-                files.push((p, md));
+                continue;
             }
+            if !md.is_file() {
+                continue;
+            }
+            let Ok(rel) = p.strip_prefix(folder) else {
+                continue;
+            };
+            let rel_lossy = rel.to_string_lossy();
+            let rel = if rel_lossy.contains('\\') {
+                rel_lossy.replace('\\', "/")
+            } else {
+                rel_lossy.into_owned()
+            };
+            if !match_all && !sync_core::matches_include(&rel, include) {
+                continue;
+            }
+            let mtime = md
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::SystemTime::UNIX_EPOCH).ok())
+                .map(|d| d.as_secs_f64())
+                .unwrap_or(0.0);
+            out.insert(rel, (md.len(), mtime));
         }
     }
-    for (p, md) in files {
-        let Ok(rel) = p.strip_prefix(folder) else {
-            continue;
-        };
-        let rel_lossy = rel.to_string_lossy();
-        let rel = if rel_lossy.contains('\\') {
-            rel_lossy.replace('\\', "/")
-        } else {
-            rel_lossy.into_owned()
-        };
-        if !match_all && !sync_core::matches_include(&rel, include) {
-            continue;
-        }
-        let mtime = md
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(std::time::SystemTime::UNIX_EPOCH).ok())
-            .map(|d| d.as_secs_f64())
-            .unwrap_or(0.0);
-        out.insert(rel, (md.len(), mtime));
-    }
-    out
 }
 
 pub type GameIsRunningFn = Arc<dyn Fn() -> bool + Send + Sync>;
@@ -92,6 +106,9 @@ pub type InitialModeFn = Arc<dyn Fn() -> (String, Option<String>) + Send + Sync>
 /// Estado interno mutável do reconciler.
 struct State {
     last_fp: HashMap<String, (u64, f64)>,
+    /// Mapa e pilha reaproveitados entre polls (otimização 3).
+    scratch_fp: HashMap<String, (u64, f64)>,
+    scratch_stack: Vec<PathBuf>,
     changed_since: Option<Instant>,
     last_reconcile: Instant,
     idle_reconciles: u32,
@@ -115,7 +132,7 @@ pub struct Reconciler {
     pub log: LogFn,
     pub on_event: ReconcilerEventFn,
     pub initial_mode: InitialModeFn,
-    stop: Arc<Mutex<bool>>,
+    stop: Arc<(Mutex<bool>, Condvar)>,
     state: Mutex<State>,
 }
 
@@ -151,9 +168,11 @@ impl Reconciler {
             log,
             on_event,
             initial_mode,
-            stop: Arc::new(Mutex::new(false)),
+            stop: Arc::new((Mutex::new(false), Condvar::new())),
             state: Mutex::new(State {
                 last_fp,
+                scratch_fp: HashMap::new(),
+                scratch_stack: Vec::new(),
                 changed_since: None,
                 last_reconcile: Instant::now(),
                 idle_reconciles: 0,
@@ -188,6 +207,30 @@ impl Reconciler {
             drop(st);
             (self.log)(msg);
         }
+    }
+
+    /// Relê o fingerprint para `last_fp` reaproveitando os buffers.
+    fn refresh_last_fp(&self) {
+        // Buffers saem sob o lock, a varredura corre sem lock
+        // para não prender o trigger_discovery, e voltam sob o
+        // lock. O poll é de uma thread só, sem corrida de mapas.
+        let (mut scratch, mut stack) = {
+            let mut st = self.state.lock().unwrap();
+            (
+                std::mem::take(&mut st.scratch_fp),
+                std::mem::take(&mut st.scratch_stack),
+            )
+        };
+        fingerprint_into(
+            &self.game_folder,
+            self.include.as_deref(),
+            &mut scratch,
+            &mut stack,
+        );
+        let mut st = self.state.lock().unwrap();
+        std::mem::swap(&mut st.last_fp, &mut scratch);
+        st.scratch_fp = scratch;
+        st.scratch_stack = stack;
     }
 
     /// Reconcilia store <-> pasta do jogo. SÓ chamar com o jogo fechado.
@@ -279,10 +322,10 @@ impl Reconciler {
                 st.idle_reconciles += 1;
             }
             st.last_sync_had_changes = Some(had_changes);
-            st.last_fp = fingerprint(&self.game_folder, self.include.as_deref());
             st.changed_since = None;
             st.last_reconcile = Instant::now();
         }
+        self.refresh_last_fp();
         sync_core::prune_backups(&self.backup_root, &self.game_id, KEEP_BACKUPS);
         let direction = if plan.actions.is_empty() {
             "iguais"
@@ -346,8 +389,8 @@ impl Reconciler {
             "synced",
             serde_json::json!({"direction": direction, "changed": changed.len(), "why": "sync inicial"}),
         );
+        self.refresh_last_fp();
         let mut st = self.state.lock().unwrap();
-        st.last_fp = fingerprint(&self.game_folder, self.include.as_deref());
         st.changed_since = None;
         st.last_reconcile = Instant::now();
     }
@@ -377,16 +420,33 @@ impl Reconciler {
             return;
         }
         // Gatilho 2: arquivo novo/alterado na pasta do save.
-        let fp = fingerprint(&self.game_folder, self.include.as_deref());
+        // Buffers reaproveitados: enche o scratch, compara e troca
+        // os mapas, sem alocar mapa novo a cada poll.
+        let (mut scratch, mut stack) = {
+            let mut st = self.state.lock().unwrap();
+            (
+                std::mem::take(&mut st.scratch_fp),
+                std::mem::take(&mut st.scratch_stack),
+            )
+        };
+        fingerprint_into(
+            &self.game_folder,
+            self.include.as_deref(),
+            &mut scratch,
+            &mut stack,
+        );
         let mut st = self.state.lock().unwrap();
-        if fp != st.last_fp {
+        st.scratch_stack = stack;
+        if scratch != st.last_fp {
             if st.changed_since.is_none() {
                 (self.log)("[reconciler] mudança na pasta do save — a aguardar estabilizar");
                 st.changed_since = Some(now);
             }
-            st.last_fp = fp;
+            std::mem::swap(&mut st.last_fp, &mut scratch);
+            st.scratch_fp = scratch;
             return;
         }
+        st.scratch_fp = scratch;
         if let Some(since) = st.changed_since {
             if now.duration_since(since) >= self.debounce_s {
                 drop(st);
@@ -404,7 +464,7 @@ impl Reconciler {
             .spawn(move || {
                 (this.log)("[reconciler] ativo: vigia pasta do save + reconcilia com o store");
                 loop {
-                    if *this.stop.lock().unwrap() {
+                    if *this.stop.0.lock().unwrap() {
                         break;
                     }
                     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -418,12 +478,11 @@ impl Reconciler {
                             serde_json::json!({"message": format!("{e:?}")}),
                         );
                     }
-                    let deadline = std::time::Instant::now() + this.poll_s;
-                    loop {
-                        if *this.stop.lock().unwrap() || std::time::Instant::now() >= deadline {
-                            break;
-                        }
-                        std::thread::sleep(Duration::from_millis(100));
+                    // Condvar com prazo (otimização 2): mesmo poll,
+                    // sem acordar de 100 em 100 ms; stop na hora.
+                    let guard = this.stop.0.lock().unwrap();
+                    if !*guard {
+                        let _ = this.stop.1.wait_timeout(guard, this.poll_s);
                     }
                 }
             })
@@ -431,7 +490,8 @@ impl Reconciler {
     }
 
     pub fn stop(&self) {
-        *self.stop.lock().unwrap() = true;
+        *self.stop.0.lock().unwrap() = true;
+        self.stop.1.notify_all();
     }
 }
 
@@ -452,6 +512,29 @@ mod tests {
         std::fs::write(&f, b"v2-maior").unwrap();
         let fp2 = fingerprint(dir.path(), None);
         assert_ne!(fp1, fp2);
+    }
+
+    #[test]
+    fn fingerprint_reaproveitado_equivale_ao_novo() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("sub")).unwrap();
+        for i in 0..41 {
+            std::fs::write(dir.path().join(format!("f{i}.sav")), b"x").unwrap();
+        }
+        std::fs::write(dir.path().join("sub/a.sav"), b"y").unwrap();
+        let mut mapa = HashMap::new();
+        let mut pilha = Vec::new();
+        fingerprint_into(dir.path(), None, &mut mapa, &mut pilha);
+        assert_eq!(mapa, fingerprint(dir.path(), None));
+        assert_eq!(mapa.len(), 42);
+        // Remoção e include, com os mesmos buffers.
+        std::fs::remove_file(dir.path().join("f0.sav")).unwrap();
+        fingerprint_into(dir.path(), None, &mut mapa, &mut pilha);
+        assert_eq!(mapa.len(), 41);
+        assert!(!mapa.contains_key("f0.sav"));
+        let include = vec!["*.sav".to_string()];
+        fingerprint_into(dir.path(), Some(&include), &mut mapa, &mut pilha);
+        assert_eq!(mapa, fingerprint(dir.path(), Some(&include)));
     }
 
     #[test]

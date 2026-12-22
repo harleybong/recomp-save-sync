@@ -17,7 +17,7 @@
 //! `"daily_sync_pending"` e o sync dispara sozinho na próxima
 //! descoberta bem-sucedida do celular (gatilho 3).
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 use chrono::{Local, NaiveDateTime, Timelike};
@@ -83,7 +83,7 @@ pub trait DailyApp: Send + Sync {
 pub struct DailySyncScheduler {
     pub check_interval: Duration,
     pub log: LogFn,
-    stop: Arc<Mutex<bool>>,
+    stop: Arc<(Mutex<bool>, Condvar)>,
 }
 
 impl DailySyncScheduler {
@@ -91,7 +91,7 @@ impl DailySyncScheduler {
         Arc::new(DailySyncScheduler {
             check_interval,
             log,
-            stop: Arc::new(Mutex::new(false)),
+            stop: Arc::new((Mutex::new(false), Condvar::new())),
         })
     }
 
@@ -114,7 +114,7 @@ impl DailySyncScheduler {
             .spawn(move || {
                 (this.log)("[sync diário] ativo: sync todos os dias às 06:00 (hora local do PC)");
                 loop {
-                    if *this.stop.lock().unwrap() {
+                    if *this.stop.0.lock().unwrap() {
                         break;
                     }
                     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -123,12 +123,11 @@ impl DailySyncScheduler {
                     if let Err(e) = r {
                         (this.log)(&format!("[sync diário] erro: {e:?}"));
                     }
-                    let deadline = std::time::Instant::now() + this.check_interval;
-                    loop {
-                        if *this.stop.lock().unwrap() || std::time::Instant::now() >= deadline {
-                            break;
-                        }
-                        std::thread::sleep(Duration::from_millis(200));
+                    // Condvar com prazo (otimização 2): mesmo
+                    // intervalo, sem acordar de 200 em 200 ms.
+                    let guard = this.stop.0.lock().unwrap();
+                    if !*guard {
+                        let _ = this.stop.1.wait_timeout(guard, this.check_interval);
                     }
                 }
             })
@@ -136,7 +135,8 @@ impl DailySyncScheduler {
     }
 
     pub fn stop(&self) {
-        *self.stop.lock().unwrap() = true;
+        *self.stop.0.lock().unwrap() = true;
+        self.stop.1.notify_all();
     }
 }
 

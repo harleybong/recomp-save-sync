@@ -4,7 +4,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/bg"
+    android:background="?attr/appBg"
     android:orientation="vertical"
     android:padding="20dp">
 
@@ -12,7 +12,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text="@string/choose_title"
-        android:textColor="@color/text"
+        android:textColor="?attr/appText"
         android:textSize="20sp"
         android:textStyle="bold" />
 
@@ -21,7 +21,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"
         android:text="@string/choose_subtitle"
-        android:textColor="@color/secondary"
+        android:textColor="?attr/appSecondary"
         android:textSize="14sp" />
 
     <EditText
@@ -33,8 +33,8 @@
         android:hint="@string/choose_search_hint"
         android:inputType="text"
         android:padding="12dp"
-        android:textColor="@color/text"
-        android:textColorHint="@color/muted" />
+        android:textColor="?attr/appText"
+        android:textColorHint="?attr/appMuted" />
 
     <TextView
         android:id="@+id/tvStatus"
@@ -42,7 +42,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="10dp"
         android:text="@string/choose_loading"
-        android:textColor="@color/secondary"
+        android:textColor="?attr/appSecondary"
         android:textSize="13sp" />
 
     <androidx.recyclerview.widget.RecyclerView
@@ -57,7 +57,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
-        android:textColor="@color/secondary"
+        android:textColor="?attr/appSecondary"
         android:textSize="12sp" />
 
     <Button
@@ -67,7 +67,7 @@
         android:layout_marginTop="12dp"
         android:background="@drawable/btn_outline"
         android:text="@string/choose_refresh"
-        android:textColor="@color/accent"
+        android:textColor="?attr/appAccent"
         android:textSize="14sp" />
 
 </LinearLayout>

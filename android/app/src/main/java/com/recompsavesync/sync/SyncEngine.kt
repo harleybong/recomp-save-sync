@@ -1,5 +1,6 @@
 package com.recompsavesync.sync
 
+import com.recompsavesync.R
 import com.recompsavesync.shizuku.ShizukuShell
 import org.json.JSONArray
 import org.json.JSONObject
@@ -123,6 +124,8 @@ class SyncEngine(
     /** Hash SHA-256 de um arquivo local (lido via Shizuku); `null`
      *  se não der para ler. Usado só na segunda fase do plano. */
     private fun sha256Of(rel: String): String? {
+        // Otimizacao 12: hash no shell; fallback leitura atual.
+        ShizukuShell.sha256File("${game.androidSavePath}/$rel")?.let { return it }
         val data = ShizukuShell.readFileBase64("${game.androidSavePath}/$rel") ?: return null
         return sha256(data)
     }
@@ -134,7 +137,7 @@ class SyncEngine(
      *  chamadores registavam "sincronizado" com o `lastDirection`
      *  antigo. */
     private fun planFailed(): Nothing {
-        val msg = "Falha ao calcular o plano (Rust) — ver Registro."
+        val msg = AppStrings.get(R.string.sync_engine_plan_failed)
         log(msg)
         throw IOException(msg)
     }
@@ -174,8 +177,7 @@ class SyncEngine(
      *  carregar ou plano `null`) — os chamadores marcam erro. */
     fun sync(): String {
         if (!RustCore.available) {
-            val msg = "Núcleo Rust indisponível " +
-                "(librecompsavesync.so não carregou) — ver Registro."
+            val msg = AppStrings.get(R.string.sync_engine_rust_unavailable)
             log(msg)
             throw IOException(msg)
         }
@@ -266,8 +268,7 @@ class SyncEngine(
      */
     fun syncForced(source: String): String {
         if (!RustCore.available) {
-            val msg = "Núcleo Rust indisponível " +
-                "(librecompsavesync.so não carregou) — ver Registro."
+            val msg = AppStrings.get(R.string.sync_engine_rust_unavailable)
             log(msg)
             throw IOException(msg)
         }
@@ -280,21 +281,16 @@ class SyncEngine(
             // agora é erro explícito, sem marcar o sync como feito.
             log("a listar os saves em ${game.androidSavePath} (Shizuku)…")
             if (!ShizukuShell.folderExists(game.androidSavePath)) {
-                throw java.io.IOException(
-                    "Pasta não existe no celular: "
-                    + "${game.androidSavePath} — confira o caminho "
-                    + "do save nas configurações do jogo.")
+                throw java.io.IOException(AppStrings.get(
+                    R.string.sync_engine_folder_missing, game.androidSavePath))
             }
             val local = ShizukuShell.listFiles(game.androidSavePath)
             val plan = rustPlanInitialSync(localManifestJson(local), "[]", "android")
                 ?: planFailed()
             log("encontrados ${plan.actions.size} arquivo(s) no celular.")
             if (plan.actions.isEmpty()) {
-                throw java.io.IOException(
-                    "Nenhum save encontrado no celular em "
-                    + "${game.androidSavePath} — o save está no PC? "
-                    + "Escolha 'Começar pelo PC' ou jogue uma vez no "
-                    + "celular primeiro.")
+                throw java.io.IOException(AppStrings.get(
+                    R.string.sync_engine_no_save_phone, game.androidSavePath))
             }
             val sizes = local.associate { it.first to it.second }
             for (action in plan.actions) {

@@ -3,7 +3,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/bg"
+    android:background="?attr/appBg"
     android:orientation="vertical">
 
 <ScrollView
@@ -22,7 +22,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/log_title"
-            android:textColor="@color/text"
+            android:textColor="?attr/appText"
             android:textSize="22sp"
             android:textStyle="bold" />
 
@@ -39,7 +39,7 @@
                 android:id="@+id/tvLog"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:textColor="@color/secondary"
+                android:textColor="?attr/appSecondary"
                 android:textIsSelectable="true"
                 android:textSize="13sp" />
         </LinearLayout>
@@ -51,7 +51,7 @@
             android:layout_marginTop="20dp"
             android:background="@drawable/btn_primary"
             android:text="@string/share_log"
-            android:textColor="@color/accent_fg"
+            android:textColor="?attr/appOnAccent"
             android:textSize="14sp"
             android:textStyle="bold" />
 
@@ -62,7 +62,7 @@
             android:layout_marginTop="8dp"
             android:background="@android:color/transparent"
             android:text="@string/clear_crash"
-            android:textColor="@color/accent"
+            android:textColor="?attr/appAccent"
             android:textSize="13sp" />
 
         <!-- Apoie o projeto (1.1.10): no fim da tela. -->
@@ -70,12 +70,4 @@
     </LinearLayout>
 </ScrollView>
 
-    <!-- Barra de navegação fixa embaixo (1.1.11). -->
-    <include
-        layout="@layout/bottom_nav"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginStart="16dp"
-        android:layout_marginEnd="16dp"
-        android:layout_marginBottom="16dp" />
 </LinearLayout>

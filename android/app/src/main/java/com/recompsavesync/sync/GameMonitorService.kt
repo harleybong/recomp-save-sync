@@ -11,7 +11,11 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import androidx.core.app.NotificationCompat
+import com.recompsavesync.R
 import com.recompsavesync.shizuku.ShizukuShell
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
 import com.recompsavesync.ui.MainActivity
 
 /** Serviço em primeiro plano — os 3 gatilhos de sync (correção do Harley,
@@ -75,6 +79,13 @@ import com.recompsavesync.ui.MainActivity
 class GameMonitorService : Service() {
 
     private val handler = Handler(Looper.getMainLooper())
+    // Poll fora da thread principal (otimizacao 15): uma thread so,
+    // estado por jogo serializado nela; disparo de sync mantem as
+    // travas atuais.
+    private val pollExecutor: ScheduledExecutorService =
+        Executors.newSingleThreadScheduledExecutor { r ->
+            Thread(r, "recomp-poll").apply { isDaemon = true }
+        }
     private var lastSyncMs = 0L
     private var lastDiscoverySyncMs = 0L
     /** Backoff da descoberta (1.0.1): intervalo atual entre
@@ -138,7 +149,7 @@ class GameMonitorService : Service() {
                 quietPolls++
                 minOf(POLL_MS * (1L shl minOf(quietPolls, 2)), MAX_POLL_MS)
             }
-            handler.postDelayed(this, delay)
+            pollExecutor.schedule(this, delay, TimeUnit.MILLISECONDS)
         }
     }
 
@@ -165,8 +176,8 @@ class GameMonitorService : Service() {
                 createChannel()
                 startForeground(NOTIF_ID,
                     notification(if (DiscoveryScheduler.isManualOnlyMode(this))
-                        "Só sincronização manual."
-                    else "Só o PC dispara o sync."))
+                        LocaleHelper.wrap(this).getString(R.string.notif_manual_only)
+                    else LocaleHelper.wrap(this).getString(R.string.notif_pc_triggers)))
             } catch (_: Exception) {
             }
             stopSelf()
@@ -178,7 +189,7 @@ class GameMonitorService : Service() {
         // na 0.1.0, um erro aqui matava o app antes da UI aparecer.
         try {
             createChannel()
-            startForeground(NOTIF_ID, notification("Vigiando seus jogos…"))
+            startForeground(NOTIF_ID, notification(LocaleHelper.wrap(this).getString(R.string.notif_watching)))
         } catch (e: Exception) {
             try {
                 LogStore.log("Serviço em 2º plano falhou ao iniciar: ${e.message}")
@@ -225,7 +236,7 @@ class GameMonitorService : Service() {
         // O bind do Shizuku regista cada passo no Registro (ver
         // ShizukuShell.logger) — tal como na MainActivity.
         ShizukuShell.logger = { LogStore.log(it) }
-        handler.post(poll)
+        pollExecutor.execute(poll)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -235,6 +246,7 @@ class GameMonitorService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        pollExecutor.shutdownNow()
         handler.removeCallbacks(poll)
         ShizukuShell.shutdown()
         super.onDestroy()
@@ -264,7 +276,7 @@ class GameMonitorService : Service() {
             null
         }
         val builder = NotificationCompat.Builder(this, CHANNEL)
-            .setContentTitle("Save Sync — Jogos Recompilados")
+            .setContentTitle(LocaleHelper.wrap(this).getString(R.string.notif_title))
             .setContentText(text)
             .setSmallIcon(android.R.drawable.ic_menu_save)
             .setOngoing(true)
@@ -280,7 +292,7 @@ class GameMonitorService : Service() {
         try {
             getSystemService(NotificationManager::class.java)
                 ?.notify(NOTIF_ID,
-                    notification("Pausado — fora da Wi-Fi permitida. Toque para abrir."))
+                    notification(LocaleHelper.wrap(this).getString(R.string.notif_paused_wifi)))
         } catch (_: Exception) {
         }
     }
@@ -291,7 +303,7 @@ class GameMonitorService : Service() {
         wifiPausedNotified = false
         try {
             getSystemService(NotificationManager::class.java)
-                ?.notify(NOTIF_ID, notification("Vigiando seus jogos…"))
+                ?.notify(NOTIF_ID, notification(LocaleHelper.wrap(this).getString(R.string.notif_watching)))
         } catch (_: Exception) {
         }
     }
@@ -299,14 +311,14 @@ class GameMonitorService : Service() {
     private fun games(): List<GameProfile> =
         GameProfiles.enabled(MainActivity.prefs(this))
 
-    private fun foregroundPackage(): String? {
+    private fun foregroundPackage(only: Set<String>? = null): String? {
         // Pacote em primeiro plano AGORA: último evento
         // MOVE_TO_FOREGROUND / MOVE_TO_BACKGROUND nos últimos 5 min.
         // (Antes: maior lastTimeUsed em 60 s — o jogo continuava
         // "em primeiro plano" até 60 s depois de fechado, e o sync
         // ficava adiado sem motivo. Ver MainActivity.isGameForeground.)
         // Leveza (1.1.0): lógica partilhada em ForegroundCheck.
-        return ForegroundCheck.foregroundPackages(this).firstOrNull()
+        return ForegroundCheck.foregroundPackages(this, only).firstOrNull()
     }
 
     /** Wi-Fi permitida? Regista a transição (uma linha ao bloquear
@@ -363,7 +375,18 @@ class GameMonitorService : Service() {
         val enabled = games()
         if (enabled.isEmpty()) return
         val now = System.currentTimeMillis()
-        val top = try { foregroundPackage() } catch (_: Exception) { null }
+        val top = try {
+            foregroundPackage(enabled.map { it.androidPackage }.toSet())
+        } catch (_: Exception) { null }
+        // stat em lote (otimizacao 14): um comando para todos os
+        // jogos que vao passar pelo gatilho de arquivo alterado.
+        val batchSnapshots: Map<String, List<Triple<String, Long, Long>>> =
+            if (ShizukuShell.isRunning() && ShizukuShell.hasPermission()) {
+                try {
+                    ShizukuShell.listFilesBatch(
+                        enabled.map { it.androidSavePath }.filter { it.isNotBlank() })
+                } catch (_: Exception) { emptyMap() }
+            } else emptyMap()
 
         for (game in enabled) {
             // Sync inicial por fazer: os gatilhos automáticos não
@@ -378,7 +401,7 @@ class GameMonitorService : Service() {
             val initial = InitialSync.localStatus(this, game.gameId)
             if (initial.state == InitialSync.PENDING) {
                 if (now - (lastMarkerRefreshMs[game.gameId] ?: 0L) > 60_000L
-                    && wifiAllowed()
+                    && wifiOk
                 ) {
                     lastMarkerRefreshMs[game.gameId] = now
                     Thread {
@@ -408,7 +431,7 @@ class GameMonitorService : Service() {
                 // Fora da Wi-Fi permitida, nem o envio inicial sai
                 // (o triggerSync também recusa, mas sem esta guarda
                 // o Registro dizia "a enviar" sem enviar nada).
-                if (!wifiAllowed()) continue
+                if (!wifiOk) continue
                 // Trava partilhada (0.1.6): se o sync manual já está
                 // a correr, o serviço não arranca outro por cima nem
                 // repõe o estado "syncing".
@@ -430,10 +453,10 @@ class GameMonitorService : Service() {
                 // Gatilho 1 — jogo FECHOU.
                 checkActive = true
                 foregroundByGame[game.gameId] = false
-                handler.postDelayed({ triggerSync(game, "jogo fechou") }, 5_000)
+                pollExecutor.schedule({ triggerSync(game, "jogo fechou") }, 5, TimeUnit.SECONDS)
             } else if (!isForeground) {
                 // Gatilho 2 — arquivo novo/alterado na pasta do save.
-                checkSaveChanged(game, now)
+                checkSaveChanged(game, now, batchSnapshots[game.androidSavePath])
             }
         }
 
@@ -444,7 +467,7 @@ class GameMonitorService : Service() {
         // Wi-Fi permitida nem o broadcast sai.
         if (now - lastDiscoverySyncMs > discoveryIntervalMs) {
             lastDiscoverySyncMs = now
-            if (!wifiAllowed()) return
+            if (!wifiOk) return
             checkActive = true
             Thread {
                 try {
@@ -487,7 +510,10 @@ class GameMonitorService : Service() {
         }
     }
 
-    private fun checkSaveChanged(game: GameProfile, now: Long) {
+    private fun checkSaveChanged(
+        game: GameProfile, now: Long,
+        batch: List<Triple<String, Long, Long>>? = null,
+    ) {
         // Sync inicial por fazer (ou à espera do PC): não vigiar
         // mudanças para sincronizar — o primeiro sync tem origem
         // escolhida e é feito pelo triggerSync, não por aqui.
@@ -497,7 +523,7 @@ class GameMonitorService : Service() {
         ) return
         if (!ShizukuShell.isRunning() || !ShizukuShell.hasPermission()) return
         val snapshot = try {
-            ShizukuShell.listFiles(game.androidSavePath)
+            (batch ?: ShizukuShell.listFiles(game.androidSavePath))
                 .associate { it.first to (it.second to it.third) }
         } catch (_: Exception) {
             return
@@ -566,7 +592,7 @@ class GameMonitorService : Service() {
                     ?: InitialSync.localStatus(this, game.gameId)
                 if (initial.state == InitialSync.PENDING) {
                     GameSyncState.setStatus(this, game.gameId, "never",
-                        "Escolha a origem do primeiro sync.")
+                        messageCode = "choose_initial")
                     LogStore.log("${game.name}: sync automático adiado — "
                         + "falta escolher a origem do primeiro sync.")
                     return@Thread
@@ -577,25 +603,27 @@ class GameMonitorService : Service() {
                     // A origem é o PC: este lado espera o PC fazer o
                     // primeiro sync (o marcador fica "done" depois).
                     GameSyncState.setStatus(this, game.gameId, "never",
-                        "Aguardando o PC fazer o primeiro sync.")
+                        messageCode = "awaiting_pc")
                     return@Thread
                 }
-                val top = try { foregroundPackage() } catch (_: Exception) { null }
-                if (games().any { it.androidPackage == top }) {
+                val top = try {
+                    foregroundPackage(allGames.map { it.androidPackage }.toSet())
+                } catch (_: Exception) { null }
+                if (allGames.any { it.androidPackage == top }) {
                     GameSyncState.setStatus(this, game.gameId, "open",
-                        "O jogo está aberto — o sync espera ele fechar.")
+                        messageCode = "game_open")
                     return@Thread
                 }
                 val client = SyncClient(host, 8765, token)
                 if (!client.ping()) {
                     GameSyncState.setStatus(this, game.gameId, "error",
-                        "PC sem resposta.")
+                        messageCode = "pc_no_answer")
                     return@Thread
                 }
                 val top2 = try { foregroundPackage() } catch (_: Exception) { null }
-                if (games().any { it.androidPackage == top2 }) {
+                if (allGames.any { it.androidPackage == top2 }) {
                     GameSyncState.setStatus(this, game.gameId, "open",
-                        "O jogo está aberto — o sync espera ele fechar.")
+                        messageCode = "game_open")
                     return@Thread
                 }
                 val engine = SyncEngine(game, client) { LogStore.log(it) }
@@ -616,12 +644,12 @@ class GameMonitorService : Service() {
                 LogStore.log("${game.name}: sync automático ($why) concluído.")
                 try {
                     val nm = getSystemService(NotificationManager::class.java)
-                    nm?.notify(NOTIF_ID, notification("${game.name} sincronizado."))
+                    nm?.notify(NOTIF_ID, notification(LocaleHelper.wrap(this).getString(R.string.notif_game_synced, game.name)))
                 } catch (_: Exception) {
                 }
             } catch (e: Exception) {
                 GameSyncState.setStatus(this, game.gameId, "error",
-                    "Não foi possível sincronizar.")
+                    messageCode = "sync_failed")
                 LogStore.log("${game.name}: erro no sync automático: ${e.message}")
             } finally {
                 // Sem isto a trava ficava presa para sempre se o sync

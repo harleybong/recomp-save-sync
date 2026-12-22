@@ -1,91 +1,39 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Cartão de um jogo (1.1.7): capa à esquerda, nome, último sync
-     e pílula de estado — no estilo do mockup aprovado. Só o
-     essencial: estado, nome, último sync, botão Sync Now. Ações
-     secundárias no menu ⋮. Sem capa (jogo sem arte no catálogo),
-     mostra a inicial do nome no lugar da imagem. -->
+<!-- Cartao de jogo da previa aprovada: capa grande arredondada,
+     nome completo, descricao curta e selo de estado. O cartao
+     selecionado ganha contorno de 2dp no acento (codigo). -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_marginBottom="12dp"
-    android:background="@drawable/card_background"
+    android:background="@drawable/game_card_background"
+    android:clickable="true"
+    android:focusable="true"
     android:orientation="vertical"
-    android:padding="16dp">
+    android:padding="14dp">
 
-    <LinearLayout
+    <FrameLayout
+        android:id="@+id/coverFrame"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
-
-        <!-- Capa (1.1.7): arte do Recompa (SteamGridDB) via Coil;
-             sem capa, a inicial do jogo. -->
-        <FrameLayout
-            android:id="@+id/coverFrame"
-            android:layout_width="72dp"
-            android:layout_height="72dp"
-            android:background="@drawable/card_background">
-
-            <TextView
-                android:id="@+id/tvInitial"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:gravity="center"
-                android:textColor="@color/accent"
-                android:textSize="28sp"
-                android:textStyle="bold" />
-
-            <ImageView
-                android:id="@+id/ivCover"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:contentDescription="@string/cover_desc"
-                android:scaleType="centerCrop"
-                android:visibility="gone" />
-        </FrameLayout>
-
-        <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="12dp"
-            android:layout_weight="1"
-            android:orientation="vertical">
-
-            <TextView
-                android:id="@+id/tvName"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:textColor="@color/text"
-                android:textSize="17sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/tvLastSync"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:textColor="@color/secondary"
-                android:textSize="13sp" />
-
-            <TextView
-                android:id="@+id/tvNote"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:textColor="@color/warn"
-                android:textSize="13sp"
-                android:visibility="gone" />
-        </LinearLayout>
-
-        <ImageButton
-            android:id="@+id/btnMenu"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/menu_game"
-            android:src="@android:drawable/ic_menu_more"
-            android:tint="@color/secondary" />
-    </LinearLayout>
+        android:layout_height="86dp"
+        android:background="@drawable/cover_gradient">
+        <TextView
+            android:id="@+id/tvInitial"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:importantForAccessibility="no"
+            android:textColor="#FFFFFF"
+            android:textSize="34sp"
+            android:textStyle="bold" />
+        <ImageView
+            android:id="@+id/ivCover"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:contentDescription="@string/cover_desc"
+            android:scaleType="centerCrop"
+            android:visibility="gone" />
+    </FrameLayout>
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -93,48 +41,75 @@
         android:layout_marginTop="12dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
-
-        <View
-            android:id="@+id/dotStatus"
-            android:layout_width="10dp"
-            android:layout_height="10dp"
-            android:background="@drawable/dot"
-            android:backgroundTint="@color/muted" />
-
         <TextView
-            android:id="@+id/tvStatus"
+            android:id="@+id/tvName"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:textColor="?attr/appText"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+        <ImageButton
+            android:id="@+id/btnMenu"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/menu_game"
+            android:src="@android:drawable/ic_menu_more"
+            android:tint="?attr/appSecondary" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/tvLastSync"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="3dp"
+        android:textColor="?attr/appSecondary"
+        android:textSize="13sp" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+        <TextView
+            android:id="@+id/tvSeal"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:background="@drawable/status_pill"
+            android:background="@drawable/pill_ok_soft"
             android:paddingStart="10dp"
             android:paddingTop="4dp"
             android:paddingEnd="10dp"
             android:paddingBottom="4dp"
-            android:textColor="@color/muted"
-            android:textSize="13sp"
+            android:text="@string/seal_ok"
+            android:textColor="?attr/appOk"
+            android:textSize="12sp"
             android:textStyle="bold" />
+        <TextView
+            android:id="@+id/tvStatus"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:layout_weight="1"
+            android:textColor="?attr/appSecondary"
+            android:textSize="12sp" />
     </LinearLayout>
 
-    <!-- Compatibilidade do save PC ↔ Android (1.0): vem da base de
-         dados de recomps (RecompDatabase) pelo gameId. -->
+    <TextView
+        android:id="@+id/tvNote"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:textColor="?attr/appWarn"
+        android:textSize="13sp"
+        android:visibility="gone" />
+
     <TextView
         android:id="@+id/tvCompat"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:textColor="@color/secondary"
+        android:layout_marginTop="6dp"
+        android:textColor="?attr/appSecondary"
         android:textSize="12sp" />
-
-    <Button
-        android:id="@+id/btnSync"
-        android:layout_width="match_parent"
-        android:layout_height="48dp"
-        android:layout_marginTop="14dp"
-        android:background="@drawable/btn_primary"
-        android:text="@string/btn_sync_now"
-        android:textColor="@color/accent_fg"
-        android:textSize="14sp"
-        android:textStyle="bold" />
-
 </LinearLayout>

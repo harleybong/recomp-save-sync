@@ -12,7 +12,6 @@ import android.widget.RadioGroup
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.recompsavesync.BuildConfig
 import com.recompsavesync.R
@@ -25,45 +24,45 @@ import com.recompsavesync.sync.LogStore
 import com.recompsavesync.sync.ThemeHelper
 import com.recompsavesync.sync.UpdateChecker
 
-/** Configurações (1.1.0) — idioma, tema, atualizações e recuperação.
+/** Configurações (1.1.0) - idioma, tema, atualizações e recuperação.
  *
  *  Idioma: segue o sistema por padrão; a troca aplica-se ao
  *  recriar a tela (o locale é aplicado em attachBaseContext).
- *  Tema: escuro por padrão (ver ThemeHelper).
+ *  Tema: Claro por padrão, Escuro e OLED (ver ThemeHelper).
  *  Atualizações: verificação manual nas releases do GitHub; o
- *  download abre o instalador do sistema — sem root não há
+ *  download abre o instalador do sistema - sem root não há
  *  instalação silenciosa.
  *  Recuperação: orientação para desativar a otimização de bateria,
  *  sem a qual o Android pode atrasar (ou impedir) o reinício do
  *  monitoramento depois de o sistema matar o app.
  *  Só o PC dispara (1.1.3): desliga o monitoramento contínuo e o
- *  celular só visita o PC no intervalo escolhido — economia de
+ *  celular só visita o PC no intervalo escolhido - economia de
  *  bateria; o sync ao fechar um jogo no celular passa a levar até
  *  esse intervalo.
  */
-class SettingsActivity : AppCompatActivity() {
+class SettingsActivity : BaseActivity() {
+    override val navDest: NavDest = NavDest.OPTIONS
 
     private lateinit var tvUpdateStatus: TextView
     private lateinit var tvBatteryOpt: TextView
 
-    override fun attachBaseContext(newBase: Context) {
-        super.attachBaseContext(LocaleHelper.wrap(newBase))
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_settings)
         // Barra flutuante (1.1.7): Configurações é a aba ativa aqui.
-        BottomNav.bind(this, BottomNav.Tab.SETTINGS)
         SupportSection.bind(this)
         // Apoie o projeto (1.1.10): seção no fim da tela.
 
         tvUpdateStatus = findViewById(R.id.tvUpdateStatus)
+        savedInstanceState?.getString("update_status")?.let {
+            tvUpdateStatus.text = it
+        }
         tvBatteryOpt = findViewById(R.id.tvBatteryOpt)
         findViewById<TextView>(R.id.tvVersion).text =
             getString(R.string.update_current, BuildConfig.VERSION_NAME)
 
-        // Idioma — o ouvinte só é ligado DEPOIS do estado inicial,
+        // Idioma - o ouvinte só é ligado DEPOIS do estado inicial,
         // para o setChecked não disparar uma troca.
         val rgLanguage = findViewById<RadioGroup>(R.id.rgLanguage)
         when (LocaleHelper.current(this)) {
@@ -86,26 +85,50 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
 
-        // Tema — o AppCompatDelegate recria a tela sozinho.
+        // Tema - o AppCompatDelegate recria a tela sozinho.
         val rgTheme = findViewById<RadioGroup>(R.id.rgTheme)
         when (ThemeHelper.current(this)) {
-            ThemeHelper.THEME_LIGHT -> rgTheme.check(R.id.rbThemeLight)
-            ThemeHelper.THEME_SYSTEM -> rgTheme.check(R.id.rbThemeSystem)
-            else -> rgTheme.check(R.id.rbThemeDark)
+            ThemeHelper.THEME_DARK -> rgTheme.check(R.id.rbThemeDark)
+            ThemeHelper.THEME_OLED -> rgTheme.check(R.id.rbThemeOled)
+            else -> rgTheme.check(R.id.rbThemeLight)
         }
         rgTheme.setOnCheckedChangeListener { _, checkedId ->
             val mode = when (checkedId) {
-                R.id.rbThemeLight -> ThemeHelper.THEME_LIGHT
-                R.id.rbThemeSystem -> ThemeHelper.THEME_SYSTEM
-                else -> ThemeHelper.THEME_DARK
+                R.id.rbThemeDark -> ThemeHelper.THEME_DARK
+                R.id.rbThemeOled -> ThemeHelper.THEME_OLED
+                else -> ThemeHelper.THEME_LIGHT
             }
             if (mode != ThemeHelper.current(this)) {
                 ThemeHelper.set(this, mode)
                 LogStore.log("Tema alterado para: $mode")
+                recreate()
             }
         }
 
-        // Só o PC dispara o sync (1.1.3) — modo de economia de
+        // Sync diario das 06:00: veio da home na 3.0 normal para a
+        // home ficar identica a previa. Estado lido antes do ouvinte.
+        val swDailySync = findViewById<Switch>(R.id.swDailySync)
+        val tvLastDailySync = findViewById<TextView>(R.id.tvLastDailySync)
+        fun refreshLastDailySync() {
+            val last = MainActivity.prefs(this)
+                .getLong(DailySyncScheduler.KEY_LAST_DAILY_SYNC, 0L)
+            tvLastDailySync.text = if (last > 0L) {
+                val whenText = java.text.SimpleDateFormat(
+                    "dd/MM/yyyy HH:mm", java.util.Locale.getDefault())
+                    .format(java.util.Date(last))
+                getString(R.string.last_daily_sync, whenText)
+            } else {
+                getString(R.string.last_daily_sync_never)
+            }
+        }
+        swDailySync.isChecked = DailySyncScheduler.isEnabled(this)
+        refreshLastDailySync()
+        swDailySync.setOnCheckedChangeListener { _, checked ->
+            DailySyncScheduler.setEnabled(this, checked)
+            refreshLastDailySync()
+        }
+
+        // Só o PC dispara o sync (1.1.3) - modo de economia de
         // bateria: desliga o monitoramento contínuo e o celular só
         // visita o PC de tempos em tempos (DiscoveryWorker). A troca
         // aplica-se logo: ao ligar, o serviço para e a visita é
@@ -115,7 +138,7 @@ class SettingsActivity : AppCompatActivity() {
         val rgCheckin = findViewById<RadioGroup>(R.id.rgCheckin)
         swPcTrigger.isChecked = DiscoveryScheduler.isPcTriggerMode(this)
         // Com o modo só manual ligado, o modo só-PC e o intervalo
-        // da visita ficam desativados — nada roda em 2º plano.
+        // da visita ficam desativados - nada roda em 2º plano.
         swPcTrigger.isEnabled = !DiscoveryScheduler.isManualOnlyMode(this)
         rgCheckin.check(
             checkinRadioId(DiscoveryScheduler.checkinIntervalMin(this)))
@@ -160,7 +183,7 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
 
-        // Só sincronizar manualmente (1.1.9) — o app nunca roda em
+        // Só sincronizar manualmente (1.1.9) - o app nunca roda em
         // 2º plano: sem monitoramento, sem visita ao PC e sem sync
         // diário. O sync só acontece ao tocar em Sincronizar com o
         // app aberto. A troca aplica-se logo: ao ligar, o serviço
@@ -211,6 +234,13 @@ class SettingsActivity : AppCompatActivity() {
         refreshBatteryOpt()
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (::tvUpdateStatus.isInitialized) {
+            outState.putString("update_status", tvUpdateStatus.text.toString())
+        }
+    }
+
     /** Botão do intervalo da visita ao PC para um dado valor. */
     private fun checkinRadioId(minutes: Long): Int = when (minutes) {
         30L -> R.id.rbCheckin30
@@ -221,7 +251,7 @@ class SettingsActivity : AppCompatActivity() {
         else -> R.id.rbCheckin15
     }
 
-    /** Ativa/desativa os botões do intervalo — só fazem sentido com
+    /** Ativa/desativa os botões do intervalo - só fazem sentido com
      *  o modo só-PC ligado. (O RadioGroup não propaga o enabled aos
      *  filhos, por isso o ciclo.) */
     private fun setCheckinEnabled(rg: RadioGroup, enabled: Boolean) {
@@ -245,7 +275,7 @@ class SettingsActivity : AppCompatActivity() {
         false
     }
 
-    /** Pede ao sistema para tirar o app da otimização de bateria —
+    /** Pede ao sistema para tirar o app da otimização de bateria -
      *  é o utilizador que aceita no diálogo do sistema. */
     private fun requestBatteryExemption() {
         try {
@@ -305,13 +335,25 @@ class SettingsActivity : AppCompatActivity() {
         }
         tvUpdateStatus.text = getString(R.string.update_downloading)
         Thread {
-            val apk = UpdateChecker.downloadApk(this, release)
+            val apk = UpdateChecker.downloadApk(this, release) { pct ->
+                runOnUiThread {
+                    tvUpdateStatus.text =
+                        getString(R.string.update_downloading_progress, pct)
+                }
+            }
             runOnUiThread {
                 when {
                     apk == null -> {
                         tvUpdateStatus.text =
                             getString(R.string.update_download_failed)
                         LogStore.log("Atualização: falha ao baixar o APK.")
+                        androidx.appcompat.app.AlertDialog.Builder(this)
+                            .setMessage(R.string.update_download_failed)
+                            .setPositiveButton(R.string.update_retry) { _, _ ->
+                                downloadAndInstall(release)
+                            }
+                            .setNegativeButton(R.string.btn_cancel, null)
+                            .show()
                     }
                     else -> {
                         if (!ApkInstaller.installApk(this, apk)) {

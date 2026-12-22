@@ -3,7 +3,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/bg"
+    android:background="?attr/appBg"
     android:orientation="vertical">
 
 <ScrollView
@@ -22,7 +22,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/connection_title"
-            android:textColor="@color/text"
+            android:textColor="?attr/appText"
             android:textSize="22sp"
             android:textStyle="bold" />
 
@@ -31,7 +31,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:text="@string/connection_subtitle"
-            android:textColor="@color/secondary"
+            android:textColor="?attr/appSecondary"
             android:textSize="14sp" />
 
         <TextView
@@ -39,7 +39,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="24dp"
             android:text="@string/label_pc_ip"
-            android:textColor="@color/text"
+            android:textColor="?attr/appText"
             android:textSize="14sp"
             android:textStyle="bold" />
 
@@ -52,15 +52,15 @@
             android:hint="@string/hint_pc_ip"
             android:inputType="textUri"
             android:padding="12dp"
-            android:textColor="@color/text"
-            android:textColorHint="@color/muted" />
+            android:textColor="?attr/appText"
+            android:textColorHint="?attr/appMuted" />
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
             android:text="@string/label_token"
-            android:textColor="@color/text"
+            android:textColor="?attr/appText"
             android:textSize="14sp"
             android:textStyle="bold" />
 
@@ -72,8 +72,8 @@
             android:background="@drawable/card_background"
             android:inputType="textPassword"
             android:padding="12dp"
-            android:textColor="@color/text"
-            android:textColorHint="@color/muted" />
+            android:textColor="?attr/appText"
+            android:textColorHint="?attr/appMuted" />
 
         <Button
             android:id="@+id/btnFindPc"
@@ -82,7 +82,7 @@
             android:layout_marginTop="16dp"
             android:background="@drawable/btn_primary"
             android:text="@string/btn_find_pc"
-            android:textColor="@color/accent_fg"
+            android:textColor="?attr/appOnAccent"
             android:textSize="14sp"
             android:textStyle="bold" />
 
@@ -91,7 +91,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:textColor="@color/secondary"
+            android:textColor="?attr/appSecondary"
             android:textSize="13sp" />
 
         <TextView
@@ -99,7 +99,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="24dp"
             android:text="@string/wifi_section"
-            android:textColor="@color/text"
+            android:textColor="?attr/appText"
             android:textSize="16sp"
             android:textStyle="bold" />
 
@@ -108,7 +108,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
             android:text="@string/wifi_hint"
-            android:textColor="@color/secondary"
+            android:textColor="?attr/appSecondary"
             android:textSize="13sp" />
 
         <TextView
@@ -116,7 +116,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:textColor="@color/secondary"
+            android:textColor="?attr/appSecondary"
             android:textSize="13sp" />
 
         <TextView
@@ -124,7 +124,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
             android:text="@string/wifi_allowed_label"
-            android:textColor="@color/text"
+            android:textColor="?attr/appText"
             android:textSize="14sp"
             android:textStyle="bold" />
 
@@ -137,8 +137,8 @@
             android:hint="@string/wifi_allowed_hint"
             android:inputType="text"
             android:padding="12dp"
-            android:textColor="@color/text"
-            android:textColorHint="@color/muted" />
+            android:textColor="?attr/appText"
+            android:textColorHint="?attr/appMuted" />
 
         <Button
             android:id="@+id/btnUseCurrentWifi"
@@ -147,7 +147,7 @@
             android:layout_marginTop="12dp"
             android:background="@drawable/btn_outline"
             android:text="@string/wifi_use_current"
-            android:textColor="@color/accent"
+            android:textColor="?attr/appAccent"
             android:textSize="14sp" />
 
         <TextView
@@ -155,7 +155,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="24dp"
             android:text="@string/shizuku_title"
-            android:textColor="@color/text"
+            android:textColor="?attr/appText"
             android:textSize="16sp"
             android:textStyle="bold" />
 
@@ -164,7 +164,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:textColor="@color/secondary"
+            android:textColor="?attr/appSecondary"
             android:textSize="14sp" />
 
         <!-- Shizuku embutido (1.1.0): só aparece quando o Shizuku
@@ -175,7 +175,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
             android:text="@string/shizuku_install_note"
-            android:textColor="@color/secondary"
+            android:textColor="?attr/appSecondary"
             android:textSize="13sp" />
 
         <Button
@@ -185,7 +185,7 @@
             android:layout_marginTop="12dp"
             android:background="@drawable/btn_primary"
             android:text="@string/btn_install_shizuku"
-            android:textColor="@color/accent_fg"
+            android:textColor="?attr/appOnAccent"
             android:textSize="14sp"
             android:textStyle="bold"
             android:visibility="gone" />
@@ -196,7 +196,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:text="@string/shizuku_pairing"
-            android:textColor="@color/secondary"
+            android:textColor="?attr/appSecondary"
             android:textSize="13sp"
             android:visibility="gone" />
 
@@ -207,7 +207,7 @@
             android:layout_marginTop="12dp"
             android:background="@drawable/btn_outline"
             android:text="@string/btn_open_shizuku"
-            android:textColor="@color/accent"
+            android:textColor="?attr/appAccent"
             android:textSize="14sp"
             android:visibility="gone" />
 
@@ -218,7 +218,7 @@
             android:layout_marginTop="12dp"
             android:background="@drawable/btn_outline"
             android:text="@string/btn_shizuku"
-            android:textColor="@color/accent"
+            android:textColor="?attr/appAccent"
             android:textSize="14sp" />
 
         <TextView
@@ -226,7 +226,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="24dp"
             android:text="@string/usage_title"
-            android:textColor="@color/text"
+            android:textColor="?attr/appText"
             android:textSize="16sp"
             android:textStyle="bold" />
 
@@ -235,7 +235,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
             android:text="@string/usage_hint"
-            android:textColor="@color/secondary"
+            android:textColor="?attr/appSecondary"
             android:textSize="13sp" />
 
         <Button
@@ -245,7 +245,7 @@
             android:layout_marginTop="12dp"
             android:background="@drawable/btn_outline"
             android:text="@string/btn_usage"
-            android:textColor="@color/accent"
+            android:textColor="?attr/appAccent"
             android:textSize="14sp" />
 
         <Button
@@ -255,7 +255,7 @@
             android:layout_marginTop="24dp"
             android:background="@drawable/btn_primary"
             android:text="@string/btn_save"
-            android:textColor="@color/accent_fg"
+            android:textColor="?attr/appOnAccent"
             android:textSize="14sp"
             android:textStyle="bold" />
 
@@ -264,12 +264,4 @@
     </LinearLayout>
 </ScrollView>
 
-    <!-- Barra de navegação fixa embaixo (1.1.11). -->
-    <include
-        layout="@layout/bottom_nav"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginStart="16dp"
-        android:layout_marginEnd="16dp"
-        android:layout_marginBottom="16dp" />
 </LinearLayout>

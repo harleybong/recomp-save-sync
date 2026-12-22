@@ -90,8 +90,14 @@ fn norm_eq(text: &str, normalized: &str) -> bool {
 /// `None` sem correspondência ou sem capa no port. A base embutida
 /// não tem capa, por isso sem catálogo da rede/cache não há capa.
 pub fn cover_url_for_profile(profile: &GameProfile, catalog: &recompa::Loaded) -> Option<String> {
-    let by_id = catalog
-        .ports
+    cover_url_in_ports(profile, &catalog.ports)
+}
+
+/// Como `cover_url_for_profile`, sobre uma lista de ports: é o
+/// caminho do índice enxuto de capas (otimização 23), que não
+/// carrega o catálogo inteiro só para achar a capa da home.
+pub fn cover_url_in_ports(profile: &GameProfile, ports: &[recompa::Port]) -> Option<String> {
+    let by_id = ports
         .iter()
         .find(|p| p.local_game_id.as_deref() == Some(profile.game_id.as_str()));
     if let Some(port) = by_id {
@@ -101,8 +107,7 @@ pub fn cover_url_for_profile(profile: &GameProfile, catalog: &recompa::Loaded) -
     }
     let pkg = profile.android_package.trim();
     if !pkg.is_empty() {
-        if let Some(port) = catalog
-            .ports
+        if let Some(port) = ports
             .iter()
             .find(|p| p.android_package.as_deref() == Some(pkg))
         {
@@ -113,8 +118,7 @@ pub fn cover_url_for_profile(profile: &GameProfile, catalog: &recompa::Loaded) -
     }
     let name = norm(&profile.name);
     if !name.is_empty() {
-        if let Some(port) = catalog
-            .ports
+        if let Some(port) = ports
             .iter()
             .find(|p| norm_eq(&p.name, &name) || norm_eq(&p.game, &name))
         {

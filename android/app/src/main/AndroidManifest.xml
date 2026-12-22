@@ -77,36 +77,49 @@
 
         <activity
             android:name=".ui.MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:resizeableActivity="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
 
         <activity
             android:name=".ui.ConnectionActivity"
-            android:exported="false" />
+            android:exported="false"
+            android:resizeableActivity="true"
+            android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name=".ui.AddGameActivity"
-            android:exported="false" />
+            android:exported="false"
+            android:resizeableActivity="true"
+            android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name=".ui.BackupsActivity"
-            android:exported="false" />
+            android:exported="false"
+            android:resizeableActivity="true" />
 
         <activity
             android:name=".ui.LogActivity"
-            android:exported="false" />
+            android:exported="false"
+            android:resizeableActivity="true" />
 
         <activity
             android:name=".ui.ChooseGameActivity"
-            android:exported="false" />
+            android:exported="false"
+            android:resizeableActivity="true"
+            android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name=".ui.SettingsActivity"
-            android:exported="false" />
+            android:exported="false"
+            android:resizeableActivity="true" />
 
         <!-- Recuperação após fechar (1.1.0): retoma o monitoramento
              e os trabalhos periódicos ao ligar o celular ou ao

@@ -1,23 +1,25 @@
-//! Atualização automática — port de `windows/recomp_sync/updater.py` (1.1).
+//! Atualização automática - port de `windows/recomp_sync/updater.py` (1.1).
 //!
 //! Verifica novas versões nas releases do próprio repo
-//! (`harleybong/recomp-save-sync`) pela API pública do GitHub — sem
+//! (`harleybong/recomp-save-sync`) pela API pública do GitHub - sem
 //! credencial, sem token. A UI oferece "Verificar atualizações"
 //! (manual) e avisa quando há versão nova; ao confirmar, baixa o
-//! Setup.exe da release e executa-o — o instalador pede a confirmação
+//! Setup.exe da release e executa-o - o instalador pede a confirmação
 //! do utilizador e trata da atualização (a pasta de dados em %APPDATA%
 //! é preservada).
 //!
 //! Nada é instalado em silêncio: `launch_installer` só lança o Setup
 //! (que pede confirmação). Em Rust, o download usa `ureq` (HTTPS);
 //! sem rede, `check_for_update`/`download_update` devolvem
-//! `UpdateError` — a UI distingue "não há atualização" (`None`) de
+//! `UpdateError` - a UI distingue "não há atualização" (`None`) de
 //! "não consegui verificar" (erro).
 
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+
+use crate::i18n::Translator;
 
 pub const REPO: &str = "harleybong/recomp-save-sync";
 pub const API_LATEST_URL: &str =
@@ -51,6 +53,10 @@ pub struct UpdateInfo {
     pub download_url: String,
     /// Nome do ficheiro do Setup.exe.
     pub asset_name: String,
+    /// Tamanho do instalador segundo o GitHub, quando vem. A UI
+    /// confere o baixado contra ele e mostra progresso mesmo sem
+    /// Content-Length.
+    pub asset_size: Option<u64>,
     /// Corpo da release (changelog).
     pub notes: String,
     pub published_at: String,
@@ -142,6 +148,7 @@ fn agent(timeout: Duration) -> ureq::Agent {
 /// Devolve a atualização disponível, ou `None` se já se está na versão
 /// mais recente. Lança `UpdateError` se a verificação falhar.
 pub fn check_for_update(
+    tr: &Translator,
     current_version: &str,
     timeout: Duration,
 ) -> Result<Option<UpdateInfo>, UpdateError> {
@@ -153,14 +160,19 @@ pub fn check_for_update(
     let resp = match resp {
         Ok(r) => r,
         Err(ureq::Error::Status(code, _)) => {
-            return Err(UpdateError(format!("GitHub respondeu HTTP {code}")));
+            return Err(UpdateError(
+                tr.t("update.error_github_http", &[("code", &code.to_string())]),
+            ));
         }
         Err(ureq::Error::Transport(e)) => {
-            return Err(UpdateError(format!("sem ligação ao GitHub: {e}")));
+            return Err(UpdateError(
+                tr.t("update.error_no_connection", &[("error", &e.to_string())]),
+            ));
         }
     };
-    let payload: serde_json::Value = serde_json::from_reader(resp.into_reader())
-        .map_err(|e| UpdateError(format!("não consegui ler a resposta do GitHub: {e}")))?;
+    let payload: serde_json::Value = serde_json::from_reader(resp.into_reader()).map_err(|e| {
+        UpdateError(tr.t("update.error_read_response", &[("error", &e.to_string())]))
+    })?;
     let tag = payload
         .get("tag_name")
         .and_then(|v| v.as_str())
@@ -179,11 +191,8 @@ pub fn check_for_update(
     if !is_newer(&tag, current_version) {
         return Ok(None);
     }
-    let asset = find_setup_asset(&payload).ok_or_else(|| {
-        UpdateError(format!(
-            "a versão {version} não traz instalador Windows (.exe)"
-        ))
-    })?;
+    let asset = find_setup_asset(&payload)
+        .ok_or_else(|| UpdateError(tr.t("update.error_no_installer", &[("version", &version)])))?;
     Ok(Some(UpdateInfo {
         version,
         tag: tag.clone(),
@@ -207,6 +216,7 @@ pub fn check_for_update(
             .and_then(|v| v.as_str())
             .unwrap_or("")
             .to_string(),
+        asset_size: asset.get("size").and_then(|v| v.as_u64()),
         notes: payload
             .get("body")
             .and_then(|v| v.as_str())
@@ -238,21 +248,27 @@ fn home_dir() -> PathBuf {
 
 /// Baixa o instalador para `dest_dir` (Downloads por omissão).
 ///
-/// Escreve primeiro para `<nome>.part` e só no fim renomeia — um
+/// Escreve primeiro para `<nome>.part` e só no fim renomeia - um
 /// download a meio nunca passa por instalador completo. `progress_cb`
 /// recebe (bytes_baixados, total_ou_None). Devolve o caminho final.
 pub fn download_update(
+    tr: &Translator,
     url: &str,
     dest_dir: Option<&Path>,
     filename: Option<&str>,
+    expected_size: Option<u64>,
     progress_cb: Option<&dyn Fn(u64, Option<u64>)>,
     timeout: Duration,
 ) -> Result<PathBuf, UpdateError> {
     let dest_dir = dest_dir
         .map(|p| p.to_path_buf())
         .unwrap_or_else(default_download_dir);
-    fs::create_dir_all(&dest_dir)
-        .map_err(|e| UpdateError(format!("não consegui criar a pasta de download: {e}")))?;
+    fs::create_dir_all(&dest_dir).map_err(|e| {
+        UpdateError(tr.t(
+            "update.error_create_download_folder",
+            &[("error", &e.to_string())],
+        ))
+    })?;
     let name = filename
         .map(|s| s.to_string())
         .or_else(|| url.rsplit('/').next().map(|s| s.to_string()))
@@ -265,41 +281,61 @@ pub fn download_update(
         .set("User-Agent", USER_AGENT)
         .call()
         .map_err(|e| match e {
-            ureq::Error::Status(code, _) => UpdateError(format!("GitHub respondeu HTTP {code}")),
-            ureq::Error::Transport(e) => {
-                UpdateError(format!("não consegui baixar o instalador: {e}"))
+            ureq::Error::Status(code, _) => {
+                UpdateError(tr.t("update.error_github_http", &[("code", &code.to_string())]))
             }
+            ureq::Error::Transport(e) => UpdateError(tr.t(
+                "update.error_download_installer",
+                &[("error", &e.to_string())],
+            )),
         })?;
     let total: Option<u64> = resp
         .header("Content-Length")
-        .and_then(|v| v.parse::<u64>().ok());
+        .and_then(|v| v.parse::<u64>().ok())
+        .or(expected_size);
     let mut reader = resp.into_reader();
-    let mut file = fs::File::create(&tmp)
-        .map_err(|e| UpdateError(format!("não consegui escrever o instalador: {e}")))?;
+    let mut file = fs::File::create(&tmp).map_err(|e| {
+        UpdateError(tr.t("update.error_write_installer", &[("error", &e.to_string())]))
+    })?;
     let mut downloaded: u64 = 0;
     let mut buf = [0u8; 256 * 1024];
     loop {
-        let n = reader
-            .read(&mut buf)
-            .map_err(|e| UpdateError(format!("não consegui baixar o instalador: {e}")))?;
+        let n = reader.read(&mut buf).map_err(|e| {
+            UpdateError(tr.t(
+                "update.error_download_installer",
+                &[("error", &e.to_string())],
+            ))
+        })?;
         if n == 0 {
             break;
         }
         use io::Write;
-        file.write_all(&buf[..n])
-            .map_err(|e| UpdateError(format!("não consegui escrever o instalador: {e}")))?;
+        file.write_all(&buf[..n]).map_err(|e| {
+            UpdateError(tr.t("update.error_write_installer", &[("error", &e.to_string())]))
+        })?;
         downloaded += n as u64;
         if let Some(cb) = progress_cb {
             cb(downloaded, total);
         }
     }
     drop(file);
-    fs::rename(&tmp, &final_path)
-        .map_err(|e| UpdateError(format!("não consegui guardar o instalador: {e}")))?;
+    if let Some(cb) = progress_cb {
+        cb(downloaded, total);
+    }
+    // Tamanho conferido: download cortado não vira instalador.
+    if let Some(expected) = total {
+        if downloaded != expected {
+            let _ = fs::remove_file(&tmp);
+            return Err(UpdateError(tr.tr("update.size_mismatch").to_string()));
+        }
+    }
+    fs::rename(&tmp, &final_path).map_err(|e| {
+        UpdateError(tr.t("update.error_save_installer", &[("error", &e.to_string())]))
+    })?;
     Ok(final_path)
 }
 
-/// Executa o Setup.exe — o instalador pede a confirmação ao
+/// Executa o Setup.exe - o instalador pede a confirmação ao
 /// utilizador (nada é instalado em silêncio). Devolve `true` se
 /// lançou, `false` se o ficheiro não existir.
 pub fn launch_installer(path: &Path) -> bool {

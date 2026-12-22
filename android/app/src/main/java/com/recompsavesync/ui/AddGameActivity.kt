@@ -6,7 +6,6 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AppCompatActivity
 import com.recompsavesync.R
 import com.recompsavesync.shizuku.ShizukuShell
 import com.recompsavesync.sync.GameProfile
@@ -17,15 +16,16 @@ import com.recompsavesync.sync.RecompaCatalog
 import com.recompsavesync.sync.normalizeSavePath
 import java.util.Locale
 
-/** Adicionar/editar um jogo — secções Jogo / Android / PC.
+/** Adicionar/editar um jogo - secções Jogo / Android / PC.
  *  Sem EXTRA_GAME_ID = adicionar; com ele = editar esse jogo. */
-class AddGameActivity : AppCompatActivity() {
+class AddGameActivity : BaseActivity() {
+    override val navDest: NavDest = NavDest.GAMES
+    override val navSecondary: Boolean = true
 
     private var existing: GameProfile? = null
+    private val folderStack = mutableListOf<String>()
+    private var folderDialog: androidx.appcompat.app.AlertDialog? = null
 
-    override fun attachBaseContext(newBase: Context) {
-        super.attachBaseContext(LocaleHelper.wrap(newBase))
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -63,8 +63,7 @@ class AddGameActivity : AppCompatActivity() {
             val path = normalizeSavePath(rawPath)
             if (path != rawPath.trim()) {
                 etAndroidPath.setText(path)
-                Toast.makeText(this,
-                    "Espaços a mais no caminho removidos.",
+                Toast.makeText(this, R.string.toast_path_spaces_removed,
                     Toast.LENGTH_LONG).show()
                 LogStore.log("Caminho do save corrigido (espaços "
                     + "removidos): $path")
@@ -75,7 +74,7 @@ class AddGameActivity : AppCompatActivity() {
             }
             Thread {
                 // Distinguir "pasta não existe" de "pasta vazia":
-                // em 0.1.5 as duas davam "Pasta OK: 0 arquivo(s)" —
+                // em 0.1.5 as duas davam "Pasta OK: 0 arquivo(s)" -
                 // foi assim que o caminho errado
                 // ".../files/data/save/user" (não existe no port
                 // Android) passou por válido.
@@ -103,6 +102,12 @@ class AddGameActivity : AppCompatActivity() {
             }.start()
         }
 
+        findViewById<Button>(R.id.btnBrowseFolder).setOnClickListener {
+            val start = normalizeSavePath(etAndroidPath.text.toString())
+                .ifBlank { "/storage/emulated/0/Android/data" }
+            folderStack.clear()
+            showFolderBrowser(start, etAndroidPath)
+        }
         findViewById<Button>(R.id.btnCancel).setOnClickListener { finish() }
         findViewById<Button>(R.id.btnSave).setOnClickListener {
             val name = etName.text.toString().trim()
@@ -115,11 +120,11 @@ class AddGameActivity : AppCompatActivity() {
             val savedPath = etAndroidPath.text.toString().trim()
             // Confirmar o caminho do save (1.1.1, correção): um jogo
             // vindo do catálogo entra desativado com a nota "caminho do
-            // save a confirmar" — ao guardar com o caminho preenchido,
+            // save a confirmar" - ao guardar com o caminho preenchido,
             // o caminho fica confirmado: o jogo é ativado e a nota sai.
             // Antes, o guardar preservava desativado + nota, por isso
             // "Salvar" não fazia nada de visível: o jogo continuava
-            // invisível (e a home nem o mostrava — ver MainActivity).
+            // invisível (e a home nem o mostrava - ver MainActivity).
             val pathConfirmed = existing?.note ==
                 RecompaCatalog.NOTE_PATH_TO_CONFIRM && savedPath.isNotBlank()
             val profile = GameProfile(
@@ -147,5 +152,74 @@ class AddGameActivity : AppCompatActivity() {
                 Toast.LENGTH_LONG).show()
             finish()
         }
+    }
+
+    /** Seletor de pasta via Shizuku: voltar sobe uma pasta por vez
+     *  ate a raiz da pilha, depois fecha e devolve o formulario. */
+    private fun showFolderBrowser(path: String, target: EditText) {
+        Thread {
+            val dirs = try {
+                ShizukuShell.listDirs(path).sorted()
+            } catch (_: Exception) {
+                emptyList()
+            }
+            runOnUiThread {
+                val items = mutableListOf<String>()
+                if (folderStack.isNotEmpty()) items += getString(R.string.folder_up)
+                if (dirs.isEmpty()) items += getString(R.string.folder_empty)
+                items += dirs
+                folderDialog?.dismiss()
+                folderDialog = androidx.appcompat.app.AlertDialog.Builder(this)
+                    .setTitle(path)
+                    .setItems(items.toTypedArray()) { _, which ->
+                        val chosen = items[which]
+                        when {
+                            chosen == getString(R.string.folder_up) -> {
+                                val parent = folderStack.removeAt(folderStack.lastIndex)
+                                showFolderBrowser(parent, target)
+                            }
+                            chosen == getString(R.string.folder_empty) ->
+                                showFolderBrowser(path, target)
+                            else -> {
+                                folderStack += path
+                                showFolderBrowser("$path/$chosen", target)
+                            }
+                        }
+                    }
+                    .setPositiveButton(R.string.folder_pick_here) { _, _ ->
+                        target.setText(path)
+                        folderStack.clear()
+                    }
+                    .setNegativeButton(R.string.btn_cancel) { _, _ ->
+                        folderStack.clear()
+                    }
+                    .setOnKeyListener { _, keyCode, event ->
+                        if (keyCode == android.view.KeyEvent.KEYCODE_BACK &&
+                            event.action == android.view.KeyEvent.ACTION_UP) {
+                            if (folderStack.isNotEmpty()) {
+                                val parent = folderStack.removeAt(folderStack.lastIndex)
+                                showFolderBrowser(parent, target)
+                            } else {
+                                folderDialog?.dismiss()
+                            }
+                            true
+                        } else false
+                    }
+                    .show()
+            }
+        }.start()
+    }
+
+    override fun onBackCustom(): Boolean {
+        if (folderDialog?.isShowing == true) {
+            if (folderStack.isNotEmpty()) {
+                val parent = folderStack.removeAt(folderStack.lastIndex)
+                showFolderBrowser(parent, findViewById(R.id.etAndroidPath))
+            } else {
+                folderDialog?.dismiss()
+            }
+            return true
+        }
+        return false
     }
 }

@@ -1,78 +1,236 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Tela principal — limpa: cabeçalho, ligação, cartões dos jogos.
-     Sem logs aqui: o registro vive na tela "Registro".
-     Barra de navegação fixa embaixo (1.1.11): o conteúdo rola só até ela. -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- Home normal da previa aprovada: cabecalho com logo, pilula do PC,
+     temas em pilulas, quatro cartoes de estado, jogos, botao grande
+     de sincronizar e nota. Avisos so aparecem em estado de problema. -->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/scrollHome"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/bg"
-    android:orientation="vertical">
-
-<ScrollView
-    android:layout_width="match_parent"
-    android:layout_height="0dp"
-    android:layout_weight="1"
+    android:background="?attr/appBg"
     android:fillViewport="true">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="20dp">
+        android:paddingStart="20dp"
+        android:paddingTop="18dp"
+        android:paddingEnd="20dp"
+        android:paddingBottom="20dp">
 
-        <TextView
-            android:layout_width="wrap_content"
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="@string/app_name"
-            android:textColor="@color/text"
-            android:textSize="22sp"
-            android:textStyle="bold" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-        <TextView
-            android:layout_width="wrap_content"
+            <FrameLayout
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="@drawable/logo_gradient">
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:importantForAccessibility="no"
+                    android:text="R"
+                    android:textColor="#FFFFFF"
+                    android:textSize="22sp"
+                    android:textStyle="bold" />
+            </FrameLayout>
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/app_name"
+                    android:textColor="?attr/appText"
+                    android:textSize="20sp"
+                    android:textStyle="bold" />
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="@string/subtitle"
+                    android:textColor="?attr/appSecondary"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/tvPcPill"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:background="@drawable/pill_accent_soft"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:paddingStart="12dp"
+                android:paddingTop="7dp"
+                android:paddingEnd="12dp"
+                android:paddingBottom="7dp"
+                android:text="@string/pc_connected"
+                android:textColor="?attr/appAccent"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="@string/subtitle"
-            android:textColor="@color/secondary"
-            android:textSize="14sp" />
+            android:layout_marginTop="12dp"
+            android:orientation="horizontal">
+            <TextView
+                android:id="@+id/pillThemeLight"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_margin="4dp"
+                android:layout_weight="1"
+                android:background="@drawable/theme_pill_inactive"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="@string/theme_light"
+                android:textColor="?attr/appSecondary"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+            <TextView
+                android:id="@+id/pillThemeDark"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_margin="4dp"
+                android:layout_weight="1"
+                android:background="@drawable/theme_pill_inactive"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="@string/theme_dark"
+                android:textColor="?attr/appSecondary"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+            <TextView
+                android:id="@+id/pillThemeOled"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_margin="4dp"
+                android:layout_weight="1"
+                android:background="@drawable/theme_pill_inactive"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="@string/theme_oled"
+                android:textColor="?attr/appSecondary"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+        </LinearLayout>
 
-        <!-- Aviso de atualização (1.1.0): só aparece quando há
-             versão nova — toque abre as Configurações. -->
         <TextView
             android:id="@+id/tvUpdateBanner"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:background="@drawable/card_background"
+            android:layout_marginTop="14dp"
+            android:background="@drawable/pill_accent_soft"
             android:padding="12dp"
-            android:textColor="@color/accent"
+            android:textColor="?attr/appAccent"
             android:textSize="13sp"
             android:textStyle="bold"
             android:visibility="gone" />
 
-        <!-- Ligação: PC + Shizuku (toque abre a tela de ligação). -->
+        <TextView
+            android:id="@+id/tvWifi"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:textColor="?attr/appWarn"
+            android:textSize="13sp"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/tvShizukuWarn"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:textColor="?attr/appWarn"
+            android:textSize="13sp"
+            android:visibility="gone" />
+
+        <LinearLayout
+            android:id="@+id/homeSection"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+        <!-- Estado geral e conexao (home sem jogos, previa aprovada) -->
+        <LinearLayout
+            android:id="@+id/cardHomeState"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:background="@drawable/game_card_background"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:padding="16dp">
+            <TextView
+                android:id="@+id/tvHomeStateIcon"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="@drawable/pill_ok_soft"
+                android:gravity="center"
+                android:importantForAccessibility="no"
+                android:text="✓"
+                android:textColor="?attr/appOk"
+                android:textSize="22sp"
+                android:textStyle="bold" />
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+                <TextView
+                    android:id="@+id/tvHomeStateTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/home_all_ok"
+                    android:textColor="?attr/appText"
+                    android:textSize="17sp"
+                    android:textStyle="bold" />
+                <TextView
+                    android:id="@+id/tvHomeStateSub"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:textColor="?attr/appSecondary"
+                    android:textSize="13sp" />
+            </LinearLayout>
+        </LinearLayout>
+
         <LinearLayout
             android:id="@+id/cardConnection"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
+            android:layout_marginTop="12dp"
             android:background="@drawable/card_background"
+            android:clickable="true"
+            android:focusable="true"
             android:orientation="vertical"
             android:padding="16dp">
-
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
-
                 <View
                     android:id="@+id/dotPc"
                     android:layout_width="10dp"
                     android:layout_height="10dp"
                     android:background="@drawable/dot"
-                    android:backgroundTint="@color/muted" />
-
+                    android:backgroundTint="?attr/appMuted" />
                 <TextView
                     android:id="@+id/tvPc"
                     android:layout_width="0dp"
@@ -80,24 +238,21 @@
                     android:layout_marginStart="8dp"
                     android:layout_weight="1"
                     android:text="@string/status_pc_none"
-                    android:textColor="@color/text"
+                    android:textColor="?attr/appText"
                     android:textSize="14sp" />
             </LinearLayout>
-
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
-
                 <View
                     android:id="@+id/dotShizuku"
                     android:layout_width="10dp"
                     android:layout_height="10dp"
                     android:background="@drawable/dot"
-                    android:backgroundTint="@color/muted" />
-
+                    android:backgroundTint="?attr/appMuted" />
                 <TextView
                     android:id="@+id/tvShizuku"
                     android:layout_width="0dp"
@@ -105,139 +260,203 @@
                     android:layout_marginStart="8dp"
                     android:layout_weight="1"
                     android:text="@string/status_shizuku_off"
-                    android:textColor="@color/text"
+                    android:textColor="?attr/appText"
                     android:textSize="14sp" />
             </LinearLayout>
-
-            <TextView
-                android:id="@+id/tvWifi"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:textColor="@color/warn"
-                android:textSize="13sp"
-                android:visibility="gone" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:text="@string/connection_hint"
-                android:textColor="@color/secondary"
-                android:textSize="12sp" />
         </LinearLayout>
+
+        <GridLayout
+            android:id="@+id/stateGrid"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:columnCount="2">
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_columnWeight="1"
+                android:layout_margin="5dp"
+                android:background="@drawable/card_background"
+                android:orientation="vertical"
+                android:padding="14dp">
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:letterSpacing="0.08"
+                    android:text="@string/stat_last_sync"
+                    android:textAllCaps="true"
+                    android:textColor="?attr/appSecondary"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+                <TextView
+                    android:id="@+id/tvStatLastSync"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="@string/stat_never"
+                    android:textColor="?attr/appText"
+                    android:textSize="17sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_columnWeight="1"
+                android:layout_margin="5dp"
+                android:background="@drawable/card_background"
+                android:orientation="vertical"
+                android:padding="14dp">
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:letterSpacing="0.08"
+                    android:text="@string/stat_games"
+                    android:textAllCaps="true"
+                    android:textColor="?attr/appSecondary"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+                <TextView
+                    android:id="@+id/tvStatGames"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="0"
+                    android:textColor="?attr/appText"
+                    android:textSize="17sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_columnWeight="1"
+                android:layout_margin="5dp"
+                android:background="@drawable/card_background"
+                android:orientation="vertical"
+                android:padding="14dp">
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:letterSpacing="0.08"
+                    android:text="@string/stat_catalog"
+                    android:textAllCaps="true"
+                    android:textColor="?attr/appSecondary"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+                <TextView
+                    android:id="@+id/tvStatCatalog"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="-"
+                    android:textColor="?attr/appText"
+                    android:textSize="17sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_columnWeight="1"
+                android:layout_margin="5dp"
+                android:background="@drawable/card_background"
+                android:orientation="vertical"
+                android:padding="14dp">
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:letterSpacing="0.08"
+                    android:text="@string/stat_backup"
+                    android:textAllCaps="true"
+                    android:textColor="?attr/appSecondary"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+                <TextView
+                    android:id="@+id/tvStatBackup"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="@string/stat_backup_value"
+                    android:textColor="?attr/appText"
+                    android:textSize="17sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+        </GridLayout>
+
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
-            android:text="@string/games_title"
-            android:textColor="@color/text"
+            android:layout_marginTop="20dp"
+            android:text="@string/home_recent"
+            android:textColor="?attr/appText"
             android:textSize="15sp"
             android:textStyle="bold" />
 
         <LinearLayout
-            android:id="@+id/gamesContainer"
+            android:id="@+id/recentContainer"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:orientation="vertical" />
-
-        <Button
-            android:id="@+id/btnAddGame"
-            android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:layout_marginTop="4dp"
-            android:background="@drawable/btn_outline"
-            android:text="@string/btn_add_game"
-            android:textColor="@color/accent"
-            android:textSize="14sp"
-            android:textStyle="bold" />
-
-        <!-- A barra flutuante (1.1.7) substitui os botões de
-             Ligação / Registro / Configurações que ficavam aqui. -->
-
-        <!-- Sync diário das 06:00 (1.0) -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
+            android:layout_marginTop="10dp"
             android:background="@drawable/card_background"
-            android:gravity="center_vertical"
             android:orientation="vertical"
-            android:padding="16dp">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="@string/daily_sync_label"
-                    android:textColor="@color/text"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
-
-                <Switch
-                    android:id="@+id/swDailySync"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:checked="true"
-                    android:contentDescription="@string/daily_sync_label" />
-            </LinearLayout>
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:text="@string/daily_sync_hint"
-                android:textColor="@color/secondary"
-                android:textSize="12sp" />
-
-            <TextView
-                android:id="@+id/tvLastDailySync"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:text="@string/last_daily_sync_never"
-                android:textColor="@color/secondary"
-                android:textSize="12sp" />
-        </LinearLayout>
+            android:padding="6dp" />
 
         <Button
-            android:id="@+id/btnChooseGame"
+            android:id="@+id/btnSyncHome"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:layout_marginTop="12dp"
-            android:background="@drawable/btn_outline"
-            android:text="@string/btn_choose_game"
-            android:textColor="@color/accent"
-            android:textSize="14sp"
+            android:layout_height="54dp"
+            android:layout_marginTop="18dp"
+            android:background="@drawable/btn_primary"
+            android:text="@string/btn_sync_now"
+            android:textAllCaps="false"
+            android:textColor="?attr/appOnAccent"
+            android:textSize="16sp"
             android:textStyle="bold" />
 
         <TextView
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:text="@string/triggers_short"
-            android:textColor="@color/secondary"
+            android:layout_marginTop="14dp"
+            android:gravity="center"
+            android:text="@string/home_note"
+            android:textColor="?attr/appSecondary"
             android:textSize="12sp" />
 
-        <!-- Apoie o projeto (1.1.10): no fim da tela. -->
-        <include layout="@layout/support_section" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/gamesSection"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+        <GridLayout
+            android:id="@+id/gamesContainer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:columnCount="1" />
+
+        <Button
+            android:id="@+id/btnSyncNow"
+            android:layout_width="match_parent"
+            android:layout_height="54dp"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/btn_primary"
+            android:text="@string/btn_sync_now"
+            android:textAllCaps="false"
+            android:textColor="?attr/appOnAccent"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:gravity="center"
+            android:text="@string/home_note"
+            android:textColor="?attr/appSecondary"
+            android:textSize="12sp" />
+        </LinearLayout>
     </LinearLayout>
 </ScrollView>
-
-    <!-- Barra de navegação fixa embaixo (1.1.11). -->
-    <include
-        layout="@layout/bottom_nav"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginStart="16dp"
-        android:layout_marginEnd="16dp"
-        android:layout_marginBottom="16dp" />
-</LinearLayout>

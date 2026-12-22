@@ -3,10 +3,10 @@
      fallback for anything missing here. -->
 <resources>
     <string name="app_name">Recomp Save Sync</string>
-    <string name="subtitle">Recompiled game saves · PC ↔ Android · local network only</string>
+    <string name="subtitle">Your saves from PC to phone, no cloud</string>
     <string name="games_title">Games</string>
     <string name="connection_hint">Tap to see the connection to the PC and Shizuku.</string>
-    <string name="triggers_short">Sync is automatic: when you close the game, when a file changes in the save folder, and when the PC is discovered on the network. It never syncs while the game is open — not even when you open this app.</string>
+    <string name="triggers_short">Sync is automatic: when you close the game, when a file changes in the save folder, and when the PC is discovered on the network. It never syncs while the game is open - not even when you open this app.</string>
 
     <!-- Card states -->
     <string name="status_synced">Synced</string>
@@ -21,7 +21,7 @@
     <string name="newer_phone">Newest: phone</string>
     <string name="newer_both">New on both sides</string>
     <string name="newer_equal">Saves are equal</string>
-    <string name="note_game_open">The game is open — sync waits for it to close.</string>
+    <string name="note_game_open">The game is open - sync waits for it to close.</string>
     <string name="menu_game">Game options</string>
     <string name="menu_backups">Backups</string>
     <string name="menu_edit">Edit</string>
@@ -29,7 +29,7 @@
     <string name="menu_disable">Disable sync</string>
     <string name="menu_remove">Remove</string>
     <string name="empty_games_title">No games yet</string>
-    <string name="empty_games_text">Add your first recompiled game — for example, Wind Waker HD Recomp.</string>
+    <string name="empty_games_text">Add your first recompiled game - for example, Wind Waker HD Recomp.</string>
     <string name="btn_add_first_game">Add your first game</string>
 
     <!-- Connection -->
@@ -57,23 +57,23 @@
     <string name="game_saved">Game saved: %1$s</string>
     <string name="btn_cancel">Cancel</string>
     <string name="pc_found">PC found: %1$s</string>
-    <string name="pc_not_found">No PC found — check that both are on the same Wi-Fi, then type the IP.</string>
+    <string name="pc_not_found">No PC found - check that both are on the same Wi-Fi, then type the IP.</string>
 
     <!-- Allowed Wi-Fi (1.0.1) -->
     <string name="wifi_section">Allowed Wi-Fi</string>
     <string name="wifi_hint">Only sync on these Wi-Fi network(s). Empty = any network. Outside the allowed network, automatic sync and discovery stop, and manual sync warns and does not run.</string>
     <string name="wifi_current">Current network: %1$s</string>
-    <string name="wifi_current_unknown">Current network: could not read it — turn Wi-Fi on and allow location.</string>
+    <string name="wifi_current_unknown">Current network: could not read it - turn Wi-Fi on and allow location.</string>
     <string name="wifi_allowed_label">Allowed networks (SSID, comma-separated)</string>
     <string name="wifi_allowed_hint">E.g.: Home, Office</string>
     <string name="wifi_use_current">Use the current Wi-Fi network</string>
     <string name="wifi_added_current">Network %1$s added to the allowed list.</string>
     <string name="wifi_location_why_title">Read the Wi-Fi network name?</string>
-    <string name="wifi_location_why">Android only shows the Wi-Fi network name (SSID) to apps with location permission. Location is not used for anything else and is not stored — only the name of the network you choose.</string>
-    <string name="wifi_location_denied">Without location permission I cannot read the network name — type the SSID by hand.</string>
-    <string name="wifi_outside">Outside the allowed Wi-Fi — sync paused</string>
+    <string name="wifi_location_why">Android only shows the Wi-Fi network name (SSID) to apps with location permission. Location is not used for anything else and is not stored - only the name of the network you choose.</string>
+    <string name="wifi_location_denied">Without location permission I cannot read the network name - type the SSID by hand.</string>
+    <string name="wifi_outside">Outside the allowed Wi-Fi - sync paused</string>
     <string name="wifi_allowed_now">Allowed Wi-Fi: %1$s</string>
-    <string name="wifi_unknown">Allowed Wi-Fi: could not read the network — sync paused</string>
+    <string name="wifi_unknown">Allowed Wi-Fi: could not read the network - sync paused</string>
 
     <!-- Add/edit game -->
     <string name="add_game_title">Add game</string>
@@ -91,28 +91,28 @@
     <string name="btn_add_game">Add game</string>
     <string name="folder_ok">Folder OK: %1$d file(s).</string>
     <string name="folder_fail">Could not read the folder. Check Shizuku and the path.</string>
-    <string name="folder_missing">Folder does not exist: %1$s — check the path.</string>
+    <string name="folder_missing">Folder does not exist: %1$s - check the path.</string>
     <string name="need_name">Fill in at least the game name.</string>
 
     <!-- Sync -->
     <string name="btn_sync_now">Sync now</string>
     <string name="sync_running">Syncing…</string>
     <string name="sync_done">Sync finished.</string>
-    <string name="sync_nothing">Saves already match — nothing to do.</string>
+    <string name="sync_nothing">Saves already match - nothing to do.</string>
     <string name="sync_failed">Could not sync. Try again.</string>
-    <string name="sync_refused_game_open">The game is open — close the game to sync.</string>
+    <string name="sync_refused_game_open">The game is open - close the game to sync.</string>
     <string name="sync_no_pc">Find the PC or type its IP first.</string>
     <string name="sync_no_shizuku">Shizuku permission missing.</string>
-    <string name="sync_pc_no_answer">PC not responding — is it on and on the same Wi-Fi network?</string>
-    <string name="sync_pc_token">PC refused the connection (HTTP 401) — is the token the same on the phone and the PC?</string>
+    <string name="sync_pc_no_answer">PC not responding - is it on and on the same Wi-Fi network?</string>
+    <string name="sync_pc_token">PC refused the connection (HTTP 401) - is the token the same on the phone and the PC?</string>
     <string name="sync_timeout">The sync took over 60 s and was stopped. See the Log: the last step says where it stopped.</string>
-    <string name="sync_in_progress">A sync for this game is already running — wait for it to finish.</string>
-    <string name="sync_wifi_not_allowed">You are outside the allowed Wi-Fi — sync will not run on this network.</string>
+    <string name="sync_in_progress">A sync for this game is already running - wait for it to finish.</string>
+    <string name="sync_wifi_not_allowed">You are outside the allowed Wi-Fi - sync will not run on this network.</string>
 
     <!-- Backups -->
     <string name="backups_title">Backups</string>
     <string name="backups_hint">Every sync backs up before overwriting. Restoring backs up the current save before swapping.</string>
-    <string name="backups_empty">No backups yet — the first one appears on the first sync with changes.</string>
+    <string name="backups_empty">No backups yet - the first one appears on the first sync with changes.</string>
     <string name="btn_restore">Restore</string>
     <string name="restore_confirm">Restore this backup? The current save is kept in a backup.</string>
     <string name="restore_done">Backup restored.</string>
@@ -129,20 +129,20 @@
     <string name="remove_message">Remove %1$s from the list?</string>
     <string name="remove_confirm">Remove</string>
 
-    <!-- Initial sync — choose the first-sync source -->
+    <!-- Initial sync - choose the first-sync source -->
     <string name="status_awaiting_initial">Choose the source</string>
     <string name="note_choose_initial">Choose which device the first sync\'s save comes from.</string>
     <string name="note_awaiting_pc">Waiting for the PC to do the first sync.</string>
     <string name="note_awaiting_phone">Waiting for this phone\'s save to be sent.</string>
     <string name="btn_choose_initial">Choose source</string>
-    <string name="btn_send_phone">SEND PHONE SAVE</string>
+    <string name="btn_send_phone">Send phone save</string>
     <string name="initial_title">Where does the first sync\'s save come from?</string>
-    <string name="initial_message">Choose the device holding the save that counts — your current progress. The other side\'s save is kept in a backup before being replaced: nothing is deleted without a backup. After this choice, later syncs decide on their own by newest save.</string>
+    <string name="initial_message">Choose the device holding the save that counts - your current progress. The other side\'s save is kept in a backup before being replaced: nothing is deleted without a backup. After this choice, later syncs decide on their own by newest save.</string>
     <string name="initial_from_pc">Start from the PC</string>
     <string name="initial_from_phone">Start from the phone</string>
     <string name="initial_chosen_pc">Source saved: PC. Do the first sync on the PC.</string>
-    <string name="initial_chosen_phone">First sync done — the source was the phone.</string>
-    <string name="initial_waiting_pc">Waiting for the PC — the first sync is done there.</string>
+    <string name="initial_chosen_phone">First sync done - the source was the phone.</string>
+    <string name="initial_waiting_pc">Waiting for the PC - the first sync is done there.</string>
     <string name="menu_reset_initial">Redo initial sync</string>
     <string name="reset_initial_title">Redo initial sync</string>
     <string name="reset_initial_message">Clear the first-sync choice for %1$s? The next sync will ask for the source again. No saves are deleted.</string>
@@ -158,18 +158,18 @@
     <string name="compat_partial">Partial compatibility: %1$s</string>
     <string name="compat_unknown">Compatibility not verified</string>
     <string name="compat_warn_title">Save may not be compatible</string>
-    <string name="compat_warn_message">Save compatibility for %1$s between PC and Android has not been verified — the save format may differ and sync may not work or may damage the save. Confirm the save format before enabling. Enable anyway?</string>
+    <string name="compat_warn_message">Save compatibility for %1$s between PC and Android has not been verified - the save format may differ and sync may not work or may damage the save. Confirm the save format before enabling. Enable anyway?</string>
     <string name="compat_warn_confirm">I understand, enable anyway</string>
-    <string name="compat_warn_sync_message">Save compatibility for %1$s between PC and Android has not been verified — the save format may differ and sync may not work or may damage the save. Confirm the save format before syncing. Sync anyway?</string>
+    <string name="compat_warn_sync_message">Save compatibility for %1$s between PC and Android has not been verified - the save format may differ and sync may not work or may damage the save. Confirm the save format before syncing. Sync anyway?</string>
     <string name="compat_warn_sync_confirm">I understand, sync anyway</string>
-    <string name="note_path_to_confirm">Save path to confirm — this game does not sync until the path is confirmed.</string>
+    <string name="note_path_to_confirm">Save path to confirm - this game does not sync until the path is confirmed.</string>
 
     <!-- Bundled Shizuku (1.1.0) -->
     <string name="btn_install_shizuku">Install Shizuku</string>
     <string name="btn_open_shizuku">Open Shizuku</string>
-    <string name="shizuku_install_note">Shizuku comes inside this app (v13.7.0, thedjchi fork) and installs with one tap — but it stays a separate app: it is the one holding permission to access the saves, and no app without root can merge that inside itself.</string>
+    <string name="shizuku_install_note">Shizuku comes inside this app (v13.7.0, thedjchi fork) and installs with one tap - but it stays a separate app: it is the one holding permission to access the saves, and no app without root can merge that inside itself.</string>
     <string name="shizuku_pairing">After installing, open Shizuku and start it via wireless debugging; then come back here and tap "Ask Shizuku for permission".</string>
-    <string name="shizuku_install_failed">Could not install Shizuku — try again.</string>
+    <string name="shizuku_install_failed">Could not install Shizuku - try again.</string>
     <string name="install_unknown_apps">Allow "install unknown apps" for this app and tap again.</string>
 
     <!-- Outside the allowed Wi-Fi (card, 1.1.0) -->
@@ -186,12 +186,11 @@
     <string name="settings_theme">Theme</string>
     <string name="theme_dark">Dark</string>
     <string name="theme_light">Light</string>
-    <string name="theme_system">Follow system</string>
 
-    <!-- Choose game — Recompa catalog (1.1.0) -->
+    <!-- Choose game - Recompa catalog (1.1.0) -->
     <string name="btn_choose_game">Choose game</string>
     <string name="choose_title">Choose game</string>
-    <string name="choose_subtitle">Recompa online catalog — over 800 recompiled games. Tap a game to add it; the save path is confirmed afterwards.</string>
+    <string name="choose_subtitle">Recompa online catalog - over 800 recompiled games. Tap a game to add it; the save path is confirmed afterwards.</string>
     <string name="choose_search_hint">Search by name, game or package…</string>
     <string name="choose_loading">Loading catalog…</string>
     <string name="choose_empty">Could not load the catalog.</string>
@@ -204,7 +203,7 @@
     <string name="choose_unverified">Not verified</string>
     <string name="choose_installed">Installed</string>
     <string name="choose_unverified_title">Save may not be compatible</string>
-    <string name="choose_unverified_message">Save compatibility for %1$s between PC and Android has not been verified, and the save path is not known yet — the save format may differ and sync may not work. Add it anyway? The game is added disabled until the path is confirmed.</string>
+    <string name="choose_unverified_message">Save compatibility for %1$s between PC and Android has not been verified, and the save path is not known yet - the save format may differ and sync may not work. Add it anyway? The game is added disabled until the path is confirmed.</string>
     <string name="choose_unverified_confirm">Add anyway</string>
 
     <!-- Automatic updates (1.1.0) -->
@@ -214,25 +213,25 @@
     <string name="update_checking">Checking for updates…</string>
     <string name="update_latest">You already have the latest version.</string>
     <string name="update_available">New version available: %1$s</string>
-    <string name="update_available_banner">New version %1$s available — tap to update</string>
-    <string name="update_none">Could not check — try again with internet.</string>
+    <string name="update_available_banner">New version %1$s available - tap to update</string>
+    <string name="update_none">Could not check - try again with internet.</string>
     <string name="update_download">Download and install</string>
     <string name="update_downloading">Downloading the update…</string>
     <string name="update_download_failed">Could not download the update.</string>
     <string name="update_no_apk">The new version has no APK published yet.</string>
-    <string name="update_no_silent">Without root, installation always asks for your confirmation on the system screen — the app never installs itself.</string>
+    <string name="update_no_silent">Without root, installation always asks for your confirmation on the system screen - the app never installs itself.</string>
 
     <!-- Recovery after a crash (1.1.0) -->
     <string name="recovery_title">Recovery after closing</string>
-    <string name="recovery_hint">If the app closes unexpectedly or the phone restarts, monitoring and the daily sync come back on their own. Android may delay that restart to save battery — turning off battery optimization for this app makes recovery faster and more reliable.</string>
-    <string name="battery_opt_status_ok">Battery optimization off for this app — recovery active.</string>
-    <string name="battery_opt_status_off">Battery optimization on — Android may delay restarting monitoring.</string>
+    <string name="recovery_hint">If the app closes unexpectedly or the phone restarts, monitoring and the daily sync come back on their own. Android may delay that restart to save battery - turning off battery optimization for this app makes recovery faster and more reliable.</string>
+    <string name="battery_opt_status_ok">Battery optimization off for this app - recovery active.</string>
+    <string name="battery_opt_status_off">Battery optimization on - Android may delay restarting monitoring.</string>
     <string name="battery_opt_request">Turn off battery optimization</string>
-    <string name="battery_opt_failed">Could not open that screen — look for "battery optimization" in the Android settings.</string>
+    <string name="battery_opt_failed">Could not open that screen - look for "battery optimization" in the Android settings.</string>
 
     <!-- Only the PC triggers sync (1.1.3) -->
     <string name="pc_trigger_title">Only the PC triggers sync</string>
-    <string name="pc_trigger_hint">Battery saving: turns off continuous monitoring on the phone. The phone only checks in with the PC from time to time to sync — syncing after closing a game on the phone can then take up to the check-in interval. The PC, always plugged in, keeps watching its own games.</string>
+    <string name="pc_trigger_hint">Battery saving: turns off continuous monitoring on the phone. The phone only checks in with the PC from time to time to sync - syncing after closing a game on the phone can then take up to the check-in interval. The PC, always plugged in, keeps watching its own games.</string>
     <string name="pc_trigger_label">Only the PC triggers sync</string>
     <string name="manual_only_title">Only sync manually</string>
     <string name="manual_only_hint">The app never runs in the background: no monitoring, no PC check-ins, no daily sync. Syncing only happens when you tap Sync with the app open.</string>
@@ -250,4 +249,97 @@
     <string name="support_text">Recomp Save Sync is free and made by one person. If it helps you, consider buying the developer a coffee.</string>
     <string name="support_button">Support on Ko-fi</string>
     <string name="support_url">ko-fi.com/harleynascimento</string>
+    <string name="toast_shizuku_granted">Shizuku permission granted.</string>
+    <string name="toast_shizuku_denied">Shizuku permission denied.</string>
+    <string name="toast_shizuku_open_first">Open the Shizuku app and start it first.</string>
+    <string name="toast_shizuku_permission_failed">Couldn\'t request permission. Open Shizuku and start it first.</string>
+    <string name="toast_connection_saved">Connection saved.</string>
+    <string name="toast_path_spaces_removed">Extra spaces in the path were removed.</string>
+    <string name="toast_share_failed">Couldn\'t share: %1$s</string>
+    <string name="toast_error_log_cleared">Error log cleared.</string>
+    <string name="toast_open_failed">Error opening: %1$s. Try again.</string>
+    <string name="toast_selector_failed">Couldn\'t open the picker (%1$s).</string>
+    <string name="error_unknown">unknown</string>
+    <string name="notif_title">Save Sync - Recompiled Games</string>
+    <string name="notif_watching">Watching your games…</string>
+    <string name="notif_manual_only">Manual sync only.</string>
+    <string name="notif_pc_triggers">Only the PC triggers sync.</string>
+    <string name="notif_paused_wifi">Paused - outside the allowed Wi-Fi. Tap to open.</string>
+    <string name="notif_game_synced">%1$s synced.</string>
+    <string name="status_searching_pc">Looking for the PC on the network…</string>
+    <string name="backups_file_count">%1$d file(s)</string>
+    <string name="last_sync_at">Last sync: %1$s</string>
+    <string name="date_today">Today, %1$s</string>
+    <string name="date_yesterday">Yesterday, %1$s</string>
+    <string name="sync_step_starting">starting</string>
+    <string name="sync_step_ping_pc">pinging the PC (%1$s:8765)</string>
+    <string name="sync_step_listing_saves">listing saves via Shizuku (%1$s)</string>
+    <string name="log_crash_header">===== LAST CRASH =====</string>
+    <string name="log_share_subject">Recomp Save Sync - log</string>
+    <string name="note_save_path_unverified_long">Save to confirm: the exact subfolder inside files/ has not been verified on the device yet. Do not enable without confirming.</string>
+    <string name="state_pc_no_answer_short">PC not responding.</string>
+    <string name="state_sync_failed_short">Couldn\'t sync.</string>
+    <string name="sync_engine_plan_failed">Failed to compute the plan (Rust) - see the Log.</string>
+    <string name="sync_engine_rust_unavailable">Rust core unavailable (librecompsavesync.so did not load) - see the Log.</string>
+    <string name="sync_engine_folder_missing">Folder does not exist on the phone: %1$s - check the save path in the game settings.</string>
+    <string name="sync_engine_no_save_phone">No save found on the phone at %1$s - is the save on the PC? Choose Start from the PC or play once on the phone first.</string>
+    <string name="shizuku_not_active">Shizuku is not running or has no permission</string>
+    <string name="shizuku_starting_retry">Shizuku service still starting - try again</string>
+    <string name="shizuku_bind_failed">Failed to connect to Shizuku: %1$s</string>
+    <string name="shizuku_bind_timeout">Couldn\'t connect to the Shizuku service (bind with no reply in 15 s)</string>
+    <string name="shizuku_command_failed">Failed to run a command via Shizuku: %1$s</string>
+    <string name="nav_games">My games</string>
+    <string name="nav_pair">Connect PC</string>
+    <string name="nav_history">Log</string>
+    <string name="nav_options">Settings</string>
+    <string name="select_save">Choose the game to sync</string>
+    <string name="seal_ok">Up to date</string>
+    <string name="seal_wait">Waiting</string>
+    <string name="seal_new">New</string>
+    <string name="shortcut_sync_short">Sync saves</string>
+    <string name="shortcut_sync_long">Sync saves</string>
+    <string name="shortcut_pair_short">Pair with PC</string>
+    <string name="shortcut_pair_long">Pair with PC</string>
+    <string name="shortcut_games_short">Recompiled games</string>
+    <string name="shortcut_games_long">Recompiled games</string>
+    <string name="shortcut_history_short">History</string>
+    <string name="shortcut_history_long">History</string>
+    <string name="sync_sheet_empty">No eligible game right now.</string>
+    <string name="sync_reason_disabled">sync disabled</string>
+    <string name="sync_reason_open">game open</string>
+    <string name="sync_reason_syncing">already syncing</string>
+    <string name="sync_reason_not_installed">not installed</string>
+    <string name="shortcut_warn_pair">Pair with the PC first.</string>
+    <string name="shortcut_warn_open">Game open: sync returns when it closes.</string>
+    <string name="update_downloading_progress">Downloading update: %1$d%%</string>
+    <string name="update_retry">Retry download</string>
+    <string name="nav_attention_desc">Needs attention</string>
+    <string name="btn_browse_folder">Browse folder…</string>
+    <string name="folder_up">.. (up one folder)</string>
+    <string name="folder_pick_here">Use this folder</string>
+    <string name="folder_empty">No subfolder here.</string>
+    <string name="nav_choose">Choose game</string>
+    <string name="theme_oled">OLED</string>
+    <string name="pc_connected">PC connected</string>
+    <string name="pc_not_connected">PC not connected</string>
+    <string name="stat_last_sync">Last sync</string>
+    <string name="stat_games">Active games</string>
+    <string name="stat_catalog">Catalog</string>
+    <string name="stat_backup">Backup</string>
+    <string name="stat_backup_value">Before writing</string>
+    <string name="stat_never">Not yet</string>
+    <string name="stat_today">today %1$s</string>
+    <string name="stat_yesterday">yesterday %1$s</string>
+    <string name="stat_ports">%1$d ports</string>
+    <string name="home_note">Local network, no cloud, no root. Never syncs while the game is open.</string>
+    <string name="backup_label">Backup %1$d</string>
+    <string name="home_all_ok">All up to date</string>
+    <string name="home_all_ok_sub">All saves synced</string>
+    <string name="home_waiting">Waiting to sync</string>
+    <string name="home_waiting_sub">%1$d game(s) waiting</string>
+    <string name="home_no_pc">PC not connected</string>
+    <string name="home_no_pc_sub">Connect the PC to sync</string>
+    <string name="home_game_open">Game open</string>
+    <string name="home_recent">Recent activity</string>
+    <string name="home_recent_empty">No activity yet</string>
 </resources>

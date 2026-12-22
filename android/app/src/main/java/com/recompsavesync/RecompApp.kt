@@ -2,6 +2,7 @@ package com.recompsavesync
 
 import android.app.Application
 import android.content.Context
+import com.recompsavesync.sync.AppStrings
 import com.recompsavesync.sync.CrashLog
 import com.recompsavesync.sync.DailySyncScheduler
 import com.recompsavesync.sync.DiscoveryScheduler
@@ -60,6 +61,7 @@ class RecompApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        AppStrings.init(this)
         try {
             CrashLog.init(this)
             CrashLog.installUncaughtHandler()

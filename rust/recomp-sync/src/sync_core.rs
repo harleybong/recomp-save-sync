@@ -272,7 +272,8 @@ pub fn scan_folder(folder: &Path, include: Option<&[String]>) -> HashMap<String,
     }
     let match_all = is_match_all(include);
     let mut stack: Vec<PathBuf> = vec![folder.to_path_buf()];
-    let mut files: Vec<PathBuf> = Vec::new();
+    // Sem vetor intermediário de arquivos (otimização 3): cada
+    // arquivo é processado na própria travessia, com um só stat.
     while let Some(dir) = stack.pop() {
         let Ok(entries) = fs::read_dir(&dir) else {
             continue;
@@ -283,49 +284,48 @@ pub fn scan_folder(folder: &Path, include: Option<&[String]>) -> HashMap<String,
             };
             if ft.is_dir() {
                 // Desce-se também em pastas ocultas: o Python faz
-                // `rglob("*")` e só salta o item cujo NOME começa com
-                // `.` — um arquivo dentro de uma pasta oculta entra.
+                // `rglob("*")` e só salta o item cujo NOME começa
+                // com `.`.
                 stack.push(entry.path());
-            } else if ft.is_file() {
-                if entry.file_name().to_string_lossy().starts_with('.') {
-                    continue;
-                }
-                files.push(entry.path());
+                continue;
             }
+            if !ft.is_file() {
+                continue;
+            }
+            if entry.file_name().to_string_lossy().starts_with('.') {
+                continue;
+            }
+            let p = entry.path();
+            let Ok(md) = entry.metadata() else {
+                continue;
+            };
+            if !md.is_file() {
+                continue;
+            }
+            let Ok(rel) = p.strip_prefix(folder) else {
+                continue;
+            };
+            let rel_lossy = rel.to_string_lossy();
+            let rel = if rel_lossy.contains('\\') {
+                rel_lossy.replace('\\', "/")
+            } else {
+                rel_lossy.into_owned()
+            };
+            if !match_all && !matches_include(&rel, include) {
+                continue;
+            }
+            let mtime_ns = md
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok())
+                .map(|d| d.as_nanos())
+                .unwrap_or(0);
+            let mtime = mtime_ns as f64 / 1_000_000_000.0;
+            let Ok(digest) = cached_sha256(&p, md.len(), mtime_ns) else {
+                continue;
+            };
+            out.insert(rel.clone(), FileEntry::new(rel, md.len(), mtime, digest));
         }
-    }
-    // Sem ordenar aqui: o resultado é um mapa por caminho relativo e
-    // quem precisa de ordem ordena depois (`manifest`, planos).
-    for p in files {
-        let Ok(md) = fs::metadata(&p) else {
-            continue;
-        };
-        if !md.is_file() {
-            continue;
-        }
-        let Ok(rel) = p.strip_prefix(folder) else {
-            continue;
-        };
-        let rel_lossy = rel.to_string_lossy();
-        let rel = if rel_lossy.contains('\\') {
-            rel_lossy.replace('\\', "/")
-        } else {
-            rel_lossy.into_owned()
-        };
-        if !match_all && !matches_include(&rel, include) {
-            continue;
-        }
-        let mtime_ns = md
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok())
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        let mtime = mtime_ns as f64 / 1_000_000_000.0;
-        let Ok(digest) = cached_sha256(&p, md.len(), mtime_ns) else {
-            continue;
-        };
-        out.insert(rel.clone(), FileEntry::new(rel, md.len(), mtime, digest));
     }
     out
 }
@@ -413,6 +413,14 @@ pub fn backup_folder(
 
 /// Escreve via arquivo temporário + rename (não deixa arquivo a meio).
 pub fn write_atomic(data: &[u8], dest: &Path) -> io::Result<()> {
+    write_atomic_stream(&mut io::Cursor::new(data), dest).map(|_| ())
+}
+
+/// Como `write_atomic`, em fluxo com buffer de 64 KiB (otimização
+/// 5): arquivo grande nunca mora inteiro na memória. Se a leitura
+/// falhar a meio, o temporário é apagado e o destino antigo fica
+/// intacto. Devolve os bytes escritos.
+pub fn write_atomic_stream(reader: &mut dyn io::Read, dest: &Path) -> io::Result<u64> {
     if let Some(parent) = dest.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -423,9 +431,26 @@ pub fn write_atomic(data: &[u8], dest: &Path) -> io::Result<()> {
             .unwrap_or_else(|| "file".to_string())
     );
     let tmp = dest.with_file_name(tmp_name);
-    fs::write(&tmp, data)?;
-    fs::rename(&tmp, dest)?;
-    Ok(())
+    let resultado = (|| -> io::Result<u64> {
+        let mut file = fs::File::create(&tmp)?;
+        let mut buf = [0u8; 64 * 1024];
+        let mut total: u64 = 0;
+        loop {
+            let n = reader.read(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            io::Write::write_all(&mut file, &buf[..n])?;
+            total += n as u64;
+        }
+        drop(file);
+        fs::rename(&tmp, dest)?;
+        Ok(total)
+    })();
+    if resultado.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    resultado
 }
 
 /// Copia TODOS os arquivos de `src_folder` para `dst_folder`, sem
@@ -992,6 +1017,37 @@ mod tests {
         assert_eq!(fs::read(src.join("a.sav")).unwrap(), b"v1");
         // O restore fez backup do estado v2 antes de restaurar.
         assert_eq!(list_backups(&backups, "jogo").len(), 2);
+    }
+
+    #[test]
+    fn write_atomic_stream_grande_e_interrompido() {
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("save.bin");
+        // 32 MiB em fluxo, ida e volta com checksum.
+        let dados = vec![7u8; 32 * 1024 * 1024];
+        let n = write_atomic_stream(&mut io::Cursor::new(&dados), &dest).unwrap();
+        assert_eq!(n, dados.len() as u64);
+        assert_eq!(sha256_of(&dest).unwrap(), {
+            let mut h = Sha256::new();
+            h.update(&dados);
+            format!("{:x}", h.finalize())
+        });
+        // Leitura que falha a meio não substitui o arquivo bom.
+        struct FalhaApos(usize);
+        impl io::Read for FalhaApos {
+            fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+                if self.0 == 0 {
+                    return Err(io::Error::other("cortado"));
+                }
+                let n = self.0.min(buf.len());
+                buf[..n].fill(9);
+                self.0 -= n;
+                Ok(n)
+            }
+        }
+        assert!(write_atomic_stream(&mut FalhaApos(1000), &dest).is_err());
+        assert_eq!(fs::metadata(&dest).unwrap().len(), dados.len() as u64);
+        assert!(!dir.path().join("save.bin.tmp").exists());
     }
 
     #[test]

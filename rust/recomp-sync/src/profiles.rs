@@ -13,6 +13,8 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 
@@ -205,25 +207,45 @@ fn recomps_path_near_exe() -> Option<PathBuf> {
     }
 }
 
-/// Lê a base de recomps (lista de dicts). Ficheiro em falta ou
-/// inválido -> lista vazia (a UI mostra "base indisponível").
-pub fn load_recomps(path: Option<&Path>) -> Vec<serde_json::Value> {
-    let text: Option<String> = match path {
-        Some(p) => fs::read_to_string(p).ok(),
-        None => recomps_path_near_exe()
-            .and_then(|p| fs::read_to_string(p).ok())
-            .or_else(|| Some(EMBEDDED_RECOMPS.to_string())),
-    };
-    let Some(text) = text else {
-        return Vec::new();
-    };
-    let Ok(data) = serde_json::from_str::<serde_json::Value>(&text) else {
-        return Vec::new();
+/// Entrada tipada da base para a consulta de compatibilidade,
+/// parseada uma vez e guardada em cache (otimização 9).
+#[derive(Debug, Clone, Deserialize)]
+struct RecompCompat {
+    #[serde(default)]
+    id: Option<String>,
+    #[serde(default)]
+    save_compatibility: Option<String>,
+    #[serde(default)]
+    compatibility_note: Option<String>,
+}
+
+/// Base em cache, chaveada por caminho, tamanho e mtime do
+/// arquivo. Arquivo trocado ao lado do executável é relido na
+/// chamada seguinte; a base embutida parseia uma vez só.
+#[derive(PartialEq)]
+enum RecompsKey {
+    Embedded,
+    File(PathBuf, u64, SystemTime),
+    Missing(PathBuf),
+}
+
+struct CachedRecomps {
+    key: RecompsKey,
+    entries: Arc<Vec<serde_json::Value>>,
+    compat: Arc<Vec<RecompCompat>>,
+}
+
+static RECOMPS_CACHE: Mutex<Option<CachedRecomps>> = Mutex::new(None);
+
+fn parse_recomps(text: &str) -> (Vec<serde_json::Value>, Vec<RecompCompat>) {
+    let Ok(data) = serde_json::from_str::<serde_json::Value>(text) else {
+        return (Vec::new(), Vec::new());
     };
     let serde_json::Value::Array(list) = data else {
-        return Vec::new();
+        return (Vec::new(), Vec::new());
     };
-    list.into_iter()
+    let entries: Vec<serde_json::Value> = list
+        .into_iter()
         .filter(|e| {
             e.is_object()
                 && e.get("id")
@@ -231,7 +253,63 @@ pub fn load_recomps(path: Option<&Path>) -> Vec<serde_json::Value> {
                     .map(|s| !s.is_empty())
                     .unwrap_or(false)
         })
-        .collect()
+        .collect();
+    let compat = entries
+        .iter()
+        .filter_map(|e| serde_json::from_value::<RecompCompat>(e.clone()).ok())
+        .collect();
+    (entries, compat)
+}
+
+fn load_recomps_cached(
+    path: Option<&Path>,
+) -> (Arc<Vec<serde_json::Value>>, Arc<Vec<RecompCompat>>) {
+    // Resolve a fonte: caminho pedido, arquivo junto ao executável
+    // ou base embutida (chave None).
+    let file: Option<PathBuf> = match path {
+        Some(p) => Some(p.to_path_buf()),
+        None => recomps_path_near_exe(),
+    };
+    let key = match &file {
+        None => RecompsKey::Embedded,
+        Some(f) => match fs::metadata(f) {
+            Ok(md) => match md.modified() {
+                Ok(mtime) => RecompsKey::File(f.clone(), md.len(), mtime),
+                Err(_) => RecompsKey::Missing(f.clone()),
+            },
+            Err(_) => RecompsKey::Missing(f.clone()),
+        },
+    };
+    {
+        let cache = RECOMPS_CACHE.lock().unwrap();
+        if let Some(cached) = cache.as_ref() {
+            if cached.key == key {
+                return (Arc::clone(&cached.entries), Arc::clone(&cached.compat));
+            }
+        }
+    }
+    let text: Option<String> = match &file {
+        Some(f) => fs::read_to_string(f).ok(),
+        None => Some(EMBEDDED_RECOMPS.to_string()),
+    };
+    let (entries, compat) = match text {
+        Some(text) => parse_recomps(&text),
+        None => (Vec::new(), Vec::new()),
+    };
+    let entries = Arc::new(entries);
+    let compat = Arc::new(compat);
+    *RECOMPS_CACHE.lock().unwrap() = Some(CachedRecomps {
+        key,
+        entries: Arc::clone(&entries),
+        compat: Arc::clone(&compat),
+    });
+    (entries, compat)
+}
+
+/// Lê a base de recomps (lista de dicts). Ficheiro em falta ou
+/// inválido -> lista vazia (a UI mostra "base indisponível").
+pub fn load_recomps(path: Option<&Path>) -> Vec<serde_json::Value> {
+    load_recomps_cached(path).0.as_ref().clone()
 }
 
 /// `(estado, nota)` da compatibilidade do save de um jogo.
@@ -240,21 +318,17 @@ pub fn load_recomps(path: Option<&Path>) -> Vec<serde_json::Value> {
 /// perfil (jogos personalizados guardam `save_compatibility` /
 /// `compatibility_note` no config.json). Sem nada: `("unknown", ...)`.
 pub fn compatibility_for(game_id: &str, custom_games: &[serde_json::Value]) -> (String, String) {
-    for entry in load_recomps(None) {
-        if entry.get("id").and_then(|v| v.as_str()) == Some(game_id) {
+    for entry in load_recomps_cached(None).1.iter() {
+        if entry.id.as_deref() == Some(game_id) {
             let status = entry
-                .get("save_compatibility")
-                .and_then(|v| v.as_str())
+                .save_compatibility
+                .as_deref()
                 .unwrap_or(COMPAT_UNKNOWN);
             let status = match status {
                 COMPAT_COMPATIBLE | COMPAT_PARTIAL | COMPAT_UNKNOWN => status,
                 _ => COMPAT_UNKNOWN,
             };
-            let mut note = entry
-                .get("compatibility_note")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
+            let mut note = entry.compatibility_note.clone().unwrap_or_default();
             if status == COMPAT_UNKNOWN && note.is_empty() {
                 note = COMPAT_UNKNOWN_NOTE.to_string();
             }
@@ -326,6 +400,27 @@ mod tests {
         })];
         let g = get_game("windwaker-hd", &custom).unwrap();
         assert_eq!(g.name, "WW custom");
+    }
+
+    #[test]
+    fn recomps_cache_rele_arquivo_trocado() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("recomps.json");
+        std::fs::write(
+            &path,
+            r#"[{"id":"jogo-a","save_compatibility":"compatible","compatibility_note":""}]"#,
+        )
+        .unwrap();
+        assert_eq!(load_recomps(Some(&path)).len(), 1);
+        // Tamanho diferente: a chave do cache muda e relê.
+        std::fs::write(
+            &path,
+            r#"[{"id":"jogo-a","save_compatibility":"partial","compatibility_note":"nota nova e maior"},{"id":"jogo-b"}]"#,
+        )
+        .unwrap();
+        let back = load_recomps(Some(&path));
+        assert_eq!(back.len(), 2);
+        assert_eq!(back[0]["save_compatibility"], "partial");
     }
 
     #[test]

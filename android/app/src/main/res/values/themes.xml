@@ -1,12 +1,116 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Temas normais da previa aprovada: Claro, Escuro e OLED. -->
 <resources>
-    <!-- DayNight: segue o tema do sistema (claro/escuro). -->
-    <style name="AppTheme" parent="Theme.AppCompat.DayNight.NoActionBar">
-        <item name="colorPrimary">@color/accent</item>
-        <item name="colorPrimaryDark">@color/accent</item>
-        <item name="colorAccent">@color/accent</item>
-        <item name="android:windowBackground">@color/bg</item>
-        <item name="android:textColorPrimary">@color/text</item>
-        <item name="android:textColorSecondary">@color/secondary</item>
+    <style name="Theme.Recomp.Light" parent="Theme.AppCompat.NoActionBar">
+        <item name="appBg">#F4F6F8</item>
+        <item name="appSurface">#FFFFFF</item>
+        <item name="appText">#16232B</item>
+        <item name="appSecondary">#687782</item>
+        <item name="appBorder">#DDE4EA</item>
+        <item name="appAccent">#0E7C86</item>
+        <item name="appAccentAlt">#35C4A0</item>
+        <item name="appAccentSoft">#E6F4F5</item>
+        <item name="appOnAccent">#FFFFFF</item>
+        <item name="appOk">#1A9E54</item>
+        <item name="appOkSoft">#E7F7EE</item>
+        <item name="appWarn">#D97706</item>
+        <item name="appWarnSoft">#FDF0E0</item>
+        <item name="appError">#C62828</item>
+        <item name="appErrorSoft">#FDECEA</item>
+        <item name="appMuted">#8A97A3</item>
+        <item name="colorPrimary">?attr/appAccent</item>
+        <item name="colorPrimaryDark">?attr/appBg</item>
+        <item name="colorAccent">?attr/appAccent</item>
+        <item name="android:windowBackground">?attr/appBg</item>
+        <item name="android:colorBackground">?attr/appBg</item>
+        <item name="android:textColorPrimary">?attr/appText</item>
+        <item name="android:textColorSecondary">?attr/appSecondary</item>
+        <item name="android:textColorHint">?attr/appMuted</item>
+        <item name="android:editTextColor">?attr/appText</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="colorControlNormal">?attr/appSecondary</item>
+        <item name="colorControlActivated">?attr/appAccent</item>
+        <item name="colorControlHighlight">?attr/appAccentSoft</item>
+        <item name="alertDialogTheme">@style/Theme.Recomp.Dialog</item>
+    </style>
+    <style name="Theme.Recomp.Dark" parent="Theme.AppCompat.NoActionBar">
+        <item name="appBg">#12181E</item>
+        <item name="appSurface">#1B242E</item>
+        <item name="appText">#EEF3F7</item>
+        <item name="appSecondary">#A7B4BF</item>
+        <item name="appBorder">#2A3642</item>
+        <item name="appAccent">#2BB3BF</item>
+        <item name="appAccentAlt">#35C4A0</item>
+        <item name="appAccentSoft">#17333A</item>
+        <item name="appOnAccent">#FFFFFF</item>
+        <item name="appOk">#3ECF7A</item>
+        <item name="appOkSoft">#123324</item>
+        <item name="appWarn">#F0A13C</item>
+        <item name="appWarnSoft">#3A2A12</item>
+        <item name="appError">#FF7A72</item>
+        <item name="appErrorSoft">#3A1D1B</item>
+        <item name="appMuted">#7D8B97</item>
+        <item name="colorPrimary">?attr/appAccent</item>
+        <item name="colorPrimaryDark">?attr/appBg</item>
+        <item name="colorAccent">?attr/appAccent</item>
+        <item name="android:windowBackground">?attr/appBg</item>
+        <item name="android:colorBackground">?attr/appBg</item>
+        <item name="android:textColorPrimary">?attr/appText</item>
+        <item name="android:textColorSecondary">?attr/appSecondary</item>
+        <item name="android:textColorHint">?attr/appMuted</item>
+        <item name="android:editTextColor">?attr/appText</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="colorControlNormal">?attr/appSecondary</item>
+        <item name="colorControlActivated">?attr/appAccent</item>
+        <item name="colorControlHighlight">?attr/appAccentSoft</item>
+        <item name="alertDialogTheme">@style/Theme.Recomp.Dialog</item>
+    </style>
+    <style name="Theme.Recomp.Oled" parent="Theme.AppCompat.NoActionBar">
+        <item name="appBg">#000000</item>
+        <item name="appSurface">#0A0A0A</item>
+        <item name="appText">#FFFFFF</item>
+        <item name="appSecondary">#B8C0C7</item>
+        <item name="appBorder">#262626</item>
+        <item name="appAccent">#2BB3BF</item>
+        <item name="appAccentAlt">#35C4A0</item>
+        <item name="appAccentSoft">#0D2B2F</item>
+        <item name="appOnAccent">#FFFFFF</item>
+        <item name="appOk">#3ECF7A</item>
+        <item name="appOkSoft">#0A2417</item>
+        <item name="appWarn">#F0A13C</item>
+        <item name="appWarnSoft">#2B1F0C</item>
+        <item name="appError">#FF7A72</item>
+        <item name="appErrorSoft">#2B1210</item>
+        <item name="appMuted">#8A939B</item>
+        <item name="colorPrimary">?attr/appAccent</item>
+        <item name="colorPrimaryDark">?attr/appBg</item>
+        <item name="colorAccent">?attr/appAccent</item>
+        <item name="android:windowBackground">?attr/appBg</item>
+        <item name="android:colorBackground">?attr/appBg</item>
+        <item name="android:textColorPrimary">?attr/appText</item>
+        <item name="android:textColorSecondary">?attr/appSecondary</item>
+        <item name="android:textColorHint">?attr/appMuted</item>
+        <item name="android:editTextColor">?attr/appText</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="colorControlNormal">?attr/appSecondary</item>
+        <item name="colorControlActivated">?attr/appAccent</item>
+        <item name="colorControlHighlight">?attr/appAccentSoft</item>
+        <item name="alertDialogTheme">@style/Theme.Recomp.Dialog</item>
+    </style>
+    <style name="AppTheme" parent="Theme.Recomp.Light" />
+    <style name="Theme.Recomp.Dialog" parent="Theme.AppCompat.Dialog.Alert">
+        <item name="android:windowBackground">?attr/appSurface</item>
+        <item name="android:textColorPrimary">?attr/appText</item>
+        <item name="android:textColorSecondary">?attr/appSecondary</item>
+        <item name="colorAccent">?attr/appAccent</item>
     </style>
 </resources>

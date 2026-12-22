@@ -8,7 +8,6 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.app.AppCompatActivity
 import com.recompsavesync.R
 import com.recompsavesync.shizuku.ShizukuShell
 import com.recompsavesync.sync.GameProfiles
@@ -17,18 +16,17 @@ import com.recompsavesync.sync.LogStore
 import com.recompsavesync.sync.SyncClient
 import com.recompsavesync.sync.SyncEngine
 
-/** Backups de um jogo — lista (via Shizuku) com restaurar.
+/** Backups de um jogo - lista (via Shizuku) com restaurar.
  *  Restaurar faz backup do save atual antes de trocar. */
-class BackupsActivity : AppCompatActivity() {
+class BackupsActivity : BaseActivity() {
+    override val navDest: NavDest = NavDest.GAMES
+    override val navSecondary: Boolean = true
 
     private lateinit var container: LinearLayout
     private lateinit var tvEmpty: TextView
     private var gameId: String = ""
     private var gameName: String = ""
 
-    override fun attachBaseContext(newBase: Context) {
-        super.attachBaseContext(LocaleHelper.wrap(newBase))
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -39,7 +37,7 @@ class BackupsActivity : AppCompatActivity() {
         val game = GameProfiles.byId(MainActivity.prefs(this), gameId)
         gameName = game?.name ?: gameId
         findViewById<TextView>(R.id.tvTitle).text =
-            "${getString(R.string.backups_title)} — $gameName"
+            "${getString(R.string.backups_title)} - $gameName"
         refresh()
     }
 
@@ -53,22 +51,29 @@ class BackupsActivity : AppCompatActivity() {
             } catch (_: Exception) {
                 emptyList()
             }
+            // Contagem em lote (otimizacao 14): um comando para todos.
+            val counts = try {
+                ShizukuShell.countFilesBatch(
+                    stamps.map { "${SyncEngine.BACKUP_ROOT}/$gameId/$it" })
+            } catch (_: Exception) {
+                emptyMap()
+            }
             runOnUiThread {
                 if (stamps.isEmpty()) {
                     tvEmpty.visibility = android.view.View.VISIBLE
                     return@runOnUiThread
                 }
-                for (stamp in stamps) {
-                    container.addView(buildRow(stamp))
+                stamps.forEachIndexed { index, stamp ->
+                    container.addView(buildRow(stamp, index + 1,
+                        counts["${SyncEngine.BACKUP_ROOT}/$gameId/$stamp"] ?: 0))
                 }
             }
         }.start()
     }
 
-    private fun buildRow(stamp: String): android.view.View {
+    private fun buildRow(stamp: String, index: Int, fileCount: Int): android.view.View {
         val row = LayoutInflater.from(this).inflate(
-            R.layout.item_game_card, container, false)
-        row.findViewById<android.view.View>(R.id.btnMenu).visibility = android.view.View.GONE
+            R.layout.item_backup_row, container, false)
         // "20261205-143022" -> "05/12/2026 14:30"
         val pretty = run {
             val d = stamp.take(8)
@@ -78,17 +83,14 @@ class BackupsActivity : AppCompatActivity() {
                     "${t.substring(0, 2)}:${t.substring(2, 4)}"
             else stamp
         }
-        row.findViewById<TextView>(R.id.tvStatus).text = ""
-        row.findViewById<TextView>(R.id.tvName).text = pretty
-        row.findViewById<TextView>(R.id.tvName).textSize = 15f
-        val tvLast = row.findViewById<TextView>(R.id.tvLastSync)
-        Thread {
-            val n = ShizukuShell.countFiles("${SyncEngine.BACKUP_ROOT}/$gameId/$stamp")
-            runOnUiThread { tvLast.text = "$n arquivo(s)" }
-        }.start()
-        val btn = row.findViewById<Button>(R.id.btnSync)
-        btn.text = getString(R.string.btn_restore)
-        btn.setOnClickListener { confirmRestore(stamp) }
+        row.findViewById<TextView>(R.id.tvBackupLabel).text =
+            getString(R.string.backup_label, index)
+        row.findViewById<TextView>(R.id.tvBackupDate).text = pretty
+        row.findViewById<TextView>(R.id.tvBackupFiles).text =
+            getString(R.string.backups_file_count, fileCount)
+        row.findViewById<Button>(R.id.btnRestore).setOnClickListener {
+            confirmRestore(stamp)
+        }
         return row
     }
 

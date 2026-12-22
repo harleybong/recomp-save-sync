@@ -11,8 +11,10 @@ android {
         applicationId = "com.recompsavesync"
         minSdk = 26
         targetSdk = 34
-        versionCode = 28
-        versionName = "2.0.5"
+        versionCode = 29
+        versionName = "3.0.0"
+        // Otimizacao 26: so os tres idiomas do app no pacote.
+        resourceConfigurations += listOf("pt", "en", "es")
     }
 
     // Assinatura do APK final (release) — lida de propriedades do Gradle
@@ -141,4 +143,5 @@ dependencies {
     // periódico persistente, com conhecimento do Doze; ver
     // sync/DailySyncWorker.kt para a escolha contra AlarmManager.
     implementation("androidx.work:work-runtime-ktx:2.9.0")
+    testImplementation("junit:junit:4.13.2")
 }

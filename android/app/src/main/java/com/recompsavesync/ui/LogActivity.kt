@@ -6,28 +6,24 @@ import android.os.Bundle
 import android.widget.Button
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AppCompatActivity
 import com.recompsavesync.R
 import com.recompsavesync.sync.CrashLog
 import com.recompsavesync.sync.LocaleHelper
 import com.recompsavesync.sync.LogStore
 
-/** Registro — tela secundária com as últimas ações.
+/** Registro - tela secundária com as últimas ações.
  *
  *  Desde a 0.1.1 o registro é persistente (arquivo): se o app fechou
  *  com bug, o último crash aparece no topo desta tela, com o stack
  *  trace completo, e o botão Compartilhar manda o texto para
- *  WhatsApp/e-mail — sem precisar de logcat nem de PC. */
-class LogActivity : AppCompatActivity() {
-    override fun attachBaseContext(newBase: Context) {
-        super.attachBaseContext(LocaleHelper.wrap(newBase))
-    }
+ *  WhatsApp/e-mail - sem precisar de logcat nem de PC. */
+class LogActivity : BaseActivity() {
+    override val navDest: NavDest = NavDest.HISTORY
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_log)
         // Barra flutuante (1.1.7): Log é a aba ativa aqui.
-        BottomNav.bind(this, BottomNav.Tab.LOG)
         SupportSection.bind(this)
         // Apoie o projeto (1.1.10): seção no fim da tela.
         val tvLog = findViewById<TextView>(R.id.tvLog)
@@ -38,7 +34,7 @@ class LogActivity : AppCompatActivity() {
 
         val parts = mutableListOf<String>()
         if (!crash.isNullOrBlank()) {
-            parts += "===== ÚLTIMO FECHAMENTO COM ERRO =====\n$crash"
+            parts += getString(R.string.log_crash_header) + "\n" + crash
         }
         val logText = persisted.ifBlank { memory.joinToString("\n") }
         if (logText.isNotBlank()) parts += logText
@@ -52,13 +48,13 @@ class LogActivity : AppCompatActivity() {
             }
             val send = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
-                putExtra(Intent.EXTRA_SUBJECT, "Recomp Save Sync — registro")
+                putExtra(Intent.EXTRA_SUBJECT, getString(R.string.log_share_subject))
                 putExtra(Intent.EXTRA_TEXT, full.take(100_000))
             }
             try {
                 startActivity(Intent.createChooser(send, getString(R.string.share_log)))
             } catch (e: Exception) {
-                Toast.makeText(this, "Não consegui compartilhar: ${e.message}", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, getString(R.string.toast_share_failed, e.message ?: ""), Toast.LENGTH_LONG).show()
             }
         }
         findViewById<Button>(R.id.btnClearCrash).setOnClickListener {
@@ -68,7 +64,7 @@ class LogActivity : AppCompatActivity() {
                 LogStore.clear()
             } catch (_: Exception) {
             }
-            Toast.makeText(this, "Registro de erro apagado.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, R.string.toast_error_log_cleared, Toast.LENGTH_SHORT).show()
             recreate()
         }
     }

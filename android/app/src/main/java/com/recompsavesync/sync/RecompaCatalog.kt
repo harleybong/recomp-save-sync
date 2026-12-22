@@ -1,7 +1,11 @@
 package com.recompsavesync.sync
 
 import android.content.Context
+import android.util.JsonReader
+import android.util.JsonToken
 import org.json.JSONObject
+import java.io.Reader
+import java.io.StringReader
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -134,7 +138,7 @@ object RecompaCatalog {
             System.currentTimeMillis() - cache.lastModified() < CACHE_MAX_AGE_MS
         if (!forceRefresh && cacheFresh) {
             memoryCache?.takeIf { memoryCacheStamp == stampOf(cache) }?.let { return it }
-            parse(cache.readText())?.let {
+            cache.bufferedReader().use { parse(it) }?.let {
                 val loaded = it.copy(source = Source.CACHE)
                 memoryCache = loaded
                 memoryCacheStamp = stampOf(cache)
@@ -144,9 +148,13 @@ object RecompaCatalog {
         try {
             when (val result = downloadAny(ctx, conditional = cache.exists())) {
                 is Download.Fresh -> {
-                    parse(result.text)?.let {
+                    result.file.bufferedReader().use { parse(it) }?.let {
                         try {
-                            writeAtomic(cache, result.text)
+                            cache.parentFile?.mkdirs()
+                            if (!result.file.renameTo(cache)) {
+                                result.file.copyTo(cache, overwrite = true)
+                                result.file.delete()
+                            }
                             writeAtomic(validatorsFile(ctx), result.validators)
                         } catch (_: Exception) {
                         }
@@ -165,7 +173,7 @@ object RecompaCatalog {
                         return it
                     }
                     if (cache.exists()) {
-                        parse(cache.readText())?.let {
+                        cache.bufferedReader().use { parse(it) }?.let {
                             cache.setLastModified(System.currentTimeMillis())
                             val loaded = it.copy(source = Source.CACHE)
                             memoryCache = loaded
@@ -181,7 +189,7 @@ object RecompaCatalog {
         if (cache.exists()) {
             try {
                 memoryCache?.takeIf { memoryCacheStamp == stampOf(cache) }?.let { return it }
-                parse(cache.readText())?.let {
+                cache.bufferedReader().use { parse(it) }?.let {
                     val loaded = it.copy(source = Source.CACHE)
                     memoryCache = loaded
                     memoryCacheStamp = stampOf(cache)
@@ -194,7 +202,7 @@ object RecompaCatalog {
     }
 
     private sealed class Download {
-        data class Fresh(val text: String, val validators: String) : Download()
+        data class Fresh(val file: File, val validators: String) : Download()
         object NotModified : Download()
         object Failed : Download()
     }
@@ -235,13 +243,18 @@ object RecompaCatalog {
                 props.setProperty("url", url)
                 c.getHeaderField("ETag")?.let { props.setProperty("etag", it) }
                 c.getHeaderField("Last-Modified")?.let { props.setProperty("lastModified", it) }
-                val text = c.inputStream.bufferedReader().use { it.readText() }
+                val dir = File(ctx.filesDir, "catalog").apply { mkdirs() }
+                val tmp = File(dir, "index.json.download")
+                c.inputStream.use { input ->
+                    tmp.outputStream().use { output -> input.copyTo(output) }
+                }
                 c.disconnect()
-                if (text.isNotBlank()) {
+                if (tmp.length() > 0) {
                     val out = java.io.StringWriter()
                     props.store(out, null)
-                    return Download.Fresh(text, out.toString())
+                    return Download.Fresh(tmp, out.toString())
                 }
+                tmp.delete()
             } catch (e: Exception) {
                 lastError = e
             }
@@ -262,34 +275,126 @@ object RecompaCatalog {
      *  id, nome, jogo e, do primeiro fork, pacote e repositório.
      *  O arquivo tem ~9 MB / 800+ ports — o parse corre sempre
      *  numa thread em segundo plano (a tela é que o chama). */
-    fun parse(text: String): Loaded? {
+    fun parse(text: String): Loaded? = parse(StringReader(text))
+
+    /** Parse em fluxo com JsonReader (otimizacao 22): extrai so os
+     *  campos usados, sem montar a arvore dos cerca de 9 MB. Campo
+     *  ausente, nulo ou fora de ordem trata igual ao parse antigo. */
+    fun parse(reader: Reader): Loaded? {
         return try {
-            val root = JSONObject(text)
-            val generatedAt = root.optString("generated_at").takeIf { it.isNotBlank() }
-            val arr = root.getJSONArray("ports")
-            val ports = (0 until arr.length()).mapNotNull { i ->
-                val o = arr.getJSONObject(i)
-                val id = o.optString("id").takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                val name = o.optString("name").takeIf { it.isNotBlank() } ?: id
-                val game = o.optString("game").takeIf { it.isNotBlank() } ?: name
-                var pkg: String? = null
-                var repo: String? = null
-                val forks = o.optJSONArray("forks")
-                if (forks != null && forks.length() > 0) {
-                    val fork = forks.getJSONObject(0)
-                    pkg = fork.optString("package").takeIf { it.isNotBlank() }
-                    repo = fork.optString("repo").takeIf { it.isNotBlank() }
+            val jr = JsonReader(reader)
+            var generatedAt: String? = null
+            var ports: List<Port>? = null
+            jr.beginObject()
+            while (jr.hasNext()) {
+                when (jr.nextName()) {
+                    "generated_at" -> generatedAt = nextStringOrNull(jr)
+                        ?.takeIf { it.isNotBlank() }
+                    "ports" -> ports = parsePorts(jr)
+                    else -> jr.skipValue()
                 }
-                val (verified, localGameId) = verifiedLayer(pkg)
-                val art = o.optJSONObject("art")
-                val coverUrl = art?.optString("cover")
-                    ?.takeIf { it.isNotBlank() }
-                Port(id, name, game, pkg, repo, coverUrl, verified, localGameId)
             }
-            Loaded(ports, Source.NETWORK, generatedAt)
+            jr.endObject()
+            val list = ports ?: return null
+            Loaded(list, Source.NETWORK, generatedAt)
         } catch (_: Exception) {
             null
         }
+    }
+
+    private fun nextStringOrNull(jr: JsonReader): String? =
+        if (jr.peek() == JsonToken.NULL) {
+            jr.nextNull(); null
+        } else {
+            try { jr.nextString() } catch (_: Exception) { jr.skipValue(); null }
+        }
+
+    private fun parsePorts(jr: JsonReader): List<Port> {
+        val ports = mutableListOf<Port>()
+        if (jr.peek() == JsonToken.NULL) {
+            jr.nextNull(); return ports
+        }
+        jr.beginArray()
+        while (jr.hasNext()) {
+            parsePort(jr)?.let { ports += it }
+        }
+        jr.endArray()
+        return ports
+    }
+
+    private fun parsePort(jr: JsonReader): Port? {
+        var id: String? = null
+        var name: String? = null
+        var game: String? = null
+        var pkg: String? = null
+        var repo: String? = null
+        var cover: String? = null
+        jr.beginObject()
+        while (jr.hasNext()) {
+            when (jr.nextName()) {
+                "id" -> id = nextStringOrNull(jr)
+                "name" -> name = nextStringOrNull(jr)
+                "game" -> game = nextStringOrNull(jr)
+                "forks" -> {
+                    val first = parseFirstFork(jr)
+                    pkg = first?.first
+                    repo = first?.second
+                }
+                "art" -> cover = parseArtCover(jr)
+                else -> jr.skipValue()
+            }
+        }
+        jr.endObject()
+        val pid = id?.takeIf { it.isNotBlank() } ?: return null
+        val pname = name?.takeIf { it.isNotBlank() } ?: pid
+        val pgame = game?.takeIf { it.isNotBlank() } ?: pname
+        val (verified, localGameId) = verifiedLayer(pkg)
+        return Port(pid, pname, pgame, pkg, repo,
+            cover?.takeIf { it.isNotBlank() }, verified, localGameId)
+    }
+
+    private fun parseFirstFork(jr: JsonReader): Pair<String?, String?>? {
+        if (jr.peek() == JsonToken.NULL) {
+            jr.nextNull(); return null
+        }
+        var result: Pair<String?, String?>? = null
+        jr.beginArray()
+        var first = true
+        while (jr.hasNext()) {
+            if (first) {
+                var pkg: String? = null
+                var repo: String? = null
+                jr.beginObject()
+                while (jr.hasNext()) {
+                    when (jr.nextName()) {
+                        "package" -> pkg = nextStringOrNull(jr)?.takeIf { it.isNotBlank() }
+                        "repo" -> repo = nextStringOrNull(jr)?.takeIf { it.isNotBlank() }
+                        else -> jr.skipValue()
+                    }
+                }
+                jr.endObject()
+                result = pkg to repo
+                first = false
+            } else {
+                jr.skipValue()
+            }
+        }
+        jr.endArray()
+        return result
+    }
+
+    private fun parseArtCover(jr: JsonReader): String? {
+        if (jr.peek() == JsonToken.NULL) {
+            jr.nextNull(); return null
+        }
+        var cover: String? = null
+        jr.beginObject()
+        while (jr.hasNext()) {
+            if (jr.nextName() == "cover") cover = nextStringOrNull(jr)
+            else jr.skipValue()
+        }
+        jr.endObject()
+        return cover
     }
 
     /** Base embutida como fallback (os 22 jogos de
@@ -308,6 +413,43 @@ object RecompaCatalog {
                 localGameId = localGameId ?: entry.id,
             )
         }
+
+    private fun coverIndexFile(ctx: Context) =
+        File(File(ctx.filesDir, "catalog"), "covers.json")
+
+    /** Indice enxuto de capas (otimizacao 23): pacote para URL, com
+     *  a mesma validade de 24 h do cache. Com indice fresco a home
+     *  nao parseia o catalogo inteiro; sem indice ou vencido, cai
+     *  no carregamento atual e regrava o indice. */
+    fun covers(ctx: Context): Map<String, String> {
+        val index = coverIndexFile(ctx)
+        if (index.exists() &&
+            System.currentTimeMillis() - index.lastModified() < CACHE_MAX_AGE_MS) {
+            try {
+                val o = JSONObject(index.readText())
+                val map = mutableMapOf<String, String>()
+                val keys = o.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    o.optString(k).takeIf { it.isNotBlank() }?.let { map[k] = it }
+                }
+                if (map.isNotEmpty()) return map
+            } catch (_: Exception) {
+            }
+        }
+        val map = load(ctx).ports.mapNotNull { port ->
+            val pkg = port.androidPackage?.takeIf { it.isNotBlank() }
+            val url = port.coverUrl?.takeIf { it.isNotBlank() }
+            if (pkg != null && url != null) pkg to url else null
+        }.toMap()
+        if (map.isNotEmpty()) {
+            try {
+                writeAtomic(index, JSONObject(map).toString())
+            } catch (_: Exception) {
+            }
+        }
+        return map
+    }
 
     /** Perfil novo a partir de um jogo do catálogo: sempre
      *  DESATIVADO e sem caminho de save — o utilizador confirma o

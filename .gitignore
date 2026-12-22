@@ -26,3 +26,5 @@ windows/save-backups/
 android/app/build/
 # Ferramentas baixadas na VM (podem ser baixadas de novo)
 android/build-tools/
+
+rust/target/

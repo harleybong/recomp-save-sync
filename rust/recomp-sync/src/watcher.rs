@@ -16,15 +16,13 @@
 //! Deteção de processo: o Python prefere `psutil` e cai para
 //! `tasklist` no Windows (sempre com `CREATE_NO_WINDOW`, para não
 //! piscar uma janela de cmd a cada poll — bug relatado pelo Harley).
-//! Em Rust não há `psutil`: usa-se o `tasklist` diretamente (via
-//! `std::os::windows::process::CommandExt`, com a mesma flag
-//! `CREATE_NO_WINDOW`) e `/proc` no Linux / `pgrep` no macOS. Ver
-//! pendente no README: deteção por API do Windows (Toolhelp32) como
-//! refinamento futuro — o `tasklist` é o fallback documentado do
-//! Python e comporta-se igual.
+//! Em Rust não há `psutil`: no Windows usa-se o snapshot Toolhelp32
+//! (otimização 1 da 3.0, sem nascer processo a cada poll), com o
+//! `tasklist` como reserva se o snapshot falhar; `/proc` no Linux e
+//! `pgrep` no macOS. A comparação continua por nome exato sem caixa.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 use crate::initial;
@@ -51,7 +49,9 @@ fn is_process_running_lower(wanted: &[String]) -> bool {
     }
     #[cfg(windows)]
     {
-        is_process_running_tasklist(wanted)
+        // Snapshot Toolhelp32 primeiro; só se ele falhar é que o
+        // tasklist nasce, como reserva.
+        is_process_running_toolhelp(wanted).unwrap_or_else(|| is_process_running_tasklist(wanted))
     }
     #[cfg(target_os = "linux")]
     {
@@ -60,6 +60,88 @@ fn is_process_running_lower(wanted: &[String]) -> bool {
     #[cfg(not(any(windows, target_os = "linux")))]
     {
         is_process_running_pgrep(wanted)
+    }
+}
+
+/// Nome de processo casa com algum dos procurados (já em
+/// minúsculas)? Comparação exata sem caixa: ASCII compara direto,
+/// fora do ASCII baixa os dois lados.
+fn process_name_matches(wanted: &[String], candidate: &str) -> bool {
+    wanted.iter().any(|w| {
+        if w.is_ascii() && candidate.is_ascii() {
+            w.eq_ignore_ascii_case(candidate)
+        } else {
+            w == &candidate.to_lowercase()
+        }
+    })
+}
+
+/// Deteção por snapshot Toolhelp32, sem nascer processo nenhum.
+/// `None` se o snapshot falhar, para quem chama cair no tasklist.
+/// O nome no snapshot é o do executável, truncado em 260
+/// caracteres pelo próprio Windows, igual ao que o tasklist mostra.
+#[cfg(windows)]
+fn is_process_running_toolhelp(wanted: &[String]) -> Option<bool> {
+    #[repr(C)]
+    struct ProcessEntry32W {
+        dw_size: u32,
+        cnt_usage: u32,
+        th32_process_id: u32,
+        th32_default_heap_id: usize,
+        th32_module_id: u32,
+        cnt_threads: u32,
+        th32_parent_process_id: u32,
+        pc_pri_class_base: i32,
+        dw_flags: u32,
+        sz_exe_file: [u16; 260],
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CreateToolhelp32Snapshot(flags: u32, process_id: u32) -> isize;
+        fn Process32FirstW(snapshot: isize, entry: *mut ProcessEntry32W) -> i32;
+        fn Process32NextW(snapshot: isize, entry: *mut ProcessEntry32W) -> i32;
+        fn CloseHandle(handle: isize) -> i32;
+    }
+    const TH32CS_SNAPPROCESS: u32 = 0x0000_0002;
+    const INVALID_HANDLE_VALUE: isize = -1;
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snapshot == INVALID_HANDLE_VALUE || snapshot == 0 {
+            return None;
+        }
+        let mut entry = ProcessEntry32W {
+            dw_size: std::mem::size_of::<ProcessEntry32W>() as u32,
+            cnt_usage: 0,
+            th32_process_id: 0,
+            th32_default_heap_id: 0,
+            th32_module_id: 0,
+            cnt_threads: 0,
+            th32_parent_process_id: 0,
+            pc_pri_class_base: 0,
+            dw_flags: 0,
+            sz_exe_file: [0; 260],
+        };
+        let mut found = false;
+        let mut ok = Process32FirstW(snapshot, &mut entry);
+        if ok == 0 {
+            CloseHandle(snapshot);
+            return None;
+        }
+        while ok != 0 {
+            let len = entry
+                .sz_exe_file
+                .iter()
+                .position(|c| *c == 0)
+                .unwrap_or(entry.sz_exe_file.len());
+            let name = String::from_utf16_lossy(&entry.sz_exe_file[..len]);
+            if process_name_matches(wanted, &name) {
+                found = true;
+                break;
+            }
+            ok = Process32NextW(snapshot, &mut entry);
+        }
+        CloseHandle(snapshot);
+        Some(found)
     }
 }
 
@@ -85,14 +167,7 @@ fn is_process_running_tasklist(wanted: &[String]) -> bool {
     // lados (`wanted` já vem em minúsculas).
     for line in text.lines() {
         let first = line.split(',').next().unwrap_or("").trim_matches('"');
-        let matches = wanted.iter().any(|w| {
-            if w.is_ascii() && first.is_ascii() {
-                w.eq_ignore_ascii_case(first)
-            } else {
-                w == &first.to_lowercase()
-            }
-        });
-        if matches {
+        if process_name_matches(wanted, first) {
             return true;
         }
     }
@@ -166,7 +241,7 @@ pub struct GameWatcher {
     pub log: LogFn,
     pub on_event: WatcherEventFn,
     pub initial_mode: InitialModeFn,
-    stop: Arc<Mutex<bool>>,
+    stop: Arc<(Mutex<bool>, Condvar)>,
     running: Arc<Mutex<bool>>,
 }
 
@@ -198,7 +273,7 @@ impl GameWatcher {
             log,
             on_event,
             initial_mode,
-            stop: Arc::new(Mutex::new(false)),
+            stop: Arc::new((Mutex::new(false), Condvar::new())),
             running: Arc::new(Mutex::new(false)),
         })
     }
@@ -354,7 +429,7 @@ impl GameWatcher {
             .spawn(move || {
                 (this.log)(&format!("[watcher] a vigiar {:?}", this.process_names));
                 loop {
-                    if *this.stop.lock().unwrap() {
+                    if *this.stop.0.lock().unwrap() {
                         break;
                     }
                     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -368,13 +443,12 @@ impl GameWatcher {
                             serde_json::json!({"message": format!("{e:?}")}),
                         );
                     }
-                    // Espera interrompível (o Python usa `Event.wait`).
-                    let deadline = std::time::Instant::now() + this.poll_s;
-                    loop {
-                        if *this.stop.lock().unwrap() || std::time::Instant::now() >= deadline {
-                            break;
-                        }
-                        std::thread::sleep(Duration::from_millis(100));
+                    // Espera com Condvar e prazo (otimização 2):
+                    // dorme o poll inteiro sem acordar de 100 em
+                    // 100 ms, e o stop acorda na hora.
+                    let guard = this.stop.0.lock().unwrap();
+                    if !*guard {
+                        let _ = this.stop.1.wait_timeout(guard, this.poll_s);
                     }
                 }
             })
@@ -382,13 +456,30 @@ impl GameWatcher {
     }
 
     pub fn stop(&self) {
-        *self.stop.lock().unwrap() = true;
+        *self.stop.0.lock().unwrap() = true;
+        self.stop.1.notify_all();
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nome_de_processo_exato_sem_caixa() {
+        let wanted = vec!["wwhd.exe".to_string()];
+        assert!(process_name_matches(&wanted, "WWHD.EXE"));
+        assert!(!process_name_matches(&wanted, "wwhd.exe.bak"));
+        assert!(!process_name_matches(&wanted, "xwwhd.exe"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn toolhelp_ve_o_proprio_executavel() {
+        let exe = std::env::current_exe().unwrap();
+        let name = exe.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(is_process_running(&[name]));
+    }
 
     #[test]
     fn processo_inexistente_nao_esta_a_correr() {

@@ -11,9 +11,7 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
-import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.recompsavesync.R
 import com.recompsavesync.sync.GameProfiles
@@ -21,8 +19,9 @@ import com.recompsavesync.sync.LocaleHelper
 import com.recompsavesync.sync.LogStore
 import com.recompsavesync.sync.RecompDatabase
 import com.recompsavesync.sync.RecompaCatalog
+import com.recompsavesync.sync.ThemeHelper
 
-/** Escolher jogo (1.1.0) — catálogo online do Recompa com busca e
+/** Escolher jogo (1.1.0) - catálogo online do Recompa com busca e
  *  selo verificado/não verificado.
  *
  *  O catálogo vem de https://recompa.app/index.json (com fallbacks),
@@ -32,21 +31,19 @@ import com.recompsavesync.sync.RecompaCatalog
  *  abre a tela de edição para o caminho ser confirmado antes de
  *  qualquer sync. Jogos não verificados mostram o aviso antes.
  */
-class ChooseGameActivity : AppCompatActivity() {
+class ChooseGameActivity : BaseActivity() {
+    override val navDest: NavDest = NavDest.CHOOSE
 
     private lateinit var adapter: CatalogAdapter
     private var allPorts: List<RecompaCatalog.Port> = emptyList()
 
-    override fun attachBaseContext(newBase: Context) {
-        super.attachBaseContext(LocaleHelper.wrap(newBase))
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_choose_game)
 
         val rv = findViewById<RecyclerView>(R.id.rvGames)
-        rv.layoutManager = LinearLayoutManager(this)
+        rv.layoutManager = GridLayoutManager(this, gridColumns())
         adapter = CatalogAdapter { port -> onPortChosen(port) }
         rv.adapter = adapter
 
@@ -59,10 +56,29 @@ class ChooseGameActivity : AppCompatActivity() {
                 }
             })
 
+        savedInstanceState?.getString("search")?.let { query ->
+            findViewById<EditText>(R.id.etSearch).setText(query)
+        }
         findViewById<Button>(R.id.btnRefresh).setOnClickListener {
             loadCatalog(forceRefresh = true)
         }
         loadCatalog(forceRefresh = false)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString("search",
+            findViewById<EditText>(R.id.etSearch).text.toString())
+    }
+
+    /** Voltar com busca digitada limpa a busca antes de sair. */
+    override fun onBackCustom(): Boolean {
+        val et = findViewById<EditText>(R.id.etSearch)
+        if (et.text.isNotBlank()) {
+            et.setText("")
+            return true
+        }
+        return false
     }
 
     private fun loadCatalog(forceRefresh: Boolean) {
@@ -79,6 +95,8 @@ class ChooseGameActivity : AppCompatActivity() {
             runOnUiThread {
                 allPorts = loaded.ports
                 adapter.setPorts(loaded.ports, installed)
+                val query = findViewById<EditText>(R.id.etSearch).text.toString()
+                if (query.isNotBlank()) adapter.filter(query)
                 val count = getString(R.string.choose_count, loaded.ports.size)
                 findViewById<TextView>(R.id.tvStatus).text = count
                 val source = when (loaded.source) {
@@ -116,7 +134,7 @@ class ChooseGameActivity : AppCompatActivity() {
         // Não verificado: avisar que os caminhos precisam de ser
         // confirmados antes de sincronizar.
         LogStore.log("${port.name}: compatibilidade do save não "
-            + "verificada — a pedir confirmação antes de adicionar.")
+            + "verificada - a pedir confirmação antes de adicionar.")
         androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle(R.string.choose_unverified_title)
             .setMessage(getString(R.string.choose_unverified_message, port.name))
@@ -157,7 +175,7 @@ class ChooseGameActivity : AppCompatActivity() {
             notifyDataSetChanged()
         }
 
-        /** Busca por nome, jogo, id ou pacote — sem acentos e sem
+        /** Busca por nome, jogo, id ou pacote - sem acentos e sem
          *  distinguir maiúsculas/minúsculas. */
         fun filter(query: String) {
             val q = RecompaCatalog.normalizeSearch(query.trim())
@@ -205,11 +223,11 @@ class ChooseGameActivity : AppCompatActivity() {
                 if (port.verified) {
                     tvVerified.text = getString(R.string.choose_verified)
                     tvVerified.setTextColor(
-                        ContextCompat.getColor(this@ChooseGameActivity, R.color.ok))
+                        ThemeHelper.color(this@ChooseGameActivity, R.attr.appOk))
                 } else {
                     tvVerified.text = getString(R.string.choose_unverified)
                     tvVerified.setTextColor(
-                        ContextCompat.getColor(this@ChooseGameActivity, R.color.warn))
+                        ThemeHelper.color(this@ChooseGameActivity, R.attr.appWarn))
                 }
                 itemView.setOnClickListener { onClick(port) }
             }

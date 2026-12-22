@@ -1,237 +1,320 @@
-//! UI Windows em egui/eframe — 4 telas completas (rebrand espelho do
-//! Android, aprovado pelo Harley 2026-12-09).
+//! Interface Windows 3.0 em GPUI, idêntica à prévia normal
+//! aprovada em 21/12/2026: fundo claro acinzentado, logo em
+//! gradiente verde-azulado, menu lateral, cartões de estado e
+//! de jogos em grade, selos Em dia e Aguardando, botão grande
+//! Sincronizar agora e temas Claro, Escuro e OLED.
 //!
-//! Framework decidido por ele (2026-12-09): a MAIS LEVE em uso
-//! (RAM/arranque), não o menor exe — egui/eframe. Ver `rust/README.md`
-//! e `rust/rebrand-windows-android-mirror.md`.
-//!
-//! Telas (barra lateral fixa, 4 entradas — a navegação inferior do
-//! Android vira lateral no desktop, ver o doc do rebrand):
-//! - Início: banner de atualização, cartão Ligação, cartão sync
-//!   diário 06:00, cartões de jogos, "+ Adicionar jogo" e
-//!   "Escolher jogo" (catálogo Recompa), "Apoie o projeto".
-//! - Ligação: servidor (IP:porta + token com copiar), celular
-//!   descoberto, Wi-Fi permitida.
-//! - Configurações: idioma (PT/EN/ES), tema, arranque com o Windows,
-//!   sync diário, verificação de atualização.
-//! - Log: linhas reais do `Service` (teto de 300, como o Python),
-//!   "Exportar backup" e "Copiar registro".
-//!
-//! Diálogos (janelas egui, não modais — o egui não tem janelas modais;
-//! o Python usava `grab_set`): adicionar/editar jogo, escolha do
-//! sync inicial, backups, Wi-Fi permitida, "Escolher jogo" (base de
-//! recomps com lazy loading/paginação — Space task 24), atualização
-//! e confirmações genéricas. Menu ⋮ do cartão: Backups, Editar,
-//! Refazer sync inicial, Ativar/Desativar, Remover.
-//!
-//! Bandeja do sistema: ver `ui_tray.rs` — `tray-icon` 0.21, eventos
-//! por canal lidos por uma thread dedicada (a janela escondida não
-//! gera frames, por isso o `poll()` no `update()` não bastava);
-//! fechar (X) esconde a janela, `--tray` arranca escondido.
-//!
-//! Limites honestos do egui (ver README): não há widgets nativos —
-//! cartões, pílulas e botões são desenhados com `Frame`/`Button` e os
-//! tokens do Android são aproximados (ex.: a aba ativa usa o accent
-//! com 25% em vez dos 20% exatos; os cantos são os do doc, 16dp/12dp).
+//! Todas as telas existentes vivem nesta casca: início, meus
+//! jogos, escolher jogo com busca e catálogo, registro, ajustes,
+//! pareamento, atualização com download, progresso, erro com
+//! motivo e tentar de novo, e modo demonstração com saída
+//! visível restaurando o estado real. A regra de sync não muda:
+//! quem decide é o `Service`, a interface só mostra e pede.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Arc, Mutex};
+use std::ops::Range;
+use std::path::PathBuf;
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use chrono::Local;
-use eframe::egui;
-use egui::{Color32, RichText};
-
-use recomp_sync::autostart;
-use recomp_sync::config::Config;
-use recomp_sync::covers;
-use recomp_sync::daily;
-use recomp_sync::discovery;
-use recomp_sync::i18n::{available_languages, Translator};
-use recomp_sync::initial;
-use recomp_sync::paths;
+use gpui::{
+    canvas, div, ease_in_out, ease_out_quint, img, linear_color_stop, linear_gradient, prelude::*,
+    px, relative, rgb, size, Animation, AnimationExt, AnyElement, App, Application, Bounds,
+    ClipboardItem, Context, Div, ElementId, ElementInputHandler, EntityInputHandler, FocusHandle,
+    FontWeight, Image, ImageFormat, KeyDownEvent, ObjectFit, Pixels, Point, ScrollHandle,
+    SharedString, TitlebarOptions, UTF16Selection, Window, WindowBounds, WindowOptions,
+};
+use recomp_sync::i18n::Translator;
 use recomp_sync::profiles::{self, GameProfile};
-use recomp_sync::recompa;
 use recomp_sync::service::{GameState, ResolvedEntry, Service};
-use recomp_sync::sync_core::BackupInfo;
 use recomp_sync::updater::{self, UpdateInfo};
-use recomp_sync::wifi;
+use recomp_sync::{autostart, covers, initial, paths, recompa, wifi};
 
-use crate::ui_tray::{Tray, TrayAction, WINDOW_TITLE};
+use crate::ui_tray::{self, Tray, TrayAction};
 
-/// Tokens do rebrand (espelho do Android) — ver
-/// `rust/rebrand-windows-android-mirror.md`.
-#[derive(Debug, Clone, Copy)]
-struct Palette {
-    bg: Color32,
-    surface: Color32,
-    text: Color32,
-    secondary: Color32,
-    border: Color32,
-    accent: Color32,
-    accent_fg: Color32,
-    ok: Color32,
-    warn: Color32,
-    error: Color32,
-    muted: Color32,
-    kofi: Color32,
+const KOFI_URL: &str = "https://ko-fi.com/harleynascimento";
+const CATALOG_PAGE: usize = 50;
+
+// ----------------------------------------------------------------
+// Temas da prévia aprovada: Claro, Escuro e OLED. O tema mora em
+// arquivo próprio da interface, na pasta de dados; a config do
+// Service recebe light ou dark para continuar coerente. Nomes
+// antigos do visual descartado migram para Escuro, sem aparecer.
+// ----------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Tema {
+    Claro,
+    Escuro,
+    Oled,
 }
 
-const fn hex(rgb: u32) -> Color32 {
-    Color32::from_rgb(
-        ((rgb >> 16) & 0xFF) as u8,
-        ((rgb >> 8) & 0xFF) as u8,
-        (rgb & 0xFF) as u8,
+#[derive(Debug, Clone, Copy)]
+struct Paleta {
+    fundo: u32,
+    lateral: u32,
+    cartao: u32,
+    cartao2: u32,
+    borda: u32,
+    borda_hover: u32,
+    texto: u32,
+    suave: u32,
+    acento: u32,
+    acento2: u32,
+    sobre_acento: u32,
+    ok: u32,
+    ok_bg: u32,
+    aviso: u32,
+    aviso_bg: u32,
+    pilula_bg: u32,
+    pilula_fg: u32,
+    vermelho: u32,
+    trilho: u32,
+    campo: u32,
+}
+
+impl Tema {
+    fn paleta(self) -> Paleta {
+        match self {
+            Tema::Claro => Paleta {
+                fundo: 0xf4f6f8,
+                lateral: 0xffffff,
+                cartao: 0xffffff,
+                cartao2: 0xeef3f5,
+                borda: 0xdde4ea,
+                borda_hover: 0xb9cbd4,
+                texto: 0x16232b,
+                suave: 0x5d6f7a,
+                acento: 0x0e7c86,
+                acento2: 0x35c4a0,
+                sobre_acento: 0xffffff,
+                ok: 0x1a9e54,
+                ok_bg: 0xe7f7ee,
+                aviso: 0xd97706,
+                aviso_bg: 0xfdf0e0,
+                pilula_bg: 0xe6f4f5,
+                pilula_fg: 0x0e7c86,
+                vermelho: 0xc0392b,
+                trilho: 0xdde4ea,
+                campo: 0xffffff,
+            },
+            Tema::Escuro => Paleta {
+                fundo: 0x12181e,
+                lateral: 0x161f28,
+                cartao: 0x1b242e,
+                cartao2: 0x232f3a,
+                borda: 0x2a3642,
+                borda_hover: 0x3a4a58,
+                texto: 0xeef4f7,
+                suave: 0x9fb0bc,
+                acento: 0x2bb3bf,
+                acento2: 0x35c4a0,
+                sobre_acento: 0x04262b,
+                ok: 0x4cc38a,
+                ok_bg: 0x143527,
+                aviso: 0xe8a33d,
+                aviso_bg: 0x3a2a12,
+                pilula_bg: 0x17333a,
+                pilula_fg: 0x2bb3bf,
+                vermelho: 0xff7a7a,
+                trilho: 0x2a3642,
+                campo: 0x12181e,
+            },
+            Tema::Oled => Paleta {
+                fundo: 0x000000,
+                lateral: 0x000000,
+                cartao: 0x0a0a0a,
+                cartao2: 0x141414,
+                borda: 0x262626,
+                borda_hover: 0x3d3d3d,
+                texto: 0xf5f5f5,
+                suave: 0xa8a8a8,
+                acento: 0x2bb3bf,
+                acento2: 0x35c4a0,
+                sobre_acento: 0x04262b,
+                ok: 0x4cc38a,
+                ok_bg: 0x0d281a,
+                aviso: 0xe8a33d,
+                aviso_bg: 0x2e2008,
+                pilula_bg: 0x0d2b30,
+                pilula_fg: 0x2bb3bf,
+                vermelho: 0xff7a7a,
+                trilho: 0x262626,
+                campo: 0x0a0a0a,
+            },
+        }
+    }
+
+    fn nome(self) -> &'static str {
+        match self {
+            Tema::Claro => "claro",
+            Tema::Escuro => "escuro",
+            Tema::Oled => "oled",
+        }
+    }
+
+    fn de_nome(nome: &str) -> Option<Tema> {
+        match nome.trim() {
+            "claro" | "light" => Some(Tema::Claro),
+            "escuro" | "dark" => Some(Tema::Escuro),
+            "oled" => Some(Tema::Oled),
+            // Visual descartado: migra sem mostrar nome antigo.
+            "arcade" | "crt" | "sunset84" => Some(Tema::Escuro),
+            _ => None,
+        }
+    }
+
+    fn chave(self) -> &'static str {
+        match self {
+            Tema::Claro => "theme.light",
+            Tema::Escuro => "theme.dark",
+            Tema::Oled => "theme.oled",
+        }
+    }
+
+    fn config(self) -> &'static str {
+        match self {
+            Tema::Claro => "light",
+            Tema::Escuro | Tema::Oled => "dark",
+        }
+    }
+}
+
+fn arquivo_tema() -> PathBuf {
+    paths::data_dir().join("ui-theme.txt")
+}
+
+/// Tema atual: arquivo próprio da interface; sem ele, o tema da
+/// config, e sem config o Claro da prévia aprovada.
+fn carregar_tema(tema_config: &str) -> Tema {
+    if let Ok(texto) = std::fs::read_to_string(arquivo_tema()) {
+        if let Some(tema) = Tema::de_nome(&texto) {
+            return tema;
+        }
+    }
+    Tema::de_nome(tema_config).unwrap_or(Tema::Claro)
+}
+
+fn gravar_tema(tema: Tema) {
+    let caminho = arquivo_tema();
+    if let Some(pai) = caminho.parent() {
+        let _ = std::fs::create_dir_all(pai);
+    }
+    let _ = std::fs::write(caminho, tema.nome());
+}
+
+fn degrade(angulo: f32, de: u32, para: u32) -> gpui::Background {
+    linear_gradient(
+        angulo,
+        linear_color_stop(rgb(de), 0.0),
+        linear_color_stop(rgb(para), 1.0),
     )
 }
 
-const DARK: Palette = Palette {
-    bg: hex(0x0B0E13),
-    surface: hex(0x171C24),
-    text: hex(0xE6E9EF),
-    secondary: hex(0x9AA4B2),
-    border: hex(0x262E3A),
-    accent: hex(0x5B9DFF),
-    accent_fg: hex(0x0B0E13),
-    ok: hex(0x3FB950),
-    warn: hex(0xD29922),
-    error: hex(0xF85149),
-    muted: hex(0x6E7681),
-    kofi: hex(0xFF5E5B),
-};
-
-const LIGHT: Palette = Palette {
-    bg: hex(0xF6F6F4),
-    surface: hex(0xFFFFFF),
-    text: hex(0x1A1A1C),
-    secondary: hex(0x71717A),
-    border: hex(0xE7E7E4),
-    accent: hex(0x2563EB),
-    accent_fg: hex(0xFFFFFF),
-    ok: hex(0x16A34A),
-    warn: hex(0xD97706),
-    error: hex(0xDC2626),
-    muted: hex(0x9C9C9E),
-    kofi: hex(0xFF5E5B),
-};
+// ----------------------------------------------------------------
+// Tipos da casca
+// ----------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Screen {
-    Home,
-    Connection,
-    Settings,
-    Log,
+enum Aba {
+    Inicio,
+    MeusJogos,
+    Registro,
+    Ajustes,
 }
 
-/// Resultado de uma verificação de atualização (thread -> UI).
-enum UpdateState {
-    Idle,
-    Checking,
-    UpToDate,
-    Available(UpdateInfo),
-    Failed(String),
+impl Aba {
+    fn indice(self) -> u64 {
+        match self {
+            Aba::Inicio => 0,
+            Aba::MeusJogos => 1,
+            Aba::Registro => 2,
+            Aba::Ajustes => 3,
+        }
+    }
+    fn chave(self) -> &'static str {
+        match self {
+            Aba::Inicio => "nav.home",
+            Aba::MeusJogos => "nav.my_games",
+            Aba::Registro => "nav.log",
+            Aba::Ajustes => "nav.settings",
+        }
+    }
 }
 
-/// Estado do download do instalador (thread -> UI, diálogo de update).
-enum DownloadState {
-    Idle,
-    Downloading,
-    Done(std::path::PathBuf),
-    Failed(String),
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Campo {
+    Busca,
+    Wifi,
+    Nome,
+    Id,
+    Pasta,
+    SavePc,
+    Processos,
+    Include,
+    SaveAndroid,
+    PacoteAndroid,
 }
 
-/// Estado do catálogo Recompa (thread -> UI, "Escolher jogo").
-enum CatalogState {
-    Idle,
-    Loading,
-    Loaded(recompa::Loaded),
-}
-
-/// Estado da capa de um jogo no cartão da Principal.
-struct CoverEntry {
-    /// URL da capa resolvida no catálogo (`None` = ainda por
-    /// resolver, ou sem correspondência).
-    url: Option<String>,
-    /// Textura pronta a mostrar (`None` = mostrar a inicial).
-    texture: Option<egui::TextureHandle>,
-    /// `true` depois de a URL ter sido procurada no catálogo (com
-    /// ou sem resultado) — evita voltar a procurar a cada frame.
-    resolved: bool,
-    /// `true` enquanto há um download desta capa a correr.
-    downloading: bool,
-}
-
-/// Quantos jogos mostrar de cada vez na lista do catálogo (lazy
-/// loading/paginação — Space task 24: desenhar as ~818 linhas de uma
-/// vez congelava a tela ao abrir).
-const CATALOG_PAGE: usize = 50;
-
-/// Resultado de um restauro a correr numa thread.
-type RestoreResultSlot = Arc<Mutex<Option<Result<Vec<String>, String>>>>;
-/// Resultado de uma exportação de backup a correr numa thread.
-type ExportResultSlot = Arc<Mutex<Option<Result<(std::path::PathBuf, usize, usize), String>>>>;
-
-enum Dialog {
-    None,
-    Game(GameDialog),
-    Initial {
+enum Dialogo {
+    Nenhum,
+    Jogo(GameDialog),
+    Inicial {
         game_id: String,
     },
     Backups {
         game_id: String,
-        items: Vec<BackupInfo>,
-        selected: Option<usize>,
-        restoring: bool,
-        restore_result: RestoreResultSlot,
+        nome: String,
+        items: Vec<recomp_sync::sync_core::BackupInfo>,
+        selecionado: Option<usize>,
+        restaurando: bool,
     },
     Wifi {
-        text: String,
-        current: Option<String>,
+        texto: String,
+        atual: Option<String>,
     },
-    Choose(ChooseDialog),
-    Update,
-    Confirm(ConfirmDialog),
+    Escolher,
+    Atualizacao,
+    Confirmar(ConfirmDialog),
 }
 
 #[derive(Debug, Clone)]
 struct ConfirmDialog {
-    title: String,
-    body: String,
-    confirm_label: String,
-    action: ConfirmAction,
+    titulo: String,
+    corpo: String,
+    rotulo: String,
+    acao: ConfirmAction,
 }
 
 #[derive(Debug, Clone)]
 enum ConfirmAction {
-    RemoveGame {
+    Fechar,
+    RemoverJogo {
         game_id: String,
-        name: String,
+        nome: String,
     },
-    ResetInitial {
+    RefazerInicial {
         game_id: String,
     },
-    RestoreBackup {
+    RestaurarBackup {
         game_id: String,
         stamp: String,
-        when: String,
     },
-    ConfirmCompatAndSync {
+    ConfirmarCompatESync {
         game_id: String,
-        name: String,
+        nome: String,
         enabled: bool,
         configured: bool,
         status: String,
     },
-    AddUnverifiedPort {
+    AdicionarNaoVerificado {
         port: recompa::Port,
     },
 }
 
-/// Diálogo adicionar/editar jogo — as mesmas secções do Python
-/// (`_game_dialog` em `app.py`): Jogo / PC / Android.
 struct GameDialog {
-    /// `Some(game_id)` ao editar; `None` ao adicionar.
     editing: Option<String>,
     name: String,
     game_id: String,
@@ -282,10 +365,6 @@ impl GameDialog {
         }
     }
 
-    /// Pré-preenchimento a partir de um jogo do catálogo Recompa:
-    /// o perfil base do catálogo (sempre desativado, sem caminhos)
-    /// + os valores conhecidos do perfil local, quando há (ex.:
-    ///   Wind Waker tem `pc_save_rel` e processos conhecidos).
     fn from_port(port: &recompa::Port, svc: &Service) -> Self {
         let base = recompa::to_game_profile(port);
         let local = profiles::get_game(&base.game_id, &svc.config_snapshot().custom_games);
@@ -306,10 +385,6 @@ impl GameDialog {
         dlg
     }
 
-    /// Perfil a guardar (o `on_ok` do Python): `game_id` vazio vira
-    /// slug do nome; `include` vazio vira `["*"]`; o diálogo guarda
-    /// sempre o perfil ativado (a entrada `games` preserva o seu
-    /// `enabled` — ver `Service::save_game_profile`).
     fn to_profile(&self) -> GameProfile {
         let game_id = if self.game_id.trim().is_empty() {
             slug(&self.name)
@@ -341,70 +416,9 @@ impl GameDialog {
     }
 }
 
-/// "Escolher jogo" — catálogo Recompa com busca e paginação.
-struct ChooseDialog {
-    search: String,
-    shown: usize,
-    catalog: Arc<Mutex<CatalogState>>,
-    /// Indices filtrados da busca, guardados entre quadros. So
-    /// refiltra quando a busca ou o catalogo muda, em vez de
-    /// percorrer os cerca de 818 ports a cada quadro.
-    filtered: Vec<usize>,
-    filtered_key: Option<(u64, String)>,
-}
-
-pub struct UiApp {
-    svc: Arc<Service>,
-    screen: Screen,
-    /// `true` com `--demo`: mostra um cartão de exemplo quando ainda
-    /// não há jogos configurados (só para a prévia).
-    demo: bool,
-    /// Último tema aplicado aos visuals (evita reaplicar a cada frame).
-    applied_theme: String,
-    dialog: Dialog,
-    /// Mensagem curta de confirmação (some ao fim de 4 s, como o
-    /// `flash_status` do Python).
-    status_msg: Option<(String, Instant)>,
-    update_state: Arc<Mutex<UpdateState>>,
-    update_checked_once: bool,
-    download_state: Arc<Mutex<DownloadState>>,
-    catalog: Arc<Mutex<CatalogState>>,
-    /// Capas dos jogos (cartão da Principal), por `game_id`.
-    covers: HashMap<String, CoverEntry>,
-    tray: Option<Tray>,
-    /// `true` enquanto a janela está visível (a bandeja esconde-a).
-    /// Partilhado com a thread da bandeja, que o põe a `true` ao
-    /// mostrar a janela — o `update()` não corre com ela escondida.
-    visible: Arc<AtomicBool>,
-    /// Arranque escondido (`--tray` ou "Iniciar minimizado"): a
-    /// janela nasceu escondida e ainda ninguém a mostrou — o
-    /// `update()` volta a escondê-la se o eframe a mostrar (ver
-    /// `spawn_hide_watchdog` em `ui_tray.rs`).
-    started_hidden: bool,
-    /// `true` quando "Sair" foi pedido (bandeja) — aí o X fecha mesmo.
-    /// Partilhado com a thread da bandeja pelo mesmo motivo.
-    quit_requested: Arc<AtomicBool>,
-    /// Resultado do sync inicial a correr numa thread
-    /// `(origem, done)`.
-    initial_pending: Option<(String, Arc<Mutex<Option<bool>>>)>,
-    /// Resultado da exportação de backup a correr numa thread.
-    export_result: ExportResultSlot,
-    /// Arranque automático lido do registo (`None` = ainda não lido).
-    autostart: Option<bool>,
-}
-
-fn now_epoch() -> f64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs_f64())
-        .unwrap_or(0.0)
-}
-
-/// Slug de um nome (`_slug` do Python): minúsculas, `[^a-z0-9]+` ->
-/// `-`, sem `-` nas pontas; vazio -> `"jogo"`.
 fn slug(name: &str) -> String {
     let mut out = String::new();
-    let mut last_dash = true; // evita `-` no início e repetições
+    let mut last_dash = true;
     for ch in name.to_lowercase().chars() {
         if ch.is_ascii_alphanumeric() {
             out.push(ch);
@@ -424,56 +438,167 @@ fn slug(name: &str) -> String {
     }
 }
 
-/// `1024 B` / `1.5 KB` / `3.2 MB` / `1.1 GB` (o `_fmt_size` do Python).
-fn fmt_size(n: u64) -> String {
-    let mut v = n as f64;
-    for unit in ["B", "KB", "MB"] {
-        if v < 1024.0 {
-            return format!("{v:.0} {unit}");
-        }
-        v /= 1024.0;
+fn fmt_size(bytes: u64) -> String {
+    if bytes < 1024 {
+        format!("{bytes} B")
+    } else if bytes < 1024 * 1024 {
+        format!("{:.1} KiB", bytes as f64 / 1024.0)
+    } else {
+        format!("{:.1} MiB", bytes as f64 / (1024.0 * 1024.0))
     }
-    format!("{v:.1} GB")
+}
+
+fn agora_epoch() -> f64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0)
+}
+
+/// Mensagem de estado pronta do Service, em português técnico,
+/// traduzida na interface por mapeamento de textos conhecidos.
+/// Mensagem desconhecida aparece como veio, sem inventar.
+fn traduzir_mensagem_estado(tr: &Translator, mensagem: &str) -> String {
+    let chave = match mensagem.trim() {
+        "O jogo está aberto - o sync espera ele fechar."
+        | "O jogo está aberto — o sync espera ele fechar." => Some("state.game_open_wait"),
+        "Jogo fechado - a enviar o save..." | "Jogo fechado — a enviar o save..." => {
+            Some("state.game_closed_sending")
+        }
+        "Jogo aberto - sync adiado para quando fechar."
+        | "Jogo aberto — sync adiado para quando fechar." => Some("state.game_open_deferred"),
+        "Escolha de qual aparelho vem o save do primeiro sync." => {
+            Some("state.choose_initial_source")
+        }
+        "Aguardando o save do PC para o primeiro sync." => Some("state.waiting_pc_initial"),
+        "Aguardando o save do celular para o primeiro sync." => Some("state.waiting_phone_initial"),
+        "jogo não configurado" => Some("msg.game_not_configured"),
+        "serviços do jogo não arrancaram" => Some("msg.game_services_not_started"),
+        _ => None,
+    };
+    match chave {
+        Some(chave) => tr.tr(chave),
+        None => mensagem.to_string(),
+    }
+}
+
+// Estados assíncronos, thread para interface por canal.
+enum UpdateState {
+    Idle,
+    Checking,
+    UpToDate,
+    Available(UpdateInfo),
+    Failed(String),
+}
+
+enum DownloadState {
+    Idle,
+    Downloading { done: u64, total: Option<u64> },
+    Done(PathBuf),
+    Failed(String),
+}
+
+enum CatalogState {
+    Idle,
+    Loading,
+    Loaded(recompa::Loaded),
+}
+
+enum CapaEstado {
+    Carregando,
+    Pronta(Arc<Image>),
+    SemCapa,
+    FalhaDefinitiva,
+}
+
+enum MensagemUi {
+    Capa(String, Option<Arc<Image>>, bool),
+    PastaEscolhida(Option<PathBuf>),
+    Restaurado(Result<Vec<String>, String>),
+    Exportado(Result<(PathBuf, usize, usize), String>),
+    InicialFeito(String, bool),
+}
+
+pub struct UiApp {
+    svc: Arc<Service>,
+    aba: Aba,
+    geracao: u64,
+    tema: Tema,
+    demo_ativo: bool,
+    dialogo: Dialogo,
+    flash: Option<(String, Instant)>,
+    focus: FocusHandle,
+    scroll: ScrollHandle,
+    dialogo_scroll: ScrollHandle,
+    campo_ativo: Option<Campo>,
+    cursor: usize,
+    marcado: Option<(usize, usize)>,
+    busca: String,
+    catalogo_mostrados: usize,
+    catalogo: Arc<Mutex<CatalogState>>,
+    capas: HashMap<String, CapaEstado>,
+    msg_tx: Sender<MensagemUi>,
+    msg_rx: Receiver<MensagemUi>,
+    update_state: Arc<Mutex<UpdateState>>,
+    update_checked_once: bool,
+    download_state: Arc<Mutex<DownloadState>>,
+    tray: Option<Tray>,
+    tray_falhou_aviso: bool,
+    quit_requested: Arc<std::sync::atomic::AtomicBool>,
+    show_rx: Receiver<()>,
+    jogo_selecionado: usize,
+    autostart: Option<bool>,
+    ultima_versao_ui: u64,
+    ultimo_flash: bool,
 }
 
 impl UiApp {
-    pub fn new(
+    fn new(
+        cx: &mut Context<Self>,
         svc: Arc<Service>,
         demo: bool,
-        tray: Option<Tray>,
-        quit_requested: Arc<AtomicBool>,
-        visible: Arc<AtomicBool>,
-        started_hidden: bool,
+        start_hidden: bool,
+        show_rx: Receiver<()>,
     ) -> Self {
-        // `applied_theme` vazio de propósito: o primeiro `update()`
-        // aplica os visuals do tema guardado na config.
+        let tema = carregar_tema(&svc.config_snapshot().theme);
+        let (msg_tx, msg_rx) = channel::<MensagemUi>();
+        let tr = Translator::new(Some(&svc.config_snapshot().language));
+        let tray = Tray::criar(&tr);
+        let tray_falhou = tray.failed;
+        if start_hidden && !tray.failed {
+            ui_tray::vigia_arranque_escondido();
+        }
         UiApp {
             svc,
-            screen: Screen::Home,
-            demo,
-            applied_theme: String::new(),
-            dialog: Dialog::None,
-            status_msg: None,
+            aba: Aba::Inicio,
+            geracao: 0,
+            tema,
+            demo_ativo: demo,
+            dialogo: Dialogo::Nenhum,
+            flash: None,
+            focus: cx.focus_handle(),
+            scroll: ScrollHandle::new(),
+            dialogo_scroll: ScrollHandle::new(),
+            campo_ativo: None,
+            cursor: 0,
+            marcado: None,
+            busca: String::new(),
+            catalogo_mostrados: CATALOG_PAGE,
+            catalogo: Arc::new(Mutex::new(CatalogState::Idle)),
+            capas: HashMap::new(),
+            msg_tx,
+            msg_rx,
             update_state: Arc::new(Mutex::new(UpdateState::Idle)),
             update_checked_once: false,
             download_state: Arc::new(Mutex::new(DownloadState::Idle)),
-            catalog: Arc::new(Mutex::new(CatalogState::Idle)),
-            covers: HashMap::new(),
-            tray,
-            visible,
-            started_hidden,
-            quit_requested,
-            initial_pending: None,
-            export_result: Arc::new(Mutex::new(None)),
+            tray: Some(tray),
+            tray_falhou_aviso: tray_falhou,
+            quit_requested: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            show_rx,
+            jogo_selecionado: 0,
             autostart: None,
-        }
-    }
-
-    fn palette(&self, cfg: &Config) -> Palette {
-        if cfg.theme == "light" {
-            LIGHT
-        } else {
-            DARK
+            ultima_versao_ui: 0,
+            ultimo_flash: false,
         }
     }
 
@@ -481,76 +606,27 @@ impl UiApp {
         Translator::new(Some(&self.svc.config_snapshot().language))
     }
 
-    /// Mensagem curta de confirmação (some sozinha ao fim de 4 s).
-    fn flash(&mut self, msg: String) {
-        self.status_msg = Some((msg, Instant::now()));
+    fn paleta(&self) -> Paleta {
+        self.tema.paleta()
     }
 
-    fn apply_visuals(&mut self, ctx: &egui::Context, pal: Palette, dark: bool) {
-        let mut visuals = if dark {
-            egui::Visuals::dark()
-        } else {
-            egui::Visuals::light()
-        };
-        visuals.window_fill = pal.bg;
-        visuals.panel_fill = pal.bg;
-        visuals.extreme_bg_color = pal.surface;
-        visuals.override_text_color = Some(pal.text);
-        visuals.widgets.noninteractive.bg_fill = pal.surface;
-        visuals.widgets.inactive.bg_fill = pal.surface;
-        visuals.widgets.hovered.bg_fill = pal.surface;
-        visuals.selection.bg_fill = pal.accent;
-        visuals.selection.stroke.color = pal.accent;
-        ctx.set_visuals(visuals);
+    fn flash(&mut self, texto: String) {
+        self.flash = Some((texto, Instant::now()));
     }
 
-    fn card_frame(&self, pal: Palette) -> egui::Frame {
-        egui::Frame::default()
-            .fill(pal.surface)
-            .stroke(egui::Stroke::new(1.0_f32, pal.border))
-            .corner_radius(egui::CornerRadius::same(16))
-            .inner_margin(egui::Margin::same(16))
+    fn ir_para(&mut self, aba: Aba) {
+        if self.aba != aba {
+            self.aba = aba;
+            self.geracao += 1;
+            self.campo_ativo = None;
+        }
     }
 
-    /// Botão outline (fundo transparente, borda 1dp `accent`, texto
-    /// `accent`) — o `btn_outline.xml` do Android.
-    fn outline_button(&self, ui: &mut egui::Ui, pal: Palette, text: &str) -> egui::Response {
-        ui.add(
-            egui::Button::new(RichText::new(text).size(14.0).strong().color(pal.accent))
-                .fill(Color32::TRANSPARENT)
-                .stroke(egui::Stroke::new(1.0_f32, pal.accent))
-                .corner_radius(egui::CornerRadius::same(12))
-                .min_size(egui::vec2(ui.available_width(), 48.0)),
-        )
-    }
+    // ------------------------------------------------------------
+    // Lógica de estado herdada da casca anterior, sem mudar regra
+    // ------------------------------------------------------------
 
-    /// Botão primário (fundo `accent`, texto `accent_fg`, 48dp).
-    fn primary_button(
-        &self,
-        ui: &mut egui::Ui,
-        pal: Palette,
-        text: &str,
-        enabled: bool,
-    ) -> egui::Response {
-        let btn = egui::Button::new(RichText::new(text).size(14.0).strong().color(pal.accent_fg))
-            .fill(if enabled { pal.accent } else { pal.border })
-            .corner_radius(egui::CornerRadius::same(12))
-            .min_size(egui::vec2(ui.available_width(), 48.0));
-        ui.add_enabled(enabled, btn)
-    }
-
-    /// (cor de fundo da pílula, cor do texto) para um estado de jogo.
-    fn status_colors(&self, pal: Palette, status: &str) -> (Color32, Color32) {
-        let solid = match status {
-            "synced" => pal.ok,
-            "syncing" | "open" | "pending" | "awaiting_initial" | "wifi_blocked" => pal.warn,
-            "error" => pal.error,
-            _ => pal.muted,
-        };
-        (solid.gamma_multiply(0.25), solid)
-    }
-
-    fn status_text(&self, tr: &Translator, status: &str) -> String {
+    fn status_text(tr: &Translator, status: &str) -> String {
         let key = match status {
             "synced" => "status.synced",
             "syncing" => "status.syncing",
@@ -565,9 +641,6 @@ impl UiApp {
         tr.tr(key)
     }
 
-    /// Estado que o cartão MOSTRA (`effective_card_status` do
-    /// Python): fora da Wi-Fi permitida, "Fora da Wi-Fi" — exceto
-    /// quando o jogo está aberto, a sincronizar ou em erro.
     fn effective_status(status: &str, wifi_blocked: bool) -> &str {
         if wifi_blocked && !matches!(status, "open" | "syncing" | "error") {
             "wifi_blocked"
@@ -576,9 +649,15 @@ impl UiApp {
         }
     }
 
-    /// Texto e estado do botão do cartão (`initial_button` do Python).
+    /// Selo do cartão de jogo da prévia: Em dia ou Aguardando.
+    fn selo(tr: &Translator, status: &str) -> String {
+        match status {
+            "synced" => tr.tr("seal.up_to_date"),
+            _ => tr.tr("seal.waiting"),
+        }
+    }
+
     fn initial_button(
-        &self,
         tr: &Translator,
         enabled: bool,
         configured: bool,
@@ -607,8 +686,7 @@ impl UiApp {
         )
     }
 
-    /// Último sync (`_fmt_last_sync` do Python): hoje / ontem / data.
-    fn fmt_last_sync(&self, tr: &Translator, when: Option<chrono::NaiveDateTime>) -> String {
+    fn fmt_last_sync(tr: &Translator, when: Option<chrono::NaiveDateTime>) -> String {
         let Some(when) = when else {
             return tr.tr("card.last_sync_never");
         };
@@ -627,8 +705,26 @@ impl UiApp {
         }
     }
 
-    /// "Mais recente: PC/celular…" (o `direction_text` do Python).
-    fn direction_text(&self, tr: &Translator, direction: Option<&str>) -> String {
+    fn fmt_last_sync_curto(tr: &Translator, when: Option<chrono::NaiveDateTime>) -> String {
+        let Some(when) = when else {
+            return tr.tr("card.last_sync_never");
+        };
+        let today = Local::now().date_naive();
+        let day = when.date();
+        let hour = when.format("%H:%M").to_string();
+        if day == today {
+            tr.t("home.last_sync_today", &[("hour", &hour)])
+        } else if (today - day).num_days() == 1 {
+            tr.t("home.last_sync_yesterday", &[("hour", &hour)])
+        } else {
+            tr.t(
+                "home.last_sync_date",
+                &[("date", &when.format("%d/%m").to_string()), ("hour", &hour)],
+            )
+        }
+    }
+
+    fn direction_text(tr: &Translator, direction: Option<&str>) -> String {
         let key = match direction {
             Some("PC") => "dir.pc",
             Some("Celular") => "dir.phone",
@@ -639,12 +735,10 @@ impl UiApp {
         tr.tr(key)
     }
 
-    /// Linha do celular (`conn.phone_now` / `conn.phone_ago` /
-    /// `conn.no_phone` — o `_on_discover` do Python).
     fn phone_line(&self, tr: &Translator) -> String {
         match self.svc.phone_last_seen() {
             Some((ip, when)) => {
-                let ago = (now_epoch() - when) as i64;
+                let ago = (agora_epoch() - when) as i64;
                 if ago >= 60 {
                     tr.t(
                         "conn.phone_ago",
@@ -658,8 +752,6 @@ impl UiApp {
         }
     }
 
-    /// Texto da Wi-Fi permitida (`_refresh_wifi_label` do Python) +
-    /// tom (`"ok"` | `"warn"` | `"secondary"`).
     fn wifi_label(&self, tr: &Translator) -> (String, &'static str) {
         let cfg = self.svc.config_snapshot();
         let allowed = wifi::normalize_allowed_wifis(&cfg.allowed_wifis);
@@ -680,199 +772,27 @@ impl UiApp {
             (tr.tr("wifi.unknown_allowed"), "secondary")
         }
     }
-}
 
-impl UiApp {
-    fn show_sidebar(&mut self, ctx: &egui::Context, pal: Palette, tr: &Translator) {
-        egui::SidePanel::left("sidebar")
-            .resizable(false)
-            .default_width(200.0)
-            .show(ctx, |ui| {
-                ui.add_space(16.0);
-                ui.label(
-                    RichText::new("Recomp Save Sync")
-                        .size(18.0)
-                        .strong()
-                        .color(pal.text),
-                );
-                ui.label(
-                    RichText::new(format!("v{}", recomp_sync::VERSION))
-                        .size(12.0)
-                        .color(pal.secondary),
-                );
-                ui.add_space(20.0);
-                // Sem ícones: os glifos ⌂ ⇄ ⚙ ≡ não existem na fonte
-                // do egui (só o ⚙ renderizava, via emoji-icon-font) e
-                // apareciam como quadrados vazios no print da 2.0 —
-                // e um ícone só num dos quatro itens ficava estranho.
-                // Só texto, como a barra inferior do Android.
-                let items = [
-                    (Screen::Home, tr.tr("nav.home")),
-                    (Screen::Connection, tr.tr("home.connection_title")),
-                    (Screen::Settings, tr.tr("settings.title")),
-                    (Screen::Log, tr.tr("btn.log")),
-                ];
-                for (screen, label) in items {
-                    let active = self.screen == screen;
-                    let fill = if active {
-                        pal.accent.gamma_multiply(0.25)
-                    } else {
-                        Color32::TRANSPARENT
-                    };
-                    let text_color = if active { pal.accent } else { pal.text };
-                    let btn = egui::Button::new(
-                        RichText::new(label).size(15.0).strong().color(text_color),
-                    )
-                    .fill(fill)
-                    .corner_radius(egui::CornerRadius::same(12))
-                    .min_size(egui::vec2(168.0, 44.0));
-                    if ui.add(btn).clicked() {
-                        self.screen = screen;
-                    }
-                    ui.add_space(6.0);
-                }
-                // Mensagem curta de confirmação (some ao fim de 4 s).
-                if let Some((msg, when)) = &self.status_msg {
-                    if when.elapsed() < Duration::from_secs(4) {
-                        ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
-                            ui.label(RichText::new(msg.clone()).size(12.0).color(pal.ok));
-                            ui.add_space(8.0);
-                        });
-                    }
-                }
-            });
-    }
-
-    fn show_support(&self, ui: &mut egui::Ui, pal: Palette, tr: &Translator) {
-        ui.add_space(24.0);
-        self.card_frame(pal).show(ui, |ui| {
-            ui.label(
-                RichText::new(format!("☕  {}", tr.tr("support.title")))
-                    .size(16.0)
-                    .strong()
-                    .color(pal.text),
-            );
-            ui.add_space(4.0);
-            ui.label(
-                RichText::new(tr.tr("support.text"))
-                    .size(13.0)
-                    .color(pal.secondary),
-            );
-            ui.add_space(12.0);
-            let btn = egui::Button::new(
-                RichText::new(tr.tr("support.button"))
-                    .size(14.0)
-                    .strong()
-                    .color(Color32::WHITE),
-            )
-            .fill(pal.kofi)
-            .corner_radius(egui::CornerRadius::same(12))
-            .min_size(egui::vec2(ui.available_width(), 48.0));
-            if ui.add(btn).clicked() {
-                ui.ctx()
-                    .open_url(egui::OpenUrl::new_tab("https://ko-fi.com/harleynascimento"));
-            }
-            ui.add_space(6.0);
-            ui.centered_and_justified(|ui| {
-                ui.label(
-                    RichText::new("ko-fi.com/harleynascimento")
-                        .size(12.0)
-                        .color(pal.secondary),
-                );
-            });
-        });
-    }
-
-    /// Ações do menu ⋮ do cartão (espelho dos links de ação do Python).
-    fn handle_card_action(&mut self, tr: &Translator, action: CardAction, entry: &ResolvedEntry) {
-        let gid = entry.game_id().to_string();
-        let name = entry.profile.name.clone();
-        let enabled = entry.entry.enabled && entry.profile.enabled;
-        match action {
-            CardAction::Backups => {
-                let items = self.svc.list_backups(&gid);
-                self.dialog = Dialog::Backups {
-                    game_id: gid,
-                    items,
-                    selected: None,
-                    restoring: false,
-                    restore_result: Arc::new(Mutex::new(None)),
-                };
-            }
-            CardAction::Edit => {
-                self.dialog = Dialog::Game(GameDialog::edit(entry));
-            }
-            CardAction::ResetInitial => {
-                self.dialog = Dialog::Confirm(ConfirmDialog {
-                    title: tr.tr("confirm.reset_initial_title"),
-                    body: tr.t("confirm.reset_initial_body", &[("name", &name)]),
-                    confirm_label: tr.tr("dialog.yes"),
-                    action: ConfirmAction::ResetInitial { game_id: gid },
-                });
-            }
-            CardAction::ToggleEnabled => {
-                let svc = Arc::clone(&self.svc);
-                let gid2 = gid.clone();
-                std::thread::spawn(move || {
-                    svc.set_game_enabled(&gid2, !enabled);
-                });
-                // O Python mostra a mensagem do estado ANTERIOR ("Sync
-                // desativado" quando estava ativado).
-                self.flash(if enabled {
-                    tr.tr("msg.sync_disabled")
-                } else {
-                    tr.tr("msg.sync_enabled")
-                });
-            }
-            CardAction::Remove => {
-                self.dialog = Dialog::Confirm(ConfirmDialog {
-                    title: tr.tr("confirm.remove_title"),
-                    body: tr.t("confirm.remove_body", &[("name", &name)]),
-                    confirm_label: tr.tr("dialog.yes"),
-                    action: ConfirmAction::RemoveGame { game_id: gid, name },
-                });
-            }
-        }
-    }
-
-    /// Abre o seletor da origem do primeiro sync.
-    fn open_initial_chooser(&mut self, game_id: &str) {
-        self.svc.log(&format!(
-            "[ui] botão tocado: abrir o seletor da origem do primeiro sync ({game_id})"
-        ));
-        self.dialog = Dialog::Initial {
-            game_id: game_id.to_string(),
-        };
-    }
-
-    /// Corre o sync inicial com a origem escolhida, numa thread (o
-    /// `choose_initial_sync` copia pastas — nunca bloquear a UI).
     fn run_initial_sync(&mut self, game_id: &str, source: &str) {
         let svc = Arc::clone(&self.svc);
         let gid = game_id.to_string();
         let src = source.to_string();
-        let slot: Arc<Mutex<Option<bool>>> = Arc::new(Mutex::new(None));
-        let slot2 = Arc::clone(&slot);
-        let src2 = src.clone();
+        let tx = self.msg_tx.clone();
         std::thread::spawn(move || {
-            let done = svc.choose_initial_sync(&gid, &src2);
-            *slot2.lock().unwrap() = Some(done);
+            let done = svc.choose_initial_sync(&gid, &src);
+            let _ = tx.send(MensagemUi::InicialFeito(src, done));
         });
-        self.initial_pending = Some((src, slot));
     }
 
-    /// O botão do cartão (`do_sync` do Python): Wi-Fi, compatibilidade
-    /// (primeiro sync), sync inicial (escolha / PC / espera do celular)
-    /// ou sync manual.
     fn on_sync_button(
         &mut self,
-        tr: &Translator,
         gid: &str,
         name: &str,
         enabled: bool,
         configured: bool,
         status: &str,
     ) {
+        let tr = self.tr();
         if !self.svc.wifi_ok() {
             self.svc.log(&format!(
                 "[ui] sincronização recusada ({name}): fora da Wi-Fi permitida"
@@ -881,25 +801,21 @@ impl UiApp {
             return;
         }
         let (state, source) = self.svc.initial_status(gid);
-        // Compatibilidade do save não verificada: avisar e pedir
-        // confirmação no PRIMEIRO sync (depois fica guardado em
-        // compat_confirmed e não volta a perguntar). Não se pergunta
-        // quando a ação é no celular (à espera do save dele).
         let (compat, note) = self.svc.compatibility_of(gid);
         if compat == profiles::COMPAT_UNKNOWN
             && !self.svc.is_compat_confirmed(gid)
             && !(state == initial::STATE_AWAITING && source.as_deref() == Some("android"))
         {
             self.svc.log(&format!(
-                "[ui] compatibilidade do save não verificada ({name}) — a pedir confirmação"
+                "[ui] compatibilidade do save não verificada ({name}) - a pedir confirmação"
             ));
-            self.dialog = Dialog::Confirm(ConfirmDialog {
-                title: tr.tr("confirm.compat_title"),
-                body: tr.t("confirm.compat_body", &[("name", name), ("note", &note)]),
-                confirm_label: tr.tr("dialog.yes"),
-                action: ConfirmAction::ConfirmCompatAndSync {
+            self.dialogo = Dialogo::Confirmar(ConfirmDialog {
+                titulo: tr.tr("confirm.compat_title"),
+                corpo: tr.t("confirm.compat_body", &[("name", name), ("note", &note)]),
+                rotulo: tr.tr("dialog.yes"),
+                acao: ConfirmAction::ConfirmarCompatESync {
                     game_id: gid.to_string(),
-                    name: name.to_string(),
+                    nome: name.to_string(),
                     enabled,
                     configured,
                     status: status.to_string(),
@@ -909,18 +825,16 @@ impl UiApp {
         }
         match state.as_str() {
             initial::STATE_PENDING => {
-                // Ainda sem escolha: o botão abre o seletor.
-                self.open_initial_chooser(gid);
+                self.dialogo = Dialogo::Inicial {
+                    game_id: gid.to_string(),
+                };
             }
             initial::STATE_AWAITING if source.as_deref() == Some("pc") => {
-                // A escolha já foi feita (origem: PC): o botão executa
-                // o sync inicial forçado, não reabre o seletor.
                 self.svc
-                    .log(&format!("[ui] sync inicial (origem: PC) — {name}"));
+                    .log(&format!("[ui] sync inicial (origem: PC) - {name}"));
                 self.run_initial_sync(gid, "pc");
             }
             initial::STATE_AWAITING => {
-                // A ação é no celular: aqui só se espera por ele.
                 self.flash(tr.tr("msg.waiting_phone"));
             }
             _ => {
@@ -944,1889 +858,134 @@ impl UiApp {
         }
     }
 
-    /// Textura da capa de um jogo (ou `None` = mostrar a inicial).
-    ///
-    /// Resolve a URL no catálogo Recompa (quando carregado), usa o
-    /// cache em disco e baixa em segundo plano quando falta — a UI
-    /// nunca bloqueia: enquanto baixa, o cartão mostra a letra.
-    fn cover_texture(
-        &mut self,
-        ctx: &egui::Context,
-        game_id: &str,
-        profile: &GameProfile,
-    ) -> Option<egui::TextureHandle> {
-        let entry = self
-            .covers
-            .entry(game_id.to_string())
-            .or_insert_with(|| CoverEntry {
-                url: None,
-                texture: None,
-                resolved: false,
-                downloading: false,
-            });
-        if let Some(tex) = &entry.texture {
-            return Some(tex.clone());
-        }
-        // 1. Resolver a URL no catálogo (uma só vez por arranque).
-        if !entry.resolved {
-            match &*self.catalog.lock().unwrap() {
-                CatalogState::Loaded(loaded) => {
-                    entry.url = covers::cover_url_for_profile(profile, loaded);
-                    entry.resolved = true;
-                }
-                // Catálogo ainda a carregar — a letra fica até lá.
-                _ => return None,
-            }
-        }
-        let url = entry.url.clone()?;
-        // 2. Cache em disco -> textura.
-        let path = covers::cache_path_for_url(&url);
-        if path.exists() {
-            if let Some(tex) = Self::load_cover_texture(ctx, &path, &url) {
-                entry.texture = Some(tex.clone());
-                return Some(tex);
-            }
-            // Ficheiro inválido (ex.: formato que o descodificador
-            // não lê): fica a letra; o ficheiro fica em disco para
-            // uma versão futura o ler.
-            return None;
-        }
-        // 3. Sem cache: baixar em segundo plano (uma só vez por jogo).
-        if !entry.downloading {
-            entry.downloading = true;
-            std::thread::spawn(move || {
-                let _ = covers::download_cover(&url);
-            });
-        }
-        None
-    }
+    // ------------------------------------------------------------
+    // Capas fora da interface (otimização 8 e índice 23)
+    // ------------------------------------------------------------
 
-    /// Lê o ficheiro de capa em cache, reduz para caber em 144x144 e
-    /// cria a textura (ou `None` se o ficheiro for inválido).
-    fn load_cover_texture(
-        ctx: &egui::Context,
-        path: &std::path::Path,
-        url: &str,
-    ) -> Option<egui::TextureHandle> {
-        let bytes = std::fs::read(path).ok()?;
-        let img = image::load_from_memory(&bytes).ok()?;
-        let thumb = img.thumbnail(144, 144);
-        let rgba = thumb.to_rgba8();
-        let (w, h) = rgba.dimensions();
-        let color =
-            egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], rgba.as_raw());
-        Some(ctx.load_texture(format!("cover:{url}"), color, egui::TextureOptions::LINEAR))
-    }
-
-    /// Cartão de um jogo (Principal) — o `item_game_card.xml` do
-    /// Android: capa (inicial), nome, último sync, aviso, pílula de
-    /// estado, linha de compatibilidade, botão "Sincronizar agora"
-    /// 48dp e menu ⋮.
-    fn show_game_card(
-        &mut self,
-        ui: &mut egui::Ui,
-        pal: Palette,
-        tr: &Translator,
-        entry: &ResolvedEntry,
-        wifi_blocked: bool,
-    ) {
-        let gid = entry.game_id().to_string();
-        let profile = &entry.profile;
-        let state: GameState = self.svc.game_state(&gid).unwrap_or_default();
-        let enabled = entry.entry.enabled && profile.enabled;
-        let configured = !entry.entry.game_folder.is_empty();
-        let mut status = state.status.clone();
-        if !enabled {
-            status = "disabled".to_string();
-        } else if !configured {
-            status = "never".to_string();
-        }
-        let shown_status = Self::effective_status(&status, wifi_blocked);
-        let (initial_state, initial_source) = self.svc.initial_status(&gid);
-        let awaiting_initial = initial_state != initial::STATE_DONE;
-        let (btn_text, btn_enabled) = self.initial_button(
-            tr,
-            enabled,
-            configured,
-            &status,
-            &initial_state,
-            initial_source.as_deref(),
-        );
-        let (compat_status, compat_note) = self.svc.compatibility_of(&gid);
-
-        let mut card_action: Option<CardAction> = None;
-        let mut sync_clicked = false;
-        self.card_frame(pal).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                // Pílula de estado (ponto + texto).
-                let (pill_bg, pill_fg) = self.status_colors(pal, shown_status);
-                egui::Frame::default()
-                    .fill(pill_bg)
-                    .corner_radius(egui::CornerRadius::same(255))
-                    .inner_margin(egui::Margin {
-                        left: 10,
-                        right: 10,
-                        top: 4,
-                        bottom: 4,
-                    })
-                    .show(ui, |ui| {
-                        // Ponto desenhado, não glifo: o "●" não existe
-                        // na fonte do egui e saía como quadrado vazio.
-                        ui.horizontal(|ui| {
-                            let (rect, _) =
-                                ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
-                            ui.painter().circle_filled(rect.center(), 4.0, pill_fg);
-                            ui.label(
-                                RichText::new(self.status_text(tr, shown_status))
-                                    .size(13.0)
-                                    .strong()
-                                    .color(pill_fg),
-                            );
-                        });
-                    });
-                // Menu "…" (ações secundárias) — o "⋮" não existe na
-                // fonte do egui e saía como quadrado vazio; "…" existe
-                // (Ubuntu-Light) e rende o mesmo papel.
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::TOP), |ui| {
-                    ui.menu_button("…", |ui| {
-                        if ui.button(tr.tr("card.action_backups")).clicked() {
-                            card_action = Some(CardAction::Backups);
-                            ui.close();
-                        }
-                        if ui.button(tr.tr("card.action_edit")).clicked() {
-                            card_action = Some(CardAction::Edit);
-                            ui.close();
-                        }
-                        if ui.button(tr.tr("card.action_reset_initial")).clicked() {
-                            card_action = Some(CardAction::ResetInitial);
-                            ui.close();
-                        }
-                        let toggle_label = if enabled {
-                            tr.tr("card.action_disable")
-                        } else {
-                            tr.tr("card.action_enable")
-                        };
-                        if ui.button(toggle_label).clicked() {
-                            card_action = Some(CardAction::ToggleEnabled);
-                            ui.close();
-                        }
-                        if ui.button(tr.tr("card.action_remove")).clicked() {
-                            card_action = Some(CardAction::Remove);
-                            ui.close();
-                        }
-                    });
-                });
-            });
-            ui.add_space(10.0);
-            ui.horizontal(|ui| {
-                // Capa 72x72 fixa à esquerda: a imagem do Recompa
-                // quando já está em cache (ou a inicial do nome em
-                // accent, enquanto baixa ou sem capa). O
-                // `allocate_ui` é obrigatório — sem ele o
-                // `centered_and_justified` esticava o Frame por toda
-                // a largura da linha (a caixa preta larga do print)
-                // e espremia o título numa faixa de ~10px, que
-                // quebrava uma letra por linha e inchava o cartão.
-                let cover = self.cover_texture(ui.ctx(), &gid, profile);
-                ui.allocate_ui(egui::vec2(72.0, 72.0), |ui| {
-                    if let Some(tex) = cover {
-                        let size = tex.size();
-                        ui.add(
-                            egui::Image::from_texture(egui::load::SizedTexture::new(
-                                tex.id(),
-                                egui::vec2(size[0] as f32, size[1] as f32),
-                            ))
-                            .fit_to_exact_size(egui::vec2(72.0, 72.0))
-                            .corner_radius(egui::CornerRadius::same(12)),
-                        );
-                    } else {
-                        let initial = profile.name.chars().next().unwrap_or('?').to_string();
-                        egui::Frame::default()
-                            .fill(pal.bg)
-                            .stroke(egui::Stroke::new(1.0_f32, pal.border))
-                            .corner_radius(egui::CornerRadius::same(12))
-                            .inner_margin(egui::Margin::same(8))
-                            .show(ui, |ui| {
-                                ui.set_min_size(egui::vec2(56.0, 56.0));
-                                ui.centered_and_justified(|ui| {
-                                    ui.label(
-                                        RichText::new(initial)
-                                            .size(28.0)
-                                            .strong()
-                                            .color(pal.accent),
-                                    );
-                                });
-                            });
-                    }
-                });
-                ui.add_space(8.0);
-                ui.vertical(|ui| {
-                    // Título na horizontal, com elipse se for comprido
-                    // (e tooltip ao passar o rato) — nunca quebrar
-                    // uma letra por linha, como no print.
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new(&profile.name)
-                                .size(17.0)
-                                .strong()
-                                .color(pal.text),
-                        )
-                        .truncate(),
-                    );
-                    let last = self.fmt_last_sync(tr, state.last_sync);
-                    let direction = self.direction_text(tr, state.direction.as_deref());
-                    let sub = if direction.is_empty() || state.last_sync.is_none() {
-                        last
-                    } else {
-                        format!("{last}  ·  {direction}")
-                    };
-                    ui.label(RichText::new(sub).size(13.0).color(pal.secondary));
-                    // Compatibilidade do save PC <-> Android.
-                    let (compat_text, compat_color) = match compat_status.as_str() {
-                        "compatible" => (tr.tr("compat.ok"), pal.ok),
-                        "partial" => (
-                            if compat_note.is_empty() {
-                                tr.tr("compat.partial_short")
-                            } else {
-                                tr.t("compat.partial", &[("note", &compat_note)])
-                            },
-                            pal.warn,
-                        ),
-                        _ => (tr.tr("compat.unknown"), pal.warn),
-                    };
-                    ui.label(RichText::new(compat_text).size(12.0).color(compat_color));
-                });
-            });
-            if wifi_blocked {
-                ui.add_space(4.0);
-                ui.label(
-                    RichText::new(tr.tr("card.wifi_paused"))
-                        .size(13.0)
-                        .color(pal.warn),
-                );
-            }
-            if compat_status == profiles::COMPAT_UNKNOWN && !compat_note.is_empty() {
-                ui.add_space(4.0);
-                ui.label(RichText::new(&compat_note).size(12.0).color(pal.warn));
-            }
-            // Nome do processo ainda por confirmar.
-            if !profile.pc_process_names.is_empty() && !state.process_seen {
-                ui.add_space(4.0);
-                ui.label(
-                    RichText::new(tr.t(
-                        "proc.warn",
-                        &[("names", &profile.pc_process_names.join(", "))],
-                    ))
-                    .size(13.0)
-                    .color(pal.warn),
-                );
-            }
-            if !state.message.is_empty() {
-                ui.add_space(4.0);
-                let color = if matches!(status.as_str(), "open" | "pending") {
-                    pal.warn
-                } else {
-                    pal.error
-                };
-                ui.label(RichText::new(&state.message).size(13.0).color(color));
-            }
-            if !configured {
-                ui.add_space(4.0);
-                ui.label(
-                    RichText::new(tr.tr("card.no_folder"))
-                        .size(13.0)
-                        .color(pal.warn),
-                );
-            } else {
-                ui.add_space(4.0);
-                let folder = &entry.entry.game_folder;
-                let shown = if folder.chars().count() <= 52 {
-                    folder.clone()
-                } else {
-                    format!(
-                        "…{}",
-                        folder
-                            .chars()
-                            .skip(folder.chars().count() - 51)
-                            .collect::<String>()
-                    )
-                };
-                ui.label(RichText::new(shown).size(12.0).color(pal.muted));
-            }
-            if awaiting_initial {
-                ui.add_space(4.0);
-                let note = if initial_state == initial::STATE_PENDING {
-                    tr.tr("card.initial_pending")
-                } else if initial_source.as_deref() == Some("pc") {
-                    tr.tr("card.initial_pc")
-                } else {
-                    tr.tr("card.initial_android")
-                };
-                ui.label(RichText::new(note).size(13.0).color(pal.warn));
-            }
-            ui.add_space(12.0);
-            if self
-                .primary_button(ui, pal, &btn_text, btn_enabled)
-                .clicked()
-            {
-                sync_clicked = true;
-            }
-        });
-        if let Some(action) = card_action {
-            self.handle_card_action(tr, action, entry);
-        }
-        if sync_clicked {
-            // O `&ResolvedEntry` emprestado acima já saiu do âmbito.
-            self.on_sync_button(tr, &gid, &profile.name, enabled, configured, &status);
-        }
-    }
-}
-
-/// Ação do menu ⋮ do cartão.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum CardAction {
-    Backups,
-    Edit,
-    ResetInitial,
-    ToggleEnabled,
-    Remove,
-}
-
-impl UiApp {
-    fn show_home(&mut self, ui: &mut egui::Ui, pal: Palette, tr: &Translator) {
-        ui.label(
-            RichText::new("Recomp Save Sync")
-                .size(22.0)
-                .strong()
-                .color(pal.text),
-        );
-        ui.label(
-            RichText::new(tr.tr("app.subtitle"))
-                .size(14.0)
-                .color(pal.secondary),
-        );
-        ui.add_space(16.0);
-
-        // Banner de atualização (só quando há versão nova).
-        let update_available = matches!(
-            *self.update_state.lock().unwrap(),
-            UpdateState::Available(_)
-        );
-        if update_available {
-            let version = match &*self.update_state.lock().unwrap() {
-                UpdateState::Available(info) => info.version.clone(),
-                _ => String::new(),
-            };
-            self.card_frame(pal).show(ui, |ui| {
-                ui.label(
-                    RichText::new(tr.t("btn.update_available", &[("version", &version)]))
-                        .size(15.0)
-                        .strong()
-                        .color(pal.warn),
-                );
-            });
-            ui.add_space(4.0);
-            if self
-                .outline_button(ui, pal, &tr.tr("btn.check_updates"))
-                .clicked()
-            {
-                self.dialog = Dialog::Update;
-            }
-            ui.add_space(12.0);
-        }
-
-        // Cartão Ligação (PC + servidor, em vez de PC + Shizuku).
-        let cfg = self.svc.config_snapshot();
-        self.card_frame(pal).show(ui, |ui| {
-            ui.label(
-                RichText::new(tr.tr("home.connection_title"))
-                    .size(15.0)
-                    .strong()
-                    .color(pal.text),
-            );
-            ui.add_space(4.0);
-            ui.label(
-                RichText::new(tr.t(
-                    "conn.server",
-                    &[
-                        ("ip", &discovery::local_ip()),
-                        ("port", &cfg.port.to_string()),
-                    ],
-                ))
-                .size(14.0)
-                .color(pal.ok),
-            );
-            ui.add_space(4.0);
-            ui.label(
-                RichText::new(self.phone_line(tr))
-                    .size(13.0)
-                    .color(pal.secondary),
-            );
-        });
-        ui.add_space(12.0);
-
-        // Cartão sync diário 06:00 (switch + último sync).
-        let daily_enabled = cfg.daily_sync_enabled;
-        let last_daily = daily::last_daily_sync_of(&cfg);
-        let daily_pending = daily::is_daily_pending(&cfg);
-        self.card_frame(pal).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(tr.tr("home.daily_title"))
-                        .size(15.0)
-                        .strong()
-                        .color(pal.text),
-                );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::TOP), |ui| {
-                    let mut on = daily_enabled;
-                    if ui.checkbox(&mut on, "").changed() {
-                        self.svc.set_daily_sync_enabled(on);
-                    }
-                });
-            });
-            ui.add_space(4.0);
-            let mut text = match last_daily {
-                Some(dt) => tr.t(
-                    "conn.daily_last",
-                    &[("when", &dt.format("%d/%m/%Y %H:%M").to_string())],
-                ),
-                None => {
-                    if daily_enabled {
-                        tr.tr("conn.daily_on_never")
-                    } else {
-                        tr.tr("conn.daily_off")
-                    }
-                }
-            };
-            if daily_pending {
-                text.push_str(&tr.tr("conn.daily_pending"));
-            }
-            ui.label(RichText::new(text).size(13.0).color(pal.secondary));
-        });
-        ui.add_space(16.0);
-
-        // Jogos.
-        let entries: Vec<ResolvedEntry> = self.svc.installed_entries();
-        let wifi_blocked = !self.svc.wifi_ok();
-        if entries.is_empty() && !self.demo {
-            ui.label(
-                RichText::new(tr.tr("card.no_games_title"))
-                    .size(16.0)
-                    .strong()
-                    .color(pal.text),
-            );
-            ui.label(
-                RichText::new(tr.tr("card.no_games_body"))
-                    .size(14.0)
-                    .color(pal.secondary),
-            );
-            ui.add_space(12.0);
-            if self
-                .primary_button(ui, pal, &tr.tr("btn.add_first_game"), true)
-                .clicked()
-            {
-                self.dialog = Dialog::Game(GameDialog::new_add());
-            }
-            ui.add_space(12.0);
-            if self
-                .outline_button(ui, pal, &tr.tr("home.choose_game"))
-                .clicked()
-            {
-                self.open_choose_dialog();
-            }
-        } else {
-            if entries.is_empty() && self.demo {
-                // Cartão de exemplo da prévia (dados falsos, marcados).
-                ui.label(
-                    RichText::new(tr.tr("games.title"))
-                        .size(15.0)
-                        .strong()
-                        .color(pal.text),
-                );
-                ui.add_space(12.0);
-                ui.label(
-                    RichText::new("Prévia com dados de exemplo — o cartão real lê o Service.")
-                        .size(12.0)
-                        .color(pal.secondary),
-                );
-                ui.add_space(12.0);
-            } else {
-                ui.label(
-                    RichText::new(tr.tr("games.title"))
-                        .size(15.0)
-                        .strong()
-                        .color(pal.text),
-                );
-                for entry in &entries {
-                    ui.add_space(12.0);
-                    // Clonar a entrada: o cartão pode abrir diálogos
-                    // (que mexem em `self`) ao clicar.
-                    let entry = entry.clone();
-                    self.show_game_card(ui, pal, tr, &entry, wifi_blocked);
-                }
-            }
-            ui.add_space(16.0);
-            if self
-                .outline_button(ui, pal, &tr.tr("btn.add_game"))
-                .clicked()
-            {
-                self.dialog = Dialog::Game(GameDialog::new_add());
-            }
-            ui.add_space(8.0);
-            if self
-                .outline_button(ui, pal, &tr.tr("home.choose_game"))
-                .clicked()
-            {
-                self.open_choose_dialog();
-            }
-        }
-        self.show_support(ui, pal, tr);
-    }
-
-    fn show_connection(&mut self, ui: &mut egui::Ui, pal: Palette, tr: &Translator) {
-        let cfg = self.svc.config_snapshot();
-        ui.label(
-            RichText::new(tr.tr("home.connection_title"))
-                .size(22.0)
-                .strong()
-                .color(pal.text),
-        );
-        ui.add_space(16.0);
-        // Servidor.
-        self.card_frame(pal).show(ui, |ui| {
-            ui.label(
-                RichText::new(tr.t(
-                    "conn.server",
-                    &[
-                        ("ip", &discovery::local_ip()),
-                        ("port", &cfg.port.to_string()),
-                    ],
-                ))
-                .size(15.0)
-                .strong()
-                .color(pal.ok),
-            );
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(format!("Token: {}", cfg.token))
-                        .size(13.0)
-                        .color(pal.secondary),
-                );
-                if ui.small_button(tr.tr("conn.copy_token")).clicked() {
-                    ui.ctx().copy_text(cfg.token.clone());
-                    self.flash(tr.tr("msg.token_copied"));
-                }
-            });
-            ui.add_space(8.0);
-            ui.label(
-                RichText::new(self.phone_line(tr))
-                    .size(13.0)
-                    .color(pal.secondary),
-            );
-        });
-        ui.add_space(12.0);
-        // Wi-Fi permitida.
-        let (wifi_text, wifi_tone) = self.wifi_label(tr);
-        let wifi_color = match wifi_tone {
-            "ok" => pal.ok,
-            "warn" => pal.warn,
-            _ => pal.secondary,
-        };
-        self.card_frame(pal).show(ui, |ui| {
-            ui.label(
-                RichText::new(tr.tr("wifi.title"))
-                    .size(15.0)
-                    .strong()
-                    .color(pal.text),
-            );
-            ui.add_space(4.0);
-            ui.label(RichText::new(wifi_text).size(13.0).color(wifi_color));
-            ui.add_space(12.0);
-            ui.horizontal(|ui| {
-                if ui.small_button(tr.tr("btn.wifi_only_here")).clicked() {
-                    self.wifi_only_here(tr);
-                }
-                if ui.small_button(tr.tr("btn.wifi_any")).clicked() {
-                    self.svc.set_allowed_wifis(Vec::new());
-                    self.flash(tr.tr("msg.wifi_any"));
-                }
-                if ui.small_button(tr.tr("btn.wifi_edit")).clicked() {
-                    let current = self.svc.current_ssid_cached(Duration::from_secs(60));
-                    let text = wifi::normalize_allowed_wifis(&cfg.allowed_wifis).join(", ");
-                    self.dialog = Dialog::Wifi { text, current };
-                }
-            });
-        });
-        self.show_support(ui, pal, tr);
-    }
-
-    /// "Só nesta Wi-Fi": guarda o SSID atual como único permitido.
-    fn wifi_only_here(&mut self, tr: &Translator) {
-        let Some(ssid) = self.svc.current_ssid_cached(Duration::from_secs(60)) else {
-            self.flash(tr.tr("msg.wifi_read_fail"));
-            self.svc.log("[wifi] não consegui ler o SSID atual");
-            return;
-        };
-        self.svc.set_allowed_wifis(vec![ssid.clone()]);
-        self.flash(tr.t("msg.wifi_only_here", &[("ssid", &ssid)]));
-    }
-
-    fn show_settings(&mut self, ui: &mut egui::Ui, pal: Palette, tr: &Translator) {
-        let cfg = self.svc.config_snapshot();
-        ui.label(
-            RichText::new(tr.tr("settings.title"))
-                .size(22.0)
-                .strong()
-                .color(pal.text),
-        );
-        ui.add_space(16.0);
-        self.card_frame(pal).show(ui, |ui| {
-            // Idioma — ligado ao Service (PT/EN/ES).
-            ui.label(
-                RichText::new(tr.tr("settings.language"))
-                    .size(15.0)
-                    .strong()
-                    .color(pal.text),
-            );
-            let mut lang = cfg.language.clone();
-            let current_name = available_languages()
-                .iter()
-                .find(|(c, _)| *c == lang.as_str())
-                .map(|(_, n)| *n)
-                .unwrap_or("Automático");
-            egui::ComboBox::from_label("")
-                .selected_text(current_name)
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(
-                        &mut lang,
-                        "auto".to_string(),
-                        tr.tr("settings.language_auto"),
-                    );
-                    for (code, name) in available_languages() {
-                        ui.selectable_value(&mut lang, code.to_string(), name);
-                    }
-                });
-            if lang != cfg.language {
-                self.svc.set_language(Some(&lang));
-            }
-            ui.add_space(16.0);
-            // Tema.
-            ui.label(
-                RichText::new(tr.tr("settings.theme"))
-                    .size(15.0)
-                    .strong()
-                    .color(pal.text),
-            );
-            ui.horizontal(|ui| {
-                if ui
-                    .selectable_label(cfg.theme == "dark", tr.tr("settings.theme_dark"))
-                    .clicked()
-                {
-                    self.svc.set_theme("dark");
-                }
-                if ui
-                    .selectable_label(cfg.theme == "light", tr.tr("settings.theme_light"))
-                    .clicked()
-                {
-                    self.svc.set_theme("light");
-                }
-            });
-            ui.add_space(16.0);
-            // Arranque com o Windows.
-            if self.autostart.is_none() {
-                self.autostart = Some(autostart::get_autostart());
-            }
-            let mut auto = self.autostart.unwrap_or(false);
-            if ui
-                .checkbox(&mut auto, tr.tr("settings.autostart"))
-                .changed()
-            {
-                let exe = std::env::current_exe()
-                    .map(|p| p.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                let command = format!("\"{exe}\" --tray");
-                if autostart::set_autostart(auto, &command) {
-                    self.autostart = Some(auto);
-                } else {
-                    self.flash(tr.tr("msg.autostart_failed"));
-                    self.autostart = Some(autostart::get_autostart());
-                }
-            }
-            // Iniciar minimizado.
-            let mut minimized = cfg.start_minimized;
-            if ui
-                .checkbox(&mut minimized, tr.tr("settings.start_minimized"))
-                .changed()
-            {
-                self.svc.set_start_minimized(minimized);
-                self.flash(tr.tr("msg.settings_saved"));
-            }
-            // Sync diário às 06:00.
-            let mut daily_on = cfg.daily_sync_enabled;
-            if ui
-                .checkbox(&mut daily_on, tr.tr("settings.daily"))
-                .changed()
-            {
-                self.svc.set_daily_sync_enabled(daily_on);
-            }
-        });
-        ui.add_space(12.0);
-        // Atualização.
-        self.card_frame(pal).show(ui, |ui| {
-            ui.label(
-                RichText::new(tr.tr("update.title"))
-                    .size(15.0)
-                    .strong()
-                    .color(pal.text),
-            );
-            ui.add_space(4.0);
-            ui.label(
-                RichText::new(tr.t("update.current", &[("version", recomp_sync::VERSION)]))
-                    .size(13.0)
-                    .color(pal.secondary),
-            );
-            ui.add_space(8.0);
-            let checking = matches!(*self.update_state.lock().unwrap(), UpdateState::Checking);
-            let label = if checking {
-                tr.tr("update.checking")
-            } else {
-                tr.tr("btn.check_updates")
-            };
-            if ui
-                .add_enabled(!checking, egui::Button::new(label))
-                .clicked()
-            {
-                self.start_update_check(true);
-            }
-            if let UpdateState::Available(info) = &*self.update_state.lock().unwrap() {
-                ui.add_space(4.0);
-                ui.label(
-                    RichText::new(tr.t("update.available", &[("version", &info.version)]))
-                        .size(13.0)
-                        .color(pal.warn),
-                );
-            }
-        });
-        self.show_support(ui, pal, tr);
-    }
-
-    fn show_log(&mut self, ui: &mut egui::Ui, pal: Palette, tr: &Translator) {
-        ui.label(
-            RichText::new(tr.tr("log.title"))
-                .size(22.0)
-                .strong()
-                .color(pal.text),
-        );
-        ui.add_space(16.0);
-        ui.horizontal(|ui| {
-            if ui.button(tr.tr("btn.export_backup")).clicked() {
-                let svc = Arc::clone(&self.svc);
-                let slot = Arc::clone(&self.export_result);
-                std::thread::spawn(move || {
-                    let r = svc.export_backup();
-                    *slot.lock().unwrap() = Some(r);
-                });
-            }
-            if ui.button(tr.tr("log.copy")).clicked() {
-                let lines = self.svc.log_lines();
-                ui.ctx().copy_text(lines.join("\n"));
-                self.flash(tr.tr("msg.log_copied"));
-            }
-        });
-        ui.add_space(12.0);
-        let lines = self.svc.log_lines();
-        let text = if lines.is_empty() {
-            "(sem registros ainda)".to_string()
-        } else {
-            lines.join("\n")
-        };
-        self.card_frame(pal).show(ui, |ui| {
-            egui::ScrollArea::vertical()
-                .max_height(420.0)
-                .show(ui, |ui| {
-                    ui.label(RichText::new(text).size(13.0).monospace().color(pal.text));
-                });
-        });
-        self.show_support(ui, pal, tr);
-    }
-
-    /// Verificação de atualização numa thread (nunca bloqueia a UI).
-    /// Manual: abre sempre o diálogo com o resultado; automática (ao
-    /// arrancar): só muda o estado — o banner da Início aparece quando
-    /// há versão nova.
-    fn start_update_check(&mut self, manual: bool) {
-        if matches!(*self.update_state.lock().unwrap(), UpdateState::Checking) {
+    fn garantir_capa(&mut self, entry: &ResolvedEntry) {
+        let game_id = entry.game_id().to_string();
+        if self.capas.contains_key(&game_id) {
             return;
         }
-        *self.update_state.lock().unwrap() = UpdateState::Checking;
-        if manual {
-            self.flash(self.tr().tr("update.checking"));
-            self.dialog = Dialog::Update;
-        }
-        let slot = Arc::clone(&self.update_state);
+        self.capas.insert(game_id.clone(), CapaEstado::Carregando);
+        let profile = entry.profile.clone();
+        let tx = self.msg_tx.clone();
         std::thread::spawn(move || {
-            let result = updater::check_for_update(recomp_sync::VERSION, Duration::from_secs(15));
-            let next = match result {
+            let resultado = resolver_capa(&profile);
+            let _ = tx.send(MensagemUi::Capa(game_id, resultado.0, resultado.1));
+        });
+    }
+
+    fn capa(&self, game_id: &str) -> Option<Arc<Image>> {
+        match self.capas.get(game_id) {
+            Some(CapaEstado::Pronta(img)) => Some(Arc::clone(img)),
+            _ => None,
+        }
+    }
+
+    // ------------------------------------------------------------
+    // Catálogo e atualização
+    // ------------------------------------------------------------
+
+    fn garantir_catalogo(&mut self, forcar: bool) {
+        let mut estado = self.catalogo.lock().unwrap();
+        if matches!(*estado, CatalogState::Loading) {
+            return;
+        }
+        if matches!(*estado, CatalogState::Loaded(_)) && !forcar {
+            return;
+        }
+        *estado = CatalogState::Loading;
+        drop(estado);
+        let catalogo = Arc::clone(&self.catalogo);
+        std::thread::spawn(move || {
+            let loaded = recompa::load(&paths::data_dir().join("catalog"), forcar);
+            *catalogo.lock().unwrap() = CatalogState::Loaded(loaded);
+        });
+    }
+
+    fn start_update_check(&mut self, manual: bool) {
+        {
+            let mut estado = self.update_state.lock().unwrap();
+            if matches!(*estado, UpdateState::Checking) {
+                return;
+            }
+            *estado = UpdateState::Checking;
+        }
+        if manual {
+            self.dialogo = Dialogo::Atualizacao;
+        }
+        let tr = self.tr();
+        let estado = Arc::clone(&self.update_state);
+        std::thread::spawn(move || {
+            let resultado =
+                updater::check_for_update(&tr, recomp_sync::VERSION, Duration::from_secs(15));
+            let novo = match resultado {
                 Ok(Some(info)) => UpdateState::Available(info),
                 Ok(None) => UpdateState::UpToDate,
                 Err(e) => UpdateState::Failed(e.to_string()),
             };
-            *slot.lock().unwrap() = next;
+            *estado.lock().unwrap() = novo;
         });
     }
 
-    /// Arranca o carregamento do catálogo Recompa em segundo plano
-    /// (uma só vez) — as capas dos cartões precisam dele; o
-    /// "Escolher jogo" usa o mesmo estado.
-    fn ensure_catalog_loading(&mut self) {
-        if !matches!(*self.catalog.lock().unwrap(), CatalogState::Idle) {
-            return;
+    fn start_download(&mut self, info: UpdateInfo) {
+        {
+            let mut estado = self.download_state.lock().unwrap();
+            if matches!(*estado, DownloadState::Downloading { .. }) {
+                return;
+            }
+            *estado = DownloadState::Downloading {
+                done: 0,
+                total: info.asset_size,
+            };
         }
-        *self.catalog.lock().unwrap() = CatalogState::Loading;
-        let slot = Arc::clone(&self.catalog);
+        let tr = self.tr();
+        let estado = Arc::clone(&self.download_state);
         std::thread::spawn(move || {
-            let loaded = recompa::load(&paths::data_dir().join("catalog"), false);
-            *slot.lock().unwrap() = CatalogState::Loaded(loaded);
-        });
-    }
-
-    /// Abre o "Escolher jogo" e arranca o carregamento do catálogo
-    /// (thread em segundo plano — o `index.json` tem ~9 MB).
-    fn open_choose_dialog(&mut self) {
-        self.ensure_catalog_loading();
-        self.dialog = Dialog::Choose(ChooseDialog {
-            search: String::new(),
-            shown: CATALOG_PAGE,
-            catalog: Arc::clone(&self.catalog),
-            filtered: Vec::new(),
-            filtered_key: None,
-        });
-    }
-}
-
-impl UiApp {
-    /// Mostra o diálogo aberto (`None` = nenhum). Devolve `true` se o
-    /// diálogo continua aberto. O diálogo é retirado de `self.dialog`
-    /// antes de desenhar (para poder abrir outro diálogo a partir
-    /// dele, ex.: confirmação -> seletor de sync inicial) e reposto
-    /// no fim, se ainda estiver aberto e nenhum outro o substituiu.
-    fn show_dialogs(&mut self, ctx: &egui::Context, pal: Palette, tr: &Translator) {
-        let mut dialog = std::mem::replace(&mut self.dialog, Dialog::None);
-        if matches!(dialog, Dialog::None) {
-            return;
-        }
-        let keep_open = self.render_dialog(ctx, pal, tr, &mut dialog);
-        if keep_open && matches!(self.dialog, Dialog::None) {
-            self.dialog = dialog;
-        }
-    }
-
-    /// Desenha um diálogo. Devolve `false` quando foi fechado.
-    fn render_dialog(
-        &mut self,
-        ctx: &egui::Context,
-        pal: Palette,
-        tr: &Translator,
-        dialog: &mut Dialog,
-    ) -> bool {
-        match dialog {
-            Dialog::None => false,
-            Dialog::Game(dlg) => self.render_game_dialog(ctx, pal, tr, dlg),
-            Dialog::Initial { game_id } => {
-                let game_id = game_id.clone();
-                self.render_initial_dialog(ctx, pal, tr, &game_id)
-            }
-            Dialog::Backups {
-                game_id,
-                items,
-                selected,
-                restoring,
-                restore_result,
-            } => {
-                let game_id = game_id.clone();
-                // Tirar os dados para desenhar sem o empréstimo do
-                // `dialog` bloquear `&mut self`.
-                let mut items = std::mem::take(items);
-                let mut selected = *selected;
-                let mut restoring = *restoring;
-                let restore_result = Arc::clone(restore_result);
-                let keep = self.render_backups_dialog(
-                    ctx,
-                    pal,
-                    tr,
-                    &game_id,
-                    &mut items,
-                    &mut selected,
-                    &mut restoring,
-                    &restore_result,
-                );
-                // Repor o estado (o diálogo pode ter sido substituído
-                // por uma confirmação — nesse caso `self.dialog` já
-                // não é `None` e quem chama não repõe este).
-                if keep && matches!(self.dialog, Dialog::None) {
-                    *dialog = Dialog::Backups {
-                        game_id,
-                        items,
-                        selected,
-                        restoring,
-                        restore_result,
-                    };
-                }
-                keep
-            }
-            Dialog::Wifi { text, current } => {
-                let mut text = std::mem::take(text);
-                let current = current.clone();
-                let keep = self.render_wifi_dialog(ctx, pal, tr, &mut text, &current);
-                if keep && matches!(self.dialog, Dialog::None) {
-                    *dialog = Dialog::Wifi { text, current };
-                }
-                keep
-            }
-            Dialog::Choose(choose) => self.render_choose_dialog(ctx, pal, tr, choose),
-            Dialog::Update => self.render_update_dialog(ctx, pal, tr),
-            Dialog::Confirm(orig) => {
-                // Tirar os dados para desenhar sem o empréstimo do
-                // `dialog` bloquear `&mut self` — e repor no fim, senão
-                // no frame seguinte o diálogo aparecia em branco.
-                let mut confirm = ConfirmDialog {
-                    title: std::mem::take(&mut orig.title),
-                    body: std::mem::take(&mut orig.body),
-                    confirm_label: std::mem::take(&mut orig.confirm_label),
-                    action: orig.action.clone(),
-                };
-                let keep = self.render_confirm_dialog(ctx, pal, tr, &mut confirm);
-                if keep && matches!(self.dialog, Dialog::None) {
-                    *orig = confirm;
-                }
-                keep
-            }
-        }
-    }
-
-    fn render_game_dialog(
-        &mut self,
-        ctx: &egui::Context,
-        pal: Palette,
-        tr: &Translator,
-        dlg: &mut GameDialog,
-    ) -> bool {
-        let title = if dlg.editing.is_some() {
-            tr.tr("game.edit_title")
-        } else {
-            tr.tr("game.add_title")
-        };
-        let mut win_open = true;
-        let mut close = false;
-        let mut save = false;
-        egui::Window::new(title)
-            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
-            .default_size(egui::vec2(520.0, 620.0))
-            .open(&mut win_open)
-            .collapsible(false)
-            .resizable(true)
-            .show(ctx, |ui| {
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    ui.label(
-                        RichText::new(tr.tr("game.section_game"))
-                            .size(15.0)
-                            .strong()
-                            .color(pal.text),
-                    );
-                    field(ui, tr.tr("game.name"), &mut dlg.name);
-                    field(ui, tr.tr("game.id"), &mut dlg.game_id);
-                    ui.add_space(8.0);
-                    ui.label(
-                        RichText::new(tr.tr("game.section_pc"))
-                            .size(15.0)
-                            .strong()
-                            .color(pal.text),
-                    );
-                    field(ui, tr.tr("game.folder"), &mut dlg.game_folder);
-                    if ui.button(tr.tr("game.choose_folder")).clicked() {
-                        if let Some(dir) = rfd::FileDialog::new()
-                            .set_title(tr.tr("game.choose_folder"))
-                            .pick_folder()
-                        {
-                            dlg.game_folder = dir.to_string_lossy().into_owned();
-                        }
-                    }
-                    field(ui, tr.tr("game.pc_save_rel"), &mut dlg.pc_save_rel);
-                    field(
-                        ui,
-                        tr.tr("game.pc_process_names"),
-                        &mut dlg.pc_process_names,
-                    );
-                    ui.label(
-                        RichText::new(tr.tr("game.pc_process_hint"))
-                            .size(12.0)
-                            .color(pal.secondary),
-                    );
-                    field(ui, tr.tr("game.include"), &mut dlg.include);
-                    ui.add_space(8.0);
-                    ui.label(
-                        RichText::new(tr.tr("game.section_android"))
-                            .size(15.0)
-                            .strong()
-                            .color(pal.text),
-                    );
-                    field(
-                        ui,
-                        tr.tr("game.android_save_path"),
-                        &mut dlg.android_save_path,
-                    );
-                    field(ui, tr.tr("game.android_package"), &mut dlg.android_package);
-                });
-                ui.add_space(8.0);
-                if !dlg.error.is_empty() {
-                    ui.label(RichText::new(&dlg.error).size(13.0).color(pal.error));
-                    ui.add_space(4.0);
-                }
-                ui.horizontal(|ui| {
-                    if ui.button(tr.tr("game.cancel")).clicked() {
-                        close = true;
-                    }
-                    if self
-                        .primary_button(ui, pal, &tr.tr("game.save"), true)
-                        .clicked()
-                    {
-                        save = true;
-                    }
-                });
-            });
-        let open = win_open && !close;
-        if save {
-            // Validação (a do Python): nome e pasta obrigatórios —
-            // sem pasta o jogo fica invisível na Início e o diálogo
-            // parecia fechar sem fazer nada.
-            if dlg.name.trim().is_empty() {
-                dlg.error = tr.tr("game.name_required");
-                return true;
-            }
-            if dlg.game_folder.trim().is_empty() {
-                dlg.error = tr.tr("game.folder_required");
-                return true;
-            }
-            let profile = dlg.to_profile();
-            let folder = dlg.game_folder.trim().to_string();
-            let name = profile.name.clone();
-            let svc = Arc::clone(&self.svc);
-            std::thread::spawn(move || {
-                svc.save_game_profile(profile, &folder);
-            });
-            self.flash(tr.t("msg.game_saved", &[("name", &name)]));
-            return false;
-        }
-        open
-    }
-
-    fn render_initial_dialog(
-        &mut self,
-        ctx: &egui::Context,
-        pal: Palette,
-        tr: &Translator,
-        game_id: &str,
-    ) -> bool {
-        let name = self
-            .svc
-            .game_entries()
-            .into_iter()
-            .find(|e| e.game_id() == game_id)
-            .map(|e| e.profile.name)
-            .unwrap_or_else(|| game_id.to_string());
-        let mut win_open = true;
-        let mut close = false;
-        let mut choice: Option<String> = None;
-        egui::Window::new(tr.t("initial.title", &[("name", &name)]))
-            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
-            .default_size(egui::vec2(480.0, 470.0))
-            .open(&mut win_open)
-            .collapsible(false)
-            .resizable(true)
-            .show(ctx, |ui| {
-                ui.label(
-                    RichText::new(tr.tr("initial.heading"))
-                        .size(16.0)
-                        .strong()
-                        .color(pal.text),
-                );
-                ui.add_space(8.0);
-                ui.label(
-                    RichText::new(tr.tr("initial.body"))
-                        .size(14.0)
-                        .color(pal.text),
-                );
-                ui.add_space(16.0);
-                if self
-                    .primary_button(ui, pal, &tr.tr("initial.from_pc"), true)
-                    .clicked()
-                {
-                    choice = Some("pc".to_string());
-                }
-                ui.add_space(8.0);
-                if self
-                    .primary_button(ui, pal, &tr.tr("initial.from_android"), true)
-                    .clicked()
-                {
-                    choice = Some("android".to_string());
-                }
-                ui.add_space(8.0);
-                if ui.button(tr.tr("initial.cancel")).clicked() {
-                    close = true;
-                }
-                ui.add_space(14.0);
-                ui.label(
-                    RichText::new(tr.tr("initial.footer"))
-                        .size(12.0)
-                        .color(pal.secondary),
-                );
-            });
-        let open = win_open && !close;
-        if let Some(source) = choice {
-            self.svc.log(&format!(
-                "[ui] sync inicial ({name}): origem escolhida — {source}"
-            ));
-            self.run_initial_sync(game_id, &source);
-            return false;
-        }
-        open
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn render_backups_dialog(
-        &mut self,
-        ctx: &egui::Context,
-        pal: Palette,
-        tr: &Translator,
-        game_id: &str,
-        items: &mut Vec<BackupInfo>,
-        selected: &mut Option<usize>,
-        restoring: &mut bool,
-        restore_result: &RestoreResultSlot,
-    ) -> bool {
-        // Resultado do restauro a correr numa thread.
-        if let Some(result) = restore_result.lock().unwrap().take() {
-            *restoring = false;
-            match result {
-                Ok(restored) => {
-                    self.flash(tr.t(
-                        "confirm.restored_body",
-                        &[("count", &restored.len().to_string())],
-                    ));
-                    self.svc.log(&format!(
-                        "[backup] restaurado ({game_id}): {} arquivo(s)",
-                        restored.len()
-                    ));
-                    *items = self.svc.list_backups(game_id);
-                    *selected = None;
-                }
-                Err(e) => {
-                    self.flash(tr.tr("backups.restore_failed"));
-                    self.svc
-                        .log(&format!("[backup] ERRO ao restaurar ({game_id}): {e}"));
-                }
-            }
-        }
-        let name = self
-            .svc
-            .game_entries()
-            .into_iter()
-            .find(|e| e.game_id() == game_id)
-            .map(|e| e.profile.name)
-            .unwrap_or_else(|| game_id.to_string());
-        let mut open = true;
-        let mut restore_clicked = false;
-        egui::Window::new(tr.t("backups.title", &[("name", &name)]))
-            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
-            .default_size(egui::vec2(520.0, 420.0))
-            .open(&mut open)
-            .collapsible(false)
-            .resizable(true)
-            .show(ctx, |ui| {
-                ui.label(
-                    RichText::new(tr.tr("backups.intro"))
-                        .size(13.0)
-                        .color(pal.secondary),
-                );
-                ui.add_space(8.0);
-                if items.is_empty() {
-                    ui.label(
-                        RichText::new(tr.tr("backups.empty"))
-                            .size(14.0)
-                            .color(pal.text),
-                    );
-                } else {
-                    egui::ScrollArea::vertical()
-                        .max_height(260.0)
-                        .show(ui, |ui| {
-                            for (i, it) in items.iter().enumerate() {
-                                let when = match it.date {
-                                    Some(d) => d.format("%d/%m/%Y %H:%M").to_string(),
-                                    None => it.stamp.clone(),
-                                };
-                                let label = format!(
-                                    "{when}  ·  {} arquivo(s)  ·  {}",
-                                    it.files,
-                                    fmt_size(it.size)
-                                );
-                                if ui.selectable_label(*selected == Some(i), label).clicked() {
-                                    *selected = Some(i);
-                                }
-                            }
-                        });
-                }
-                ui.add_space(12.0);
-                let can_restore = selected.is_some() && !*restoring;
-                if self
-                    .primary_button(ui, pal, &tr.tr("backups.restore"), can_restore)
-                    .clicked()
-                {
-                    restore_clicked = true;
-                }
-            });
-        if restore_clicked {
-            if let Some(i) = *selected {
-                if let Some(it) = items.get(i).cloned() {
-                    let when = match it.date {
-                        Some(d) => d.format("%d/%m/%Y %H:%M").to_string(),
-                        None => it.stamp.clone(),
-                    };
-                    // A confirmação é um diálogo à parte (o restauro
-                    // pergunta sempre, como o Python).
-                    self.dialog = Dialog::Confirm(ConfirmDialog {
-                        title: tr.tr("backups.restore_title"),
-                        body: tr.t("confirm.restore_body", &[("when", &when)]),
-                        confirm_label: tr.tr("dialog.yes"),
-                        action: ConfirmAction::RestoreBackup {
-                            game_id: game_id.to_string(),
-                            stamp: it.stamp.clone(),
-                            when,
-                        },
-                    });
-                    return false;
-                }
-            }
-        }
-        open
-    }
-
-    fn render_wifi_dialog(
-        &mut self,
-        ctx: &egui::Context,
-        pal: Palette,
-        tr: &Translator,
-        text: &mut String,
-        current: &Option<String>,
-    ) -> bool {
-        let mut win_open = true;
-        let mut close = false;
-        let mut save = false;
-        let mut use_current = false;
-        egui::Window::new(tr.tr("wifi.title"))
-            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
-            .default_size(egui::vec2(480.0, 360.0))
-            .open(&mut win_open)
-            .collapsible(false)
-            .resizable(true)
-            .show(ctx, |ui| {
-                ui.label(
-                    RichText::new(tr.tr("wifi.heading"))
-                        .size(16.0)
-                        .strong()
-                        .color(pal.text),
-                );
-                ui.add_space(8.0);
-                ui.label(
-                    RichText::new(tr.tr("wifi.body"))
-                        .size(13.0)
-                        .color(pal.secondary),
-                );
-                ui.add_space(8.0);
-                match current {
-                    Some(ssid) => {
-                        ui.label(
-                            RichText::new(tr.t("wifi.current", &[("ssid", ssid)]))
-                                .size(13.0)
-                                .color(pal.text),
-                        );
-                    }
-                    None => {
-                        ui.label(
-                            RichText::new(tr.tr("wifi.current_unknown"))
-                                .size(13.0)
-                                .color(pal.text),
-                        );
-                    }
-                }
-                ui.add_space(8.0);
-                ui.label(
-                    RichText::new(tr.tr("wifi.entry_label"))
-                        .size(13.0)
-                        .color(pal.text),
-                );
-                ui.text_edit_singleline(text);
-                ui.add_space(8.0);
-                if ui.button(tr.tr("wifi.use_current")).clicked() {
-                    use_current = true;
-                }
-                ui.add_space(12.0);
-                ui.horizontal(|ui| {
-                    if ui.button(tr.tr("wifi.cancel")).clicked() {
-                        close = true;
-                    }
-                    if self
-                        .primary_button(ui, pal, &tr.tr("wifi.save"), true)
-                        .clicked()
-                    {
-                        save = true;
-                    }
-                });
-            });
-        let open = win_open && !close;
-        if use_current {
-            if let Some(ssid) = current {
-                *text = ssid.clone();
-            }
-            return true;
-        }
-        if save {
-            let allowed = wifi::normalize_allowed_wifis(
-                &text
-                    .split(',')
-                    .map(|s| s.trim().to_string())
-                    .collect::<Vec<_>>(),
+            let estado_cb = Arc::clone(&estado);
+            let progresso = move |done: u64, total: Option<u64>| {
+                *estado_cb.lock().unwrap() = DownloadState::Downloading { done, total };
+            };
+            let resultado = updater::download_update(
+                &tr,
+                &info.download_url,
+                None,
+                Some(&info.asset_name),
+                info.asset_size,
+                Some(&progresso),
+                Duration::from_secs(120),
             );
-            let allowed = self.svc.set_allowed_wifis(allowed.clone());
-            self.svc.log(&format!(
-                "[wifi] redes permitidas guardadas: {}",
-                if allowed.is_empty() {
-                    "qualquer rede".to_string()
-                } else {
-                    allowed.join(", ")
-                }
-            ));
-            if allowed.is_empty() {
-                self.flash(tr.tr("msg.wifi_any"));
-            } else if allowed.len() == 1 {
-                self.flash(tr.t("msg.wifi_only_here", &[("ssid", &allowed[0])]));
-            } else {
-                self.flash(tr.tr("msg.settings_saved"));
-            }
-            return false;
-        }
-        open
-    }
-}
-
-/// Campo de texto com rótulo (o `add_row` do Python).
-fn field(ui: &mut egui::Ui, label: String, value: &mut String) {
-    ui.label(RichText::new(label).size(13.0));
-    ui.text_edit_singleline(value);
-    ui.add_space(4.0);
-}
-
-impl UiApp {
-    fn render_choose_dialog(
-        &mut self,
-        ctx: &egui::Context,
-        pal: Palette,
-        tr: &Translator,
-        choose: &mut ChooseDialog,
-    ) -> bool {
-        let mut open = true;
-        let mut refresh = false;
-        let mut chosen: Option<recompa::Port> = None;
-        let mut edit_existing: Option<ResolvedEntry> = None;
-        egui::Window::new(tr.tr("choose.title"))
-            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
-            .default_size(egui::vec2(620.0, 560.0))
-            .open(&mut open)
-            .collapsible(false)
-            .resizable(true)
-            .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(tr.tr("choose.search")).size(13.0));
-                    ui.text_edit_singleline(&mut choose.search);
-                    if ui.button(tr.tr("choose.refresh")).clicked() {
-                        refresh = true;
-                    }
-                });
-                ui.add_space(8.0);
-                match &*choose.catalog.lock().unwrap() {
-                    CatalogState::Idle | CatalogState::Loading => {
-                        ui.label(
-                            RichText::new(tr.tr("choose.loading"))
-                                .size(14.0)
-                                .color(pal.secondary),
-                        );
-                    }
-                    CatalogState::Loaded(loaded) => {
-                        let source = match loaded.source {
-                            recompa::Source::Network => tr.tr("choose.source_network"),
-                            recompa::Source::Cache => tr.tr("choose.source_cache"),
-                            recompa::Source::Embedded => tr.tr("choose.source_embedded"),
-                        };
-                        let source = match &loaded.generated_at {
-                            Some(when) => format!("{source} · {when}"),
-                            None => source,
-                        };
-                        ui.label(RichText::new(source).size(12.0).color(pal.secondary));
-                        ui.label(
-                            RichText::new(tr.t(
-                                "choose.count",
-                                &[("count", &loaded.ports.len().to_string())],
-                            ))
-                            .size(12.0)
-                            .color(pal.secondary),
-                        );
-                        ui.add_space(8.0);
-                        // Busca (nome, jogo, id, pacote) sobre o texto
-                        // pronto de cada port, com o resultado guardado
-                        // entre quadros: so refiltra quando a busca ou
-                        // o catalogo muda.
-                        let query = choose.search.trim().to_lowercase();
-                        if choose.filtered_key.as_ref() != Some(&(loaded.generation, query.clone()))
-                        {
-                            choose.filtered = loaded
-                                .ports
-                                .iter()
-                                .enumerate()
-                                .filter(|(_, p)| query.is_empty() || p.search_text.contains(&query))
-                                .map(|(i, _)| i)
-                                .collect();
-                            choose.filtered_key = Some((loaded.generation, query));
-                        }
-                        if choose.filtered.is_empty() {
-                            ui.label(
-                                RichText::new(if loaded.ports.is_empty() {
-                                    tr.tr("choose.empty")
-                                } else {
-                                    tr.tr("choose.no_match")
-                                })
-                                .size(14.0)
-                                .color(pal.text),
-                            );
-                        } else {
-                            let shown = choose.shown.min(choose.filtered.len());
-                            // Jogos ja configurados, resolvidos uma vez
-                            // por quadro em vez de uma consulta ao
-                            // servico por port desenhado.
-                            let entries = self.svc.game_entries();
-                            egui::ScrollArea::vertical()
-                                .max_height(380.0)
-                                .show(ui, |ui| {
-                                    for &index in &choose.filtered[..shown] {
-                                        let port = &loaded.ports[index];
-                                        self.card_frame(pal).show(ui, |ui| {
-                                            ui.horizontal(|ui| {
-                                                ui.vertical(|ui| {
-                                                    ui.label(
-                                                        RichText::new(&port.name)
-                                                            .size(15.0)
-                                                            .strong()
-                                                            .color(pal.text),
-                                                    );
-                                                    ui.label(
-                                                        RichText::new(&port.game)
-                                                            .size(12.0)
-                                                            .color(pal.secondary),
-                                                    );
-                                                    let (pill, pill_fg) = if port.verified {
-                                                        (tr.tr("recomps.verified"), pal.ok)
-                                                    } else {
-                                                        (tr.tr("recomps.pending"), pal.warn)
-                                                    };
-                                                    ui.label(
-                                                        RichText::new(pill)
-                                                            .size(12.0)
-                                                            .color(pill_fg),
-                                                    );
-                                                });
-                                                ui.with_layout(
-                                                    egui::Layout::right_to_left(egui::Align::TOP),
-                                                    |ui| {
-                                                        // Já configurado? Abre a edição.
-                                                        let existing = entries
-                                                            .iter()
-                                                            .find(|e| {
-                                                                port.local_game_id.as_deref()
-                                                                    == Some(e.game_id())
-                                                                    || port
-                                                                        .android_package
-                                                                        .as_deref()
-                                                                        .map(|pkg| {
-                                                                            !pkg.is_empty()
-                                                                                && e.profile
-                                                                                    .android_package
-                                                                                    == pkg
-                                                                        })
-                                                                        .unwrap_or(false)
-                                                            })
-                                                            .cloned();
-                                                        if existing.is_some() {
-                                                            if ui
-                                                                .small_button(
-                                                                    tr.tr("choose.already_added"),
-                                                                )
-                                                                .clicked()
-                                                            {
-                                                                edit_existing = existing;
-                                                            }
-                                                        } else if ui
-                                                            .small_button(tr.tr("choose.use_game"))
-                                                            .clicked()
-                                                        {
-                                                            chosen = Some((*port).clone());
-                                                        }
-                                                    },
-                                                );
-                                            });
-                                        });
-                                        ui.add_space(8.0);
-                                    }
-                                });
-                            if choose.filtered.len() > choose.shown {
-                                ui.add_space(8.0);
-                                let remaining = choose.filtered.len() - choose.shown;
-                                if ui
-                                    .button(tr.t(
-                                        "choose.show_more",
-                                        &[("remaining", &remaining.to_string())],
-                                    ))
-                                    .clicked()
-                                {
-                                    choose.shown += CATALOG_PAGE;
-                                }
-                            }
-                        }
-                    }
-                }
-            });
-        if refresh {
-            // Forçar a atualização: ignora a idade do cache.
-            *choose.catalog.lock().unwrap() = CatalogState::Loading;
-            let slot = Arc::clone(&choose.catalog);
-            std::thread::spawn(move || {
-                let loaded = recompa::load(&paths::data_dir().join("catalog"), true);
-                *slot.lock().unwrap() = CatalogState::Loaded(loaded);
-            });
-            return true;
-        }
-        if let Some(entry) = edit_existing {
-            self.dialog = Dialog::Game(GameDialog::edit(&entry));
-            return false;
-        }
-        if let Some(port) = chosen {
-            if port.verified {
-                self.dialog = Dialog::Game(GameDialog::from_port(&port, &self.svc));
-                return false;
-            }
-            // Não verificado: avisar que os caminhos precisam de ser
-            // confirmados antes de sincronizar (o `onPortChosen` do
-            // Android).
-            self.svc.log(&format!(
-                "[ui] {}: compatibilidade do save não verificada — a pedir confirmação antes de adicionar.",
-                port.name
-            ));
-            self.dialog = Dialog::Confirm(ConfirmDialog {
-                title: tr.tr("choose.unverified_title"),
-                body: tr.t("choose.unverified_body", &[("name", &port.name)]),
-                confirm_label: tr.tr("choose.unverified_confirm"),
-                action: ConfirmAction::AddUnverifiedPort { port },
-            });
-            return false;
-        }
-        open
+            let novo = match resultado {
+                Ok(path) => DownloadState::Done(path),
+                Err(e) => DownloadState::Failed(e.to_string()),
+            };
+            *estado.lock().unwrap() = novo;
+        });
     }
 
-    fn render_update_dialog(&mut self, ctx: &egui::Context, pal: Palette, tr: &Translator) -> bool {
-        let mut win_open = true;
-        let mut close = false;
-        let mut download_clicked = false;
-        let state = self.update_state.lock().unwrap();
-        let (info, error, checking) = match &*state {
-            UpdateState::Available(info) => (Some(info.clone()), None, false),
-            UpdateState::Failed(e) => (None, Some(e.clone()), false),
-            UpdateState::Checking => (None, None, true),
-            _ => (None, None, false),
-        };
-        drop(state);
-        egui::Window::new(tr.tr("update.title"))
-            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
-            .default_size(egui::vec2(520.0, 480.0))
-            .open(&mut win_open)
-            .collapsible(false)
-            .resizable(true)
-            .show(ctx, |ui| {
-                if checking {
-                    ui.label(
-                        RichText::new(tr.tr("update.checking"))
-                            .size(14.0)
-                            .color(pal.text),
-                    );
-                } else if let Some(err) = &error {
-                    ui.label(
-                        RichText::new(tr.t("update.failed", &[("error", err)]))
-                            .size(14.0)
-                            .color(pal.error),
-                    );
-                } else if let Some(info) = &info {
-                    ui.label(
-                        RichText::new(tr.t("update.available", &[("version", &info.version)]))
-                            .size(16.0)
-                            .strong()
-                            .color(pal.text),
-                    );
-                    ui.add_space(4.0);
-                    ui.label(
-                        RichText::new(tr.t("update.current", &[("version", recomp_sync::VERSION)]))
-                            .size(13.0)
-                            .color(pal.secondary),
-                    );
-                    if !info.notes.is_empty() {
-                        ui.add_space(12.0);
-                        ui.label(
-                            RichText::new(tr.tr("update.notes"))
-                                .size(13.0)
-                                .strong()
-                                .color(pal.text),
-                        );
-                        let notes: String = info.notes.chars().take(2000).collect();
-                        egui::ScrollArea::vertical()
-                            .max_height(220.0)
-                            .show(ui, |ui| {
-                                ui.label(RichText::new(notes).size(13.0).color(pal.text));
-                            });
-                    }
-                } else {
-                    ui.label(
-                        RichText::new(
-                            tr.t("update.up_to_date", &[("version", recomp_sync::VERSION)]),
-                        )
-                        .size(14.0)
-                        .color(pal.text),
-                    );
-                }
-                // Estado do download.
-                let dl = self.download_state.lock().unwrap();
-                match &*dl {
-                    DownloadState::Downloading => {
-                        ui.add_space(10.0);
-                        if let Some(info) = &info {
-                            ui.label(
-                                RichText::new(
-                                    tr.t("update.downloading", &[("name", &info.asset_name)]),
-                                )
-                                .size(13.0)
-                                .color(pal.secondary),
-                            );
-                        }
-                    }
-                    DownloadState::Done(path) => {
-                        ui.add_space(10.0);
-                        ui.label(
-                            RichText::new(tr.tr("update.installer_open"))
-                                .size(13.0)
-                                .color(pal.ok),
-                        );
-                        let _ = path;
-                    }
-                    DownloadState::Failed(e) => {
-                        ui.add_space(10.0);
-                        ui.label(
-                            RichText::new(tr.t("update.failed", &[("error", e)]))
-                                .size(13.0)
-                                .color(pal.error),
-                        );
-                    }
-                    DownloadState::Idle => {}
-                }
-                drop(dl);
-                ui.add_space(14.0);
-                ui.horizontal(|ui| {
-                    if ui.button(tr.tr("update.later")).clicked() {
-                        close = true;
-                    }
-                    if info.is_some() {
-                        let downloading = matches!(
-                            *self.download_state.lock().unwrap(),
-                            DownloadState::Downloading
-                        );
-                        if self
-                            .primary_button(
-                                ui,
-                                pal,
-                                &tr.tr("update.download_install"),
-                                !downloading,
-                            )
-                            .clicked()
-                        {
-                            download_clicked = true;
-                        }
-                    }
-                });
-            });
-        let open = win_open && !close;
-        if download_clicked {
-            if let Some(info) = info {
-                *self.download_state.lock().unwrap() = DownloadState::Downloading;
-                let slot = Arc::clone(&self.download_state);
-                let svc_log = Arc::clone(&self.svc);
-                std::thread::spawn(move || {
-                    let result = updater::download_update(
-                        &info.download_url,
-                        None,
-                        Some(&info.asset_name),
-                        None,
-                        Duration::from_secs(600),
-                    );
-                    let next = match result {
-                        Ok(path) => {
-                            svc_log
-                                .log(&format!("[update] instalador baixado: {}", path.display()));
-                            if updater::launch_installer(&path) {
-                                svc_log.log("[update] instalador aberto — a aguardar a confirmação do utilizador");
-                                DownloadState::Done(path)
-                            } else {
-                                DownloadState::Failed(path.to_string_lossy().into_owned())
-                            }
-                        }
-                        Err(e) => DownloadState::Failed(e.to_string()),
-                    };
-                    *slot.lock().unwrap() = next;
-                });
-            }
-        }
-        open
-    }
+    // ------------------------------------------------------------
+    // Pulso: consome sinais antes da vigia de visibilidade
+    // ------------------------------------------------------------
 
-    fn render_confirm_dialog(
-        &mut self,
-        ctx: &egui::Context,
-        pal: Palette,
-        tr: &Translator,
-        confirm: &mut ConfirmDialog,
-    ) -> bool {
-        let mut win_open = true;
-        let mut close = false;
-        let mut confirmed = false;
-        egui::Window::new(confirm.title.clone())
-            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
-            .default_size(egui::vec2(460.0, 240.0))
-            .open(&mut win_open)
-            .collapsible(false)
-            .resizable(true)
-            .show(ctx, |ui| {
-                ui.label(RichText::new(&confirm.body).size(14.0).color(pal.text));
-                ui.add_space(16.0);
-                ui.horizontal(|ui| {
-                    if ui.button(tr.tr("game.cancel")).clicked() {
-                        close = true;
-                    }
-                    if self
-                        .primary_button(ui, pal, &confirm.confirm_label, true)
-                        .clicked()
-                    {
-                        confirmed = true;
-                    }
-                });
-            });
-        let open = win_open && !close;
-        if confirmed {
-            self.run_confirm_action(tr, confirm);
-            return false;
+    fn pulso(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let escala = window.scale_factor();
+        let mut mudou = false;
+        // Segunda abertura e ações da bandeja primeiro, para a
+        // vigia não desfazer o clique no atalho.
+        if recomp_sync::single_instance::sinal_mostrar_pendente() {
+            ui_tray::mostrar_janela(escala);
+            mudou = true;
         }
-        if !open {
-            // Cancelado (ou X): se era um restauro, volta ao diálogo
-            // de backups (o Python deixa a janela de backups aberta
-            // atrás da confirmação).
-            if let ConfirmAction::RestoreBackup { game_id, .. } = &confirm.action {
-                self.dialog = Dialog::Backups {
-                    game_id: game_id.clone(),
-                    items: self.svc.list_backups(game_id),
-                    selected: None,
-                    restoring: false,
-                    restore_result: Arc::new(Mutex::new(None)),
-                };
-            }
+        while self.show_rx.try_recv().is_ok() {
+            ui_tray::mostrar_janela(escala);
+            mudou = true;
         }
-        open
-    }
-
-    /// Executa a ação confirmada (os `askyesno` do Python).
-    fn run_confirm_action(&mut self, tr: &Translator, confirm: &ConfirmDialog) {
-        match &confirm.action {
-            ConfirmAction::RemoveGame { game_id, name } => {
-                let svc = Arc::clone(&self.svc);
-                let gid = game_id.clone();
-                std::thread::spawn(move || {
-                    svc.remove_game(&gid);
-                });
-                self.flash(tr.t("msg.game_removed", &[("name", name)]));
-            }
-            ConfirmAction::ResetInitial { game_id } => {
-                self.svc.reset_initial_sync(game_id);
-                // Depois de apagar a escolha, volta a pedir a origem.
-                self.open_initial_chooser(game_id);
-            }
-            ConfirmAction::RestoreBackup {
-                game_id,
-                stamp,
-                when,
-            } => {
-                let _ = when;
-                // O restauro corre numa thread; o resultado volta ao
-                // diálogo de backups (que reabre a seguir).
-                let svc = Arc::clone(&self.svc);
-                let gid = game_id.clone();
-                let stamp = stamp.clone();
-                let slot: RestoreResultSlot = Arc::new(Mutex::new(None));
-                let slot2 = Arc::clone(&slot);
-                let gid2 = gid.clone();
-                std::thread::spawn(move || {
-                    let r = svc.restore_backup(&gid2, &stamp);
-                    *slot2.lock().unwrap() = Some(r);
-                });
-                self.dialog = Dialog::Backups {
-                    game_id: gid,
-                    items: self.svc.list_backups(game_id),
-                    selected: None,
-                    restoring: true,
-                    restore_result: slot,
-                };
-            }
-            ConfirmAction::ConfirmCompatAndSync {
-                game_id,
-                name,
-                enabled,
-                configured,
-                status,
-            } => {
-                self.svc.confirm_compat(game_id);
-                self.svc.log(&format!(
-                    "[ui] compatibilidade confirmada ({name}) — a sincronizar"
-                ));
-                // Continua o fluxo do botão (agora sem a pergunta).
-                let gid = game_id.clone();
-                let name = name.clone();
-                let (enabled, configured, status) = (*enabled, *configured, status.clone());
-                self.on_sync_button(tr, &gid, &name, enabled, configured, &status);
-            }
-            ConfirmAction::AddUnverifiedPort { port } => {
-                self.dialog = Dialog::Game(GameDialog::from_port(port, &self.svc));
-            }
-        }
-    }
-}
-
-impl eframe::App for UiApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        // --- bandeja + 2ª instância + fechar-esconder ------------------
         if let Some(tray) = &self.tray {
-            for action in tray.poll() {
-                match action {
-                    TrayAction::Show => self.show_window(ctx),
+            for acao in tray.poll() {
+                mudou = true;
+                match acao {
+                    TrayAction::Show => ui_tray::mostrar_janela(escala),
                     TrayAction::SyncNow => {
                         let svc = Arc::clone(&self.svc);
                         std::thread::spawn(move || {
@@ -2834,170 +993,3264 @@ impl eframe::App for UiApp {
                         });
                     }
                     TrayAction::Quit => {
-                        self.quit_requested.store(true, Ordering::SeqCst);
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        self.quit_requested
+                            .store(true, std::sync::atomic::Ordering::SeqCst);
+                        cx.quit();
                     }
                 }
             }
         }
-        // Arranque escondido (2.0.2): rede de segurança da vigia —
-        // se o eframe mostrou a janela no primeiro quadro e a vigia
-        // não a escondeu, volta a escondê-la aqui; quando o
-        // utilizador a mostrar (`visible`), isto deixa de correr.
-        if self.started_hidden && !self.visible.load(Ordering::SeqCst) {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+        while let Ok(msg) = self.msg_rx.try_recv() {
+            mudou = true;
+            self.tratar_mensagem(msg, cx);
         }
-        // Capas dos cartões: o catálogo Recompa (cache 24 h, rede
-        // só se estiver velho) carrega em segundo plano no primeiro
-        // frame — sem ele não há URL de capa para os jogos já
-        // configurados. O "Escolher jogo" usa o mesmo estado.
-        self.ensure_catalog_loading();
-        // Fechar (X) esconde na bandeja em vez de sair — só "Sair"
-        // (bandeja) fecha mesmo. Sem bandeja, o X sai normalmente.
-        if ctx.input(|i| i.viewport().close_requested())
-            && self.tray.is_some()
-            && !self.quit_requested.load(Ordering::SeqCst)
-        {
-            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
-            self.visible.store(false, Ordering::SeqCst);
-        }
-
-        // --- resultados das threads ------------------------------------
-        let initial_done = self
-            .initial_pending
-            .as_ref()
-            .map(|(source, slot)| (source.clone(), slot.lock().unwrap().take()));
-        if let Some((source, Some(done))) = initial_done {
-            let tr = self.tr();
-            if done && source == "pc" {
-                self.flash(tr.tr("msg.first_sync_done_pc"));
-            } else if done {
-                self.flash(tr.tr("msg.first_sync_done_phone"));
-            } else {
-                self.flash(tr.tr("msg.first_sync_waiting"));
-            }
-            self.initial_pending = None;
-        }
-        let export_result = self.export_result.lock().unwrap().take();
-        if let Some(result) = export_result {
-            let tr = self.tr();
-            match result {
-                Ok((path, n_games, n_files)) => {
-                    self.svc.log(&format!(
-                        "[backup] configurações exportadas: {} ({n_games} jogo(s), {n_files} arquivo(s) no índice)",
-                        path.display()
-                    ));
-                    self.flash(tr.tr("export.done_title"));
-                }
-                Err(e) => {
-                    self.svc.log(&format!("[backup] ERRO ao exportar: {e}"));
-                    self.flash(tr.tr("export.failed_title"));
-                }
-            }
-        }
-
-        // --- verificação automática de atualização (uma vez) -----------
         if !self.update_checked_once {
             self.update_checked_once = true;
             self.start_update_check(false);
         }
-
-        // --- tema / paleta ----------------------------------------------
-        let cfg = self.svc.config_snapshot();
-        let pal = self.palette(&cfg);
-        let dark = cfg.theme != "light";
-        if self.applied_theme != cfg.theme {
-            self.apply_visuals(ctx, pal, dark);
-            self.applied_theme = cfg.theme.clone();
+        // Flash expira em 4 segundos.
+        let flash_ativo = match &self.flash {
+            Some((_, quando)) => quando.elapsed() < Duration::from_secs(4),
+            None => false,
+        };
+        if !flash_ativo && self.flash.is_some() {
+            self.flash = None;
+            mudou = true;
         }
+        if flash_ativo != self.ultimo_flash {
+            self.ultimo_flash = flash_ativo;
+            mudou = true;
+        }
+        let versao = self.svc.ui_version();
+        if versao != self.ultima_versao_ui {
+            self.ultima_versao_ui = versao;
+            mudou = true;
+        }
+        ui_tray::vigia_visibilidade(escala);
+        ui_tray::corrigir_area_cliente(escala);
+        if mudou {
+            cx.notify();
+        }
+    }
+
+    fn tratar_mensagem(&mut self, msg: MensagemUi, _cx: &mut Context<Self>) {
         let tr = self.tr();
-        self.show_sidebar(ctx, pal, &tr);
-        egui::CentralPanel::default().show(ctx, |ui| {
-            egui::ScrollArea::vertical()
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    // Coluna de conteúdo centrada, largura máxima ~720px.
-                    let width = (ui.available_width() - 720.0).max(0.0) / 2.0;
-                    ui.horizontal(|ui| {
-                        ui.add_space(width);
-                        ui.vertical(|ui| {
-                            ui.set_max_width(720.0);
-                            match self.screen {
-                                Screen::Home => self.show_home(ui, pal, &tr),
-                                Screen::Connection => self.show_connection(ui, pal, &tr),
-                                Screen::Settings => self.show_settings(ui, pal, &tr),
-                                Screen::Log => self.show_log(ui, pal, &tr),
-                            }
-                        });
+        match msg {
+            MensagemUi::Capa(game_id, imagem, definitiva) => {
+                let estado = match imagem {
+                    Some(img) => CapaEstado::Pronta(img),
+                    None if definitiva => CapaEstado::FalhaDefinitiva,
+                    None => CapaEstado::SemCapa,
+                };
+                self.capas.insert(game_id, estado);
+            }
+            MensagemUi::PastaEscolhida(pasta) => {
+                if let (Some(pasta), Dialogo::Jogo(dlg)) = (pasta, &mut self.dialogo) {
+                    dlg.game_folder = pasta.to_string_lossy().to_string();
+                }
+            }
+            MensagemUi::Restaurado(resultado) => {
+                if let Dialogo::Backups { restaurando, .. } = &mut self.dialogo {
+                    *restaurando = false;
+                }
+                match resultado {
+                    Ok(_) => self.flash(tr.tr("backups.restored")),
+                    Err(e) => self.flash(format!("{}: {e}", tr.tr("backups.restore_failed"))),
+                }
+            }
+            MensagemUi::Exportado(resultado) => match resultado {
+                Ok((path, _, _)) => {
+                    self.dialogo = Dialogo::Confirmar(ConfirmDialog {
+                        titulo: tr.tr("export.done_title"),
+                        corpo: tr.t("confirm.export_body", &[("path", &path.to_string_lossy())]),
+                        rotulo: tr.tr("dialog.close"),
+                        acao: ConfirmAction::Fechar,
                     });
-                });
-        });
-        self.show_dialogs(ctx, pal, &tr);
-        // Repintar para acompanhar o estado do Service (sync, log).
-        ctx.request_repaint_after(Duration::from_millis(500));
+                }
+                Err(e) => {
+                    self.dialogo = Dialogo::Confirmar(ConfirmDialog {
+                        titulo: tr.tr("export.failed_title"),
+                        corpo: tr.t("confirm.export_failed_body", &[("error", &e)]),
+                        rotulo: tr.tr("dialog.close"),
+                        acao: ConfirmAction::Fechar,
+                    });
+                }
+            },
+            MensagemUi::InicialFeito(origem, done) => {
+                self.dialogo = Dialogo::Nenhum;
+                if done {
+                    if origem == "pc" {
+                        self.flash(tr.tr("msg.first_sync_done_pc"));
+                    } else {
+                        self.flash(tr.tr("msg.first_sync_done_phone"));
+                    }
+                } else {
+                    self.flash(tr.tr("msg.first_sync_waiting"));
+                }
+            }
+        }
+    }
+}
+
+/// Resolve a capa fora da interface: índice enxuto primeiro,
+/// catálogo completo só sem índice fresco, cache em disco ou
+/// download, decodificação e miniatura de 144 px na thread.
+/// Devolve a imagem pronta e se a falha é definitiva na sessão.
+fn resolver_capa(profile: &GameProfile) -> (Option<Arc<Image>>, bool) {
+    let catalog_dir = paths::data_dir().join("catalog");
+    let url = match recompa::load_cover_index(&catalog_dir) {
+        Some(ports) => covers::cover_url_in_ports(profile, &ports),
+        None => {
+            let loaded = recompa::load(&catalog_dir, false);
+            covers::cover_url_for_profile(profile, &loaded)
+        }
+    };
+    let Some(url) = url else {
+        return (None, false);
+    };
+    let path = covers::cache_path_for_url(&url);
+    if !path.exists() && covers::download_cover(&url).is_err() {
+        return (None, true);
+    }
+    match miniatura_capa(&path) {
+        Some(img) => (Some(img), false),
+        None => (None, true),
+    }
+}
+
+fn miniatura_capa(path: &std::path::Path) -> Option<Arc<Image>> {
+    let bytes = std::fs::read(path).ok()?;
+    let imagem = image::load_from_memory(&bytes).ok()?;
+    let mini = imagem.thumbnail(144, 144);
+    let mut png: Vec<u8> = Vec::new();
+    mini.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .ok()?;
+    Some(Arc::new(Image::from_bytes(ImageFormat::Png, png)))
+}
+
+fn abrir_url(url: &str) {
+    let url = url.to_string();
+    std::thread::spawn(move || {
+        use std::os::windows::process::CommandExt;
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let _ = std::process::Command::new("cmd")
+            .args(["/C", "start", "", &url])
+            .creation_flags(DETACHED_PROCESS | CREATE_NO_WINDOW)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn();
+    });
+}
+
+// ----------------------------------------------------------------
+// Entrada de texto: foco único, cursor em caracteres, handler do
+// sistema para acento e AltGr, atalhos de edição completos.
+// ----------------------------------------------------------------
+
+fn byte_pos(texto: &str, chars: usize) -> usize {
+    texto
+        .char_indices()
+        .nth(chars)
+        .map(|(i, _)| i)
+        .unwrap_or(texto.len())
+}
+
+fn chars_para_utf16(texto: &str, chars: usize) -> usize {
+    texto.chars().take(chars).map(|c| c.len_utf16()).sum()
+}
+
+fn utf16_para_chars(texto: &str, utf16: usize) -> usize {
+    let mut acumulado = 0usize;
+    for (i, c) in texto.chars().enumerate() {
+        if acumulado >= utf16 {
+            return i;
+        }
+        acumulado += c.len_utf16();
+    }
+    texto.chars().count()
+}
+
+impl UiApp {
+    fn valor_campo(&self, campo: Campo) -> &str {
+        match campo {
+            Campo::Busca => &self.busca,
+            Campo::Wifi => match &self.dialogo {
+                Dialogo::Wifi { texto, .. } => texto,
+                _ => "",
+            },
+            Campo::Nome => match &self.dialogo {
+                Dialogo::Jogo(d) => &d.name,
+                _ => "",
+            },
+            Campo::Id => match &self.dialogo {
+                Dialogo::Jogo(d) => &d.game_id,
+                _ => "",
+            },
+            Campo::Pasta => match &self.dialogo {
+                Dialogo::Jogo(d) => &d.game_folder,
+                _ => "",
+            },
+            Campo::SavePc => match &self.dialogo {
+                Dialogo::Jogo(d) => &d.pc_save_rel,
+                _ => "",
+            },
+            Campo::Processos => match &self.dialogo {
+                Dialogo::Jogo(d) => &d.pc_process_names,
+                _ => "",
+            },
+            Campo::Include => match &self.dialogo {
+                Dialogo::Jogo(d) => &d.include,
+                _ => "",
+            },
+            Campo::SaveAndroid => match &self.dialogo {
+                Dialogo::Jogo(d) => &d.android_save_path,
+                _ => "",
+            },
+            Campo::PacoteAndroid => match &self.dialogo {
+                Dialogo::Jogo(d) => &d.android_package,
+                _ => "",
+            },
+        }
+    }
+
+    fn valor_campo_mut(&mut self, campo: Campo) -> Option<&mut String> {
+        match campo {
+            Campo::Busca => Some(&mut self.busca),
+            Campo::Wifi => match &mut self.dialogo {
+                Dialogo::Wifi { texto, .. } => Some(texto),
+                _ => None,
+            },
+            Campo::Nome => match &mut self.dialogo {
+                Dialogo::Jogo(d) => Some(&mut d.name),
+                _ => None,
+            },
+            Campo::Id => match &mut self.dialogo {
+                Dialogo::Jogo(d) => Some(&mut d.game_id),
+                _ => None,
+            },
+            Campo::Pasta => match &mut self.dialogo {
+                Dialogo::Jogo(d) => Some(&mut d.game_folder),
+                _ => None,
+            },
+            Campo::SavePc => match &mut self.dialogo {
+                Dialogo::Jogo(d) => Some(&mut d.pc_save_rel),
+                _ => None,
+            },
+            Campo::Processos => match &mut self.dialogo {
+                Dialogo::Jogo(d) => Some(&mut d.pc_process_names),
+                _ => None,
+            },
+            Campo::Include => match &mut self.dialogo {
+                Dialogo::Jogo(d) => Some(&mut d.include),
+                _ => None,
+            },
+            Campo::SaveAndroid => match &mut self.dialogo {
+                Dialogo::Jogo(d) => Some(&mut d.android_save_path),
+                _ => None,
+            },
+            Campo::PacoteAndroid => match &mut self.dialogo {
+                Dialogo::Jogo(d) => Some(&mut d.android_package),
+                _ => None,
+            },
+        }
+    }
+
+    fn focar_campo(&mut self, campo: Campo) {
+        self.campo_ativo = Some(campo);
+        self.marcado = None;
+        self.cursor = self.valor_campo(campo).chars().count();
+    }
+
+    fn campos_visiveis(&self) -> Vec<Campo> {
+        match &self.dialogo {
+            Dialogo::Escolher => vec![Campo::Busca],
+            Dialogo::Wifi { .. } => vec![Campo::Wifi],
+            Dialogo::Jogo(_) => vec![
+                Campo::Nome,
+                Campo::Id,
+                Campo::Pasta,
+                Campo::SavePc,
+                Campo::Processos,
+                Campo::Include,
+                Campo::SaveAndroid,
+                Campo::PacoteAndroid,
+            ],
+            _ => Vec::new(),
+        }
+    }
+
+    fn substituir_no_campo(&mut self, range: Option<Range<usize>>, texto: &str, marcar: bool) {
+        let Some(campo) = self.campo_ativo else {
+            return;
+        };
+        let atual = self.valor_campo(campo).to_string();
+        let total = atual.chars().count();
+        let (inicio, fim) = match range {
+            Some(r) => (
+                utf16_para_chars(&atual, r.start).min(total),
+                utf16_para_chars(&atual, r.end).min(total),
+            ),
+            None => {
+                let pos = self.cursor.min(total);
+                (pos, pos)
+            }
+        };
+        let limpo: String = texto.chars().filter(|c| *c != '\n' && *c != '\r').collect();
+        let byte_inicio = byte_pos(&atual, inicio);
+        let byte_fim = byte_pos(&atual, fim.max(inicio));
+        if let Some(valor) = self.valor_campo_mut(campo) {
+            valor.replace_range(byte_inicio..byte_fim, &limpo);
+        }
+        let inseridos = limpo.chars().count();
+        self.cursor = inicio + inseridos;
+        self.marcado = if marcar && inseridos > 0 {
+            Some((inicio, inicio + inseridos))
+        } else {
+            None
+        };
+        if campo == Campo::Busca {
+            self.catalogo_mostrados = CATALOG_PAGE;
+        }
+    }
+
+    fn tecla(&mut self, evento: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        let tecla = &evento.keystroke;
+        if tecla.key == "escape" {
+            if self.campo_ativo.is_some() {
+                self.campo_ativo = None;
+            } else if !matches!(self.dialogo, Dialogo::Nenhum) {
+                self.dialogo = Dialogo::Nenhum;
+            }
+            cx.notify();
+            return;
+        }
+        let Some(campo) = self.campo_ativo else {
+            if tecla.key == "tab" {
+                if let Some(primeiro) = self.campos_visiveis().first().copied() {
+                    self.focar_campo(primeiro);
+                    cx.notify();
+                }
+            }
+            return;
+        };
+        if tecla.key == "tab" {
+            let campos = self.campos_visiveis();
+            if let Some(pos) = campos.iter().position(|c| *c == campo) {
+                let passo = if tecla.modifiers.shift {
+                    campos.len() - 1
+                } else {
+                    1
+                };
+                let proximo = campos[(pos + passo) % campos.len()];
+                self.focar_campo(proximo);
+            }
+            cx.notify();
+            return;
+        }
+        if tecla.key == "enter" {
+            self.acao_enter_campo(campo, cx);
+            cx.notify();
+            return;
+        }
+        let total = self.valor_campo(campo).chars().count();
+        self.cursor = self.cursor.min(total);
+        if tecla.modifiers.control || tecla.modifiers.platform {
+            match tecla.key.as_str() {
+                "v" => {
+                    if let Some(texto) = cx.read_from_clipboard().and_then(|item| item.text()) {
+                        let limpo: String =
+                            texto.chars().filter(|c| *c != '\n' && *c != '\r').collect();
+                        let inseridos = limpo.chars().count();
+                        let pos = byte_pos(self.valor_campo(campo), self.cursor);
+                        if let Some(valor) = self.valor_campo_mut(campo) {
+                            valor.insert_str(pos, &limpo);
+                        }
+                        self.cursor += inseridos;
+                    }
+                }
+                "c" => {
+                    let texto = self.valor_campo(campo).to_string();
+                    cx.write_to_clipboard(ClipboardItem::new_string(texto));
+                }
+                "x" => {
+                    if let Some(valor) = self.valor_campo_mut(campo) {
+                        let texto = std::mem::take(valor);
+                        cx.write_to_clipboard(ClipboardItem::new_string(texto));
+                    }
+                    self.cursor = 0;
+                }
+                "a" => self.cursor = total,
+                "backspace" => {
+                    if let Some(valor) = self.valor_campo_mut(campo) {
+                        valor.clear();
+                    }
+                    self.cursor = 0;
+                }
+                _ => {}
+            }
+            if campo == Campo::Busca {
+                self.catalogo_mostrados = CATALOG_PAGE;
+            }
+            cx.notify();
+            return;
+        }
+        match tecla.key.as_str() {
+            "backspace" => {
+                if self.cursor > 0 {
+                    let pos = byte_pos(self.valor_campo(campo), self.cursor - 1);
+                    if let Some(valor) = self.valor_campo_mut(campo) {
+                        valor.remove(pos);
+                    }
+                    self.cursor -= 1;
+                }
+            }
+            "delete" => {
+                if self.cursor < total {
+                    let pos = byte_pos(self.valor_campo(campo), self.cursor);
+                    if let Some(valor) = self.valor_campo_mut(campo) {
+                        valor.remove(pos);
+                    }
+                }
+            }
+            "left" => self.cursor = self.cursor.saturating_sub(1),
+            "right" => self.cursor = (self.cursor + 1).min(total),
+            "home" => self.cursor = 0,
+            "end" => self.cursor = total,
+            _ => {}
+        }
+        if campo == Campo::Busca {
+            self.catalogo_mostrados = CATALOG_PAGE;
+        }
+        cx.notify();
+    }
+
+    fn acao_enter_campo(&mut self, campo: Campo, cx: &mut Context<Self>) {
+        match campo {
+            Campo::Wifi => self.salvar_wifi(cx),
+            Campo::Nome
+            | Campo::Id
+            | Campo::Pasta
+            | Campo::SavePc
+            | Campo::Processos
+            | Campo::Include
+            | Campo::SaveAndroid
+            | Campo::PacoteAndroid => self.salvar_jogo(cx),
+            Campo::Busca => {}
+        }
+    }
+
+    // ------------------------------------------------------------
+    // Componentes
+    // ------------------------------------------------------------
+
+    fn entrada(&self, indice: u64, conteudo: Div) -> AnyElement {
+        let id = ElementId::NamedInteger(
+            "entrada".into(),
+            self.aba.indice() * 100_000 + self.geracao * 1_000 + indice,
+        );
+        conteudo
+            .w_full()
+            .min_w_0()
+            .relative()
+            .with_animation(
+                id,
+                Animation::new(Duration::from_millis(380)).with_easing(ease_out_quint()),
+                |el, delta| el.opacity(0.2 + 0.8 * delta).top(px((1.0 - delta) * 8.0)),
+            )
+            .into_any_element()
+    }
+
+    fn entrada_grade(&self, indice: u64, conteudo: Div) -> AnyElement {
+        let id = ElementId::NamedInteger(
+            "entrada-grade".into(),
+            self.aba.indice() * 100_000 + self.geracao * 1_000 + indice,
+        );
+        conteudo
+            .flex_none()
+            .relative()
+            .with_animation(
+                id,
+                Animation::new(Duration::from_millis(380)).with_easing(ease_out_quint()),
+                |el, delta| el.opacity(0.2 + 0.8 * delta).top(px((1.0 - delta) * 8.0)),
+            )
+            .into_any_element()
+    }
+
+    fn texto(&self, texto: impl Into<SharedString>, tamanho: f32, cor: u32) -> AnyElement {
+        div()
+            .w_full()
+            .min_w_0()
+            .whitespace_normal()
+            .text_size(px(tamanho))
+            .text_color(rgb(cor))
+            .child(texto.into())
+            .into_any_element()
+    }
+
+    fn texto_forte(&self, texto: impl Into<SharedString>, tamanho: f32, cor: u32) -> AnyElement {
+        div()
+            .w_full()
+            .min_w_0()
+            .whitespace_normal()
+            .text_size(px(tamanho))
+            .font_weight(FontWeight::BOLD)
+            .text_color(rgb(cor))
+            .child(texto.into())
+            .into_any_element()
+    }
+
+    /// Título de tela ao lado de ações, sem ocupar a linha toda.
+    fn titulo_tela(&self, texto: String) -> AnyElement {
+        let p = self.paleta();
+        div()
+            .flex_none()
+            .whitespace_normal()
+            .text_size(px(18.0))
+            .font_weight(FontWeight::BOLD)
+            .text_color(rgb(p.texto))
+            .child(SharedString::from(texto))
+            .into_any_element()
+    }
+
+    fn cartao(&self, filhos: Vec<AnyElement>) -> AnyElement {
+        let p = self.paleta();
+        div()
+            .w_full()
+            .min_w_0()
+            .overflow_hidden()
+            .bg(rgb(p.cartao))
+            .border_1()
+            .border_color(rgb(p.borda))
+            .rounded(px(16.0))
+            .shadow_md()
+            .p(px(16.0))
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .relative()
+            .hover(move |s| s.border_color(rgb(p.borda_hover)).shadow_lg())
+            .children(filhos)
+            .into_any_element()
+    }
+
+    /// Cartão de estado da prévia: branco, raio 16, borda fina,
+    /// rótulo, valor grande e nota curta. Valor numérico conta
+    /// subindo com animação suave.
+    fn cartao_estado(
+        &self,
+        rotulo: String,
+        valor: String,
+        numero: Option<u64>,
+        notas: Vec<(String, u32)>,
+    ) -> AnyElement {
+        let p = self.paleta();
+        let valor_el: AnyElement = match numero {
+            Some(n) => div()
+                .text_size(px(24.0))
+                .font_weight(FontWeight::BOLD)
+                .text_color(rgb(p.texto))
+                .with_animation(
+                    ElementId::NamedInteger(
+                        SharedString::from(format!("estado-numero-{rotulo}")),
+                        n,
+                    ),
+                    Animation::new(Duration::from_millis(800)).with_easing(ease_out_quint()),
+                    move |el, delta| {
+                        el.child(SharedString::from(format!(
+                            "{}",
+                            (n as f32 * delta).round() as u64
+                        )))
+                    },
+                )
+                .into_any_element(),
+            None => div()
+                .w_full()
+                .min_w_0()
+                .whitespace_normal()
+                .text_size(px(20.0))
+                .font_weight(FontWeight::BOLD)
+                .text_color(rgb(p.texto))
+                .child(SharedString::from(valor))
+                .into_any_element(),
+        };
+        let mut filhos: Vec<AnyElement> = vec![self.texto_forte(rotulo, 13.0, p.suave), valor_el];
+        for (nota, cor) in notas {
+            if !nota.trim().is_empty() {
+                filhos.push(self.texto(nota, 12.0, cor));
+            }
+        }
+        div()
+            .flex_1()
+            .min_w_0()
+            .overflow_hidden()
+            .bg(rgb(p.cartao))
+            .border_1()
+            .border_color(rgb(p.borda))
+            .rounded(px(16.0))
+            .shadow_md()
+            .p(px(16.0))
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
+            .relative()
+            .hover(move |s| s.border_color(rgb(p.borda_hover)).shadow_lg())
+            .children(filhos)
+            .into_any_element()
+    }
+
+    /// Selo Em dia ou Aguardando, nas cores exatas da prévia.
+    fn selo_pilula(&self, texto: String, em_dia: bool) -> AnyElement {
+        let p = self.paleta();
+        let (bg, fg) = if em_dia {
+            (p.ok_bg, p.ok)
+        } else {
+            (p.aviso_bg, p.aviso)
+        };
+        div()
+            .flex_none()
+            .rounded_full()
+            .px(px(10.0))
+            .py(px(3.0))
+            .bg(rgb(bg))
+            .text_size(px(11.0))
+            .font_weight(FontWeight::BOLD)
+            .text_color(rgb(fg))
+            .child(SharedString::from(texto))
+            .into_any_element()
+    }
+
+    fn botao<F>(
+        &self,
+        cx: &mut Context<Self>,
+        id: SharedString,
+        rotulo: impl Into<SharedString>,
+        primario: bool,
+        desabilitado: bool,
+        acao: F,
+    ) -> AnyElement
+    where
+        F: Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    {
+        let p = self.paleta();
+        let base = div()
+            .id(id)
+            .flex_none()
+            .rounded(px(12.0))
+            .px(px(16.0))
+            .py(px(10.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_size(px(13.0))
+            .font_weight(FontWeight::BOLD)
+            .child(rotulo.into());
+        let estilizado = if primario {
+            base.bg(rgb(p.acento))
+                .text_color(rgb(p.sobre_acento))
+                .shadow_md()
+                .relative()
+                .hover(|s| s.shadow_lg().opacity(0.94))
+                .active(|s| s.opacity(0.85))
+        } else {
+            base.bg(rgb(p.cartao))
+                .border_1()
+                .border_color(rgb(p.borda))
+                .text_color(rgb(p.texto))
+                .relative()
+                .hover(move |s| {
+                    s.bg(rgb(p.pilula_bg))
+                        .border_color(rgb(p.borda_hover))
+                        .shadow_md()
+                })
+                .active(|s| s.opacity(0.85))
+        };
+        if desabilitado {
+            estilizado.opacity(0.45).into_any_element()
+        } else {
+            estilizado
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _, window, cx| acao(this, window, cx)))
+                .into_any_element()
+        }
+    }
+
+    /// Botão grande Sincronizar agora da prévia: largura toda,
+    /// raio 15, fundo no acento.
+    fn botao_grande<F>(
+        &self,
+        cx: &mut Context<Self>,
+        id: SharedString,
+        rotulo: String,
+        desabilitado: bool,
+        acao: F,
+    ) -> AnyElement
+    where
+        F: Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    {
+        let p = self.paleta();
+        let base = div()
+            .id(id)
+            .w_full()
+            .h(px(52.0))
+            .rounded(px(15.0))
+            .bg(rgb(p.acento))
+            .shadow_md()
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_size(px(16.0))
+            .font_weight(FontWeight::BOLD)
+            .text_color(rgb(p.sobre_acento))
+            .child(SharedString::from(rotulo));
+        if desabilitado {
+            base.opacity(0.45).into_any_element()
+        } else {
+            base.relative()
+                .hover(|s| s.shadow_lg().opacity(0.94))
+                .active(|s| s.opacity(0.85))
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _, window, cx| acao(this, window, cx)))
+                .into_any_element()
+        }
+    }
+
+    fn botao_pequeno<F>(
+        &self,
+        cx: &mut Context<Self>,
+        id: SharedString,
+        rotulo: impl Into<SharedString>,
+        primario: bool,
+        acao: F,
+    ) -> AnyElement
+    where
+        F: Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    {
+        let p = self.paleta();
+        let base = div()
+            .id(id)
+            .flex_none()
+            .rounded(px(10.0))
+            .px(px(11.0))
+            .py(px(6.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_size(px(12.0))
+            .font_weight(FontWeight::BOLD)
+            .child(rotulo.into());
+        let estilizado = if primario {
+            base.bg(rgb(p.acento))
+                .text_color(rgb(p.sobre_acento))
+                .shadow_md()
+                .relative()
+                .hover(|s| s.shadow_lg().opacity(0.94))
+                .active(|s| s.opacity(0.85))
+        } else {
+            base.bg(rgb(p.cartao))
+                .border_1()
+                .border_color(rgb(p.borda))
+                .text_color(rgb(p.texto))
+                .relative()
+                .hover(move |s| {
+                    s.bg(rgb(p.pilula_bg))
+                        .border_color(rgb(p.borda_hover))
+                        .shadow_md()
+                })
+                .active(|s| s.opacity(0.85))
+        };
+        estilizado
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, _, window, cx| acao(this, window, cx)))
+            .into_any_element()
+    }
+
+    /// Opção de seleção, tema ou idioma: ativa no fundo e texto
+    /// da pílula da prévia, inativa legível nos três temas.
+    fn botao_selecao<F>(
+        &self,
+        cx: &mut Context<Self>,
+        id: SharedString,
+        rotulo: String,
+        selecionado: bool,
+        acao: F,
+    ) -> AnyElement
+    where
+        F: Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    {
+        let p = self.paleta();
+        div()
+            .id(id)
+            .flex_none()
+            .rounded_full()
+            .px(px(13.0))
+            .py(px(6.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_size(px(12.0))
+            .font_weight(FontWeight::BOLD)
+            .bg(rgb(if selecionado { p.pilula_bg } else { p.cartao }))
+            .border_1()
+            .border_color(rgb(if selecionado { p.acento } else { p.borda }))
+            .text_color(rgb(if selecionado { p.pilula_fg } else { p.suave }))
+            .relative()
+            .hover(move |s| s.border_color(rgb(p.borda_hover)).shadow_md())
+            .active(|s| s.opacity(0.85))
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, _, window, cx| acao(this, window, cx)))
+            .child(SharedString::from(rotulo))
+            .into_any_element()
+    }
+
+    fn interruptor<F>(
+        &self,
+        cx: &mut Context<Self>,
+        nome: &'static str,
+        rotulo: String,
+        ligado: bool,
+        acao: F,
+    ) -> AnyElement
+    where
+        F: Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    {
+        let p = self.paleta();
+        div()
+            .id(SharedString::from(format!("interruptor-{nome}")))
+            .w_full()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(12.0))
+            .rounded(px(10.0))
+            .px(px(10.0))
+            .py(px(9.0))
+            .hover(move |s| s.bg(rgb(p.cartao2)).shadow_md())
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, _, window, cx| acao(this, window, cx)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .whitespace_normal()
+                    .text_size(px(14.0))
+                    .text_color(rgb(p.texto))
+                    .child(SharedString::from(rotulo)),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(46.0))
+                    .h(px(26.0))
+                    .rounded_full()
+                    .bg(rgb(if ligado { p.acento } else { p.trilho }))
+                    .shadow_md()
+                    .flex()
+                    .items_center()
+                    .child(
+                        div()
+                            .relative()
+                            .w(px(20.0))
+                            .h(px(20.0))
+                            .rounded_full()
+                            .bg(rgb(0xffffff))
+                            .shadow_lg()
+                            .with_animation(
+                                ElementId::NamedInteger(
+                                    SharedString::from(format!("interruptor-bola-{nome}")),
+                                    u64::from(ligado),
+                                ),
+                                Animation::new(Duration::from_millis(240))
+                                    .with_easing(ease_out_quint()),
+                                move |el, delta| {
+                                    let destino = if ligado { 23.0 } else { 3.0 };
+                                    let origem = if ligado { 3.0 } else { 23.0 };
+                                    el.left(px(origem + (destino - origem) * delta))
+                                },
+                            ),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    /// Barra de progresso suave, trilho fino e preenchimento no
+    /// gradiente verde-azulado, animada ao entrar.
+    fn barra_progresso(&self, indice: u64, fracao: f32) -> AnyElement {
+        let p = self.paleta();
+        let fracao = fracao.clamp(0.0, 1.0);
+        div()
+            .w_full()
+            .h(px(8.0))
+            .rounded_full()
+            .bg(rgb(p.trilho))
+            .relative()
+            .overflow_hidden()
+            .child(
+                div()
+                    .absolute()
+                    .left(px(0.0))
+                    .top(px(0.0))
+                    .h(px(8.0))
+                    .rounded_full()
+                    .bg(degrade(90.0, p.acento, p.acento2))
+                    .with_animation(
+                        ElementId::NamedInteger("barra-progresso".into(), indice),
+                        Animation::new(Duration::from_millis(700)).with_easing(ease_out_quint()),
+                        move |el, delta| el.w(relative(fracao * delta)),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    fn campo_texto(
+        &self,
+        cx: &mut Context<Self>,
+        campo: Campo,
+        rotulo: String,
+        dica: String,
+    ) -> AnyElement {
+        let p = self.paleta();
+        let ativo = self.campo_ativo == Some(campo);
+        let valor = self.valor_campo(campo).to_string();
+        let cursor = self.cursor.min(valor.chars().count());
+        // Janela de caracteres ao redor do cursor para texto longo.
+        let chars: Vec<char> = valor.chars().collect();
+        let inicio_janela = cursor.saturating_sub(48);
+        let fim_janela = (inicio_janela + 96).min(chars.len());
+        let antes: String = chars[inicio_janela..cursor.min(fim_janela)]
+            .iter()
+            .collect();
+        let depois: String = if cursor < fim_janela {
+            chars[cursor..fim_janela].iter().collect()
+        } else {
+            String::new()
+        };
+        let exibido_antes = if valor.is_empty() && !ativo {
+            dica.clone()
+        } else {
+            antes
+        };
+        let foco = self.focus.clone();
+        let entidade = cx.entity();
+        let cursor_el: AnyElement = if ativo {
+            div()
+                .w(px(2.0))
+                .h(px(17.0))
+                .rounded_full()
+                .bg(rgb(p.acento))
+                .with_animation(
+                    "cursor-campo",
+                    Animation::new(Duration::from_millis(1060))
+                        .repeat()
+                        .with_easing(ease_in_out),
+                    |el, delta| {
+                        let pulso = 1.0 - (2.0 * delta - 1.0).abs();
+                        el.opacity(0.15 + 0.85 * pulso)
+                    },
+                )
+                .into_any_element()
+        } else {
+            div().into_any_element()
+        };
+        div()
+            .w_full()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap(px(5.0))
+            .child(
+                div()
+                    .w_full()
+                    .min_w_0()
+                    .whitespace_normal()
+                    .text_size(px(12.0))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(rgb(p.suave))
+                    .child(SharedString::from(rotulo)),
+            )
+            .child(
+                div()
+                    .id(SharedString::from(format!("campo-{campo:?}")))
+                    .w_full()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .rounded(px(12.0))
+                    .border_1()
+                    .border_color(rgb(if ativo { p.acento } else { p.borda }))
+                    .bg(rgb(p.campo))
+                    .px(px(13.0))
+                    .py(px(11.0))
+                    .text_size(px(14.0))
+                    .text_color(rgb(if valor.is_empty() && !ativo {
+                        p.suave
+                    } else {
+                        p.texto
+                    }))
+                    .shadow_md()
+                    .hover(move |s| s.border_color(rgb(p.borda_hover)))
+                    .cursor_text()
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.focar_campo(campo);
+                        window.focus(&this.focus);
+                        cx.notify();
+                    }))
+                    .relative()
+                    .flex()
+                    .items_center()
+                    .gap(px(1.0))
+                    .child(SharedString::from(exibido_antes))
+                    .child(cursor_el)
+                    .child(SharedString::from(depois))
+                    .when(ativo, |el| {
+                        el.child(
+                            canvas(
+                                |_, _, _| {},
+                                move |bounds, _, window, cx| {
+                                    window.handle_input(
+                                        &foco,
+                                        ElementInputHandler::new(bounds, entidade),
+                                        cx,
+                                    );
+                                },
+                            )
+                            .absolute()
+                            .inset_0(),
+                        )
+                    }),
+            )
+            .into_any_element()
     }
 }
 
 impl UiApp {
-    fn show_window(&mut self, ctx: &egui::Context) {
-        // Marcar primeiro: a vigia anti-pisca (`spawn_hide_watchdog`)
-        // lê este estado — se a janela aparecesse antes de ele estar
-        // a `true`, a vigia podia escondê-la outra vez.
-        self.visible.store(true, Ordering::SeqCst);
-        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
-        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+    fn salvar_jogo(&mut self, _cx: &mut Context<Self>) {
+        let tr = self.tr();
+        let Dialogo::Jogo(dlg) = &mut self.dialogo else {
+            return;
+        };
+        if dlg.name.trim().is_empty() {
+            dlg.error = tr.tr("game.name_required");
+            return;
+        }
+        if dlg.game_folder.trim().is_empty() {
+            dlg.error = tr.tr("game.folder_required");
+            return;
+        }
+        let profile = dlg.to_profile();
+        let nome = profile.name.clone();
+        let pasta = dlg.game_folder.trim().to_string();
+        self.svc.save_game_profile(profile, &pasta);
+        self.dialogo = Dialogo::Nenhum;
+        self.campo_ativo = None;
+        self.flash(tr.t("msg.game_saved", &[("name", &nome)]));
+    }
+
+    fn salvar_wifi(&mut self, _cx: &mut Context<Self>) {
+        let tr = self.tr();
+        let Dialogo::Wifi { texto, .. } = &self.dialogo else {
+            return;
+        };
+        let lista: Vec<String> = texto
+            .split(',')
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+        self.svc.set_allowed_wifis(lista);
+        self.dialogo = Dialogo::Nenhum;
+        self.campo_ativo = None;
+        self.flash(tr.tr("msg.settings_saved"));
+    }
+
+    fn executar_confirmacao(&mut self, acao: ConfirmAction, cx: &mut Context<Self>) {
+        let tr = self.tr();
+        self.dialogo = Dialogo::Nenhum;
+        match acao {
+            ConfirmAction::Fechar => {}
+            ConfirmAction::RemoverJogo { game_id, nome } => {
+                self.svc.remove_game(&game_id);
+                self.capas.remove(&game_id);
+                self.flash(tr.t("msg.game_removed", &[("name", &nome)]));
+            }
+            ConfirmAction::RefazerInicial { game_id } => {
+                self.svc.reset_initial_sync(&game_id);
+                self.flash(tr.tr("msg.settings_saved"));
+            }
+            ConfirmAction::RestaurarBackup { game_id, stamp } => {
+                if let Dialogo::Backups { restaurando, .. } = &mut self.dialogo {
+                    *restaurando = true;
+                }
+                let svc = Arc::clone(&self.svc);
+                let tx = self.msg_tx.clone();
+                std::thread::spawn(move || {
+                    let resultado = svc.restore_backup(&game_id, &stamp);
+                    let _ = tx.send(MensagemUi::Restaurado(resultado));
+                });
+            }
+            ConfirmAction::ConfirmarCompatESync {
+                game_id,
+                nome,
+                enabled,
+                configured,
+                status,
+            } => {
+                self.svc.confirm_compat(&game_id);
+                self.on_sync_button(&game_id, &nome, enabled, configured, &status);
+            }
+            ConfirmAction::AdicionarNaoVerificado { port } => {
+                self.dialogo = Dialogo::Jogo(GameDialog::from_port(&port, &self.svc));
+            }
+        }
+        cx.notify();
+    }
+
+    fn abrir_backups(&mut self, entry: &ResolvedEntry) {
+        let items = self.svc.list_backups(entry.game_id());
+        self.dialogo = Dialogo::Backups {
+            game_id: entry.game_id().to_string(),
+            nome: entry.profile.name.clone(),
+            items,
+            selecionado: None,
+            restaurando: false,
+        };
+    }
+
+    fn exportar_backup(&mut self) {
+        let svc = Arc::clone(&self.svc);
+        let tx = self.msg_tx.clone();
+        std::thread::spawn(move || {
+            let resultado = svc.export_backup();
+            let _ = tx.send(MensagemUi::Exportado(resultado));
+        });
+    }
+
+    fn escolher_pasta(&mut self) {
+        let tx = self.msg_tx.clone();
+        let hwnd = ui_tray::hwnd_para_dialogo();
+        std::thread::spawn(move || {
+            let mut dialog = rfd::FileDialog::new();
+            if let Some(hwnd) = hwnd {
+                dialog = dialog.set_parent(&PaiSeletor { hwnd });
+            }
+            let pasta = dialog.pick_folder();
+            let _ = tx.send(MensagemUi::PastaEscolhida(pasta));
+        });
+    }
+
+    fn suporte(&self, cx: &mut Context<Self>) -> AnyElement {
+        let tr = self.tr();
+        let p = self.paleta();
+        self.cartao(vec![
+            self.texto_forte(tr.tr("support.title"), 14.0, p.texto),
+            self.texto(tr.tr("support.text"), 13.0, p.suave),
+            div()
+                .flex()
+                .gap(px(10.0))
+                .items_center()
+                .child(self.botao_pequeno(
+                    cx,
+                    "support-kofi".into(),
+                    tr.tr("support.button"),
+                    true,
+                    |_, _, _| abrir_url(KOFI_URL),
+                ))
+                .child(self.texto("ko-fi.com/harleynascimento", 12.0, p.suave))
+                .into_any_element(),
+        ])
     }
 }
 
-/// Arranca a UI egui por cima do `Service` já iniciado.
+/// Pai do seletor de pasta a partir do HWND guardado, para o
+/// diálogo do sistema nascer na frente da janela certa.
+struct PaiSeletor {
+    hwnd: isize,
+}
+
+impl raw_window_handle::HasWindowHandle for PaiSeletor {
+    fn window_handle(
+        &self,
+    ) -> Result<raw_window_handle::WindowHandle<'_>, raw_window_handle::HandleError> {
+        let hwnd = std::num::NonZeroIsize::new(self.hwnd)
+            .ok_or(raw_window_handle::HandleError::Unavailable)?;
+        let raw = raw_window_handle::Win32WindowHandle::new(hwnd).into();
+        Ok(unsafe { raw_window_handle::WindowHandle::borrow_raw(raw) })
+    }
+}
+
+impl raw_window_handle::HasDisplayHandle for PaiSeletor {
+    fn display_handle(
+        &self,
+    ) -> Result<raw_window_handle::DisplayHandle<'_>, raw_window_handle::HandleError> {
+        let raw = raw_window_handle::WindowsDisplayHandle::new().into();
+        Ok(unsafe { raw_window_handle::DisplayHandle::borrow_raw(raw) })
+    }
+}
+
+impl UiApp {
+    /// Cartão de jogo da prévia: branco, raio 18, capa grande
+    /// arredondada, nome completo, descrição curta e selo Em dia
+    /// ou Aguardando. Selecionado ganha contorno no acento e o
+    /// clique no cartão do início escolhe o jogo do botão grande.
+    fn cartao_jogo(
+        &mut self,
+        cx: &mut Context<Self>,
+        entry: &ResolvedEntry,
+        indice: usize,
+        completo: bool,
+        selecionado: bool,
+        largura: f32,
+    ) -> AnyElement {
+        let tr = self.tr();
+        let p = self.paleta();
+        self.garantir_capa(entry);
+        let game_id = entry.game_id().to_string();
+        let nome = entry.profile.name.clone();
+        let state: GameState = self.svc.game_state(&game_id).unwrap_or_default();
+        let wifi_blocked = !self.svc.wifi_ok();
+        let status = Self::effective_status(&state.status, wifi_blocked).to_string();
+        let configured = !entry.entry.game_folder.trim().is_empty();
+        let enabled = entry.entry.enabled;
+        let (initial_state, initial_source) = self.svc.initial_status(&game_id);
+        let (botao_texto, botao_ativo) = Self::initial_button(
+            &tr,
+            enabled,
+            configured,
+            &state.status,
+            &initial_state,
+            initial_source.as_deref(),
+        );
+        let selo = Self::selo(&tr, &status);
+        let em_dia = status == "synced";
+        let fracao = match status.as_str() {
+            "synced" => 1.0,
+            "syncing" => 0.6,
+            "pending" | "awaiting_initial" => 0.35,
+            "never" => 0.1,
+            _ => 0.5,
+        };
+        let capa = self.capa(&game_id);
+        let inicial = nome
+            .chars()
+            .next()
+            .unwrap_or('?')
+            .to_uppercase()
+            .to_string();
+        let altura_capa = if completo { 170.0 } else { 150.0 };
+        let capa_el: AnyElement = match capa {
+            Some(img_capa) => img(img_capa)
+                .w_full()
+                .h(px(altura_capa))
+                .rounded(px(14.0))
+                .object_fit(ObjectFit::Cover)
+                .into_any_element(),
+            None => div()
+                .w_full()
+                .h(px(altura_capa))
+                .rounded(px(14.0))
+                .bg(degrade(135.0, p.acento, p.acento2))
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_size(px(48.0))
+                .font_weight(FontWeight::BOLD)
+                .text_color(rgb(0xffffff))
+                .child(SharedString::from(inicial))
+                .into_any_element(),
+        };
+        let descricao = format!(
+            "{} · {}",
+            Self::status_text(&tr, &status),
+            Self::fmt_last_sync(&tr, state.last_sync)
+        );
+        let mut filhos: Vec<AnyElement> = vec![
+            capa_el,
+            self.texto_forte(nome.clone(), 16.0, p.texto),
+            self.texto(descricao, 12.0, p.suave),
+            div()
+                .flex()
+                .gap(px(8.0))
+                .items_center()
+                .flex_wrap()
+                .child(self.selo_pilula(selo, em_dia))
+                .into_any_element(),
+        ];
+        let direcao = Self::direction_text(&tr, state.direction.as_deref());
+        if !direcao.is_empty() {
+            filhos.push(self.texto(direcao, 12.0, p.suave));
+        }
+        if !configured {
+            filhos.push(self.texto(tr.tr("card.no_folder"), 12.0, p.aviso));
+        } else if completo {
+            filhos.push(self.texto(entry.entry.game_folder.clone(), 11.0, p.suave));
+        }
+        if status == "wifi_blocked" {
+            filhos.push(self.texto(tr.tr("card.wifi_paused"), 12.0, p.aviso));
+        }
+        let (compat, compat_note) = self.svc.compatibility_of(&game_id);
+        if completo {
+            let compat_texto = match compat.as_str() {
+                profiles::COMPAT_COMPATIBLE => tr.tr("compat.ok"),
+                profiles::COMPAT_PARTIAL => {
+                    if compat_note.trim().is_empty() {
+                        tr.tr("compat.partial_short")
+                    } else {
+                        tr.t("compat.partial", &[("note", &compat_note)])
+                    }
+                }
+                _ => tr.tr("compat.unknown"),
+            };
+            filhos.push(self.texto(compat_texto, 12.0, p.suave));
+            if !compat_note.trim().is_empty() {
+                filhos.push(self.texto(compat_note, 12.0, p.suave));
+            }
+            if !state.process_seen && !entry.profile.pc_process_names.is_empty() {
+                filhos.push(self.texto(
+                    tr.t(
+                        "proc.warn",
+                        &[("names", &entry.profile.pc_process_names.join(", "))],
+                    ),
+                    12.0,
+                    p.aviso,
+                ));
+            }
+            if initial_state != initial::STATE_DONE {
+                let nota = if initial_state == initial::STATE_PENDING {
+                    tr.tr("card.initial_pending")
+                } else if initial_source.as_deref() == Some("pc") {
+                    tr.tr("card.initial_pc")
+                } else {
+                    tr.tr("card.initial_android")
+                };
+                filhos.push(self.texto(nota, 12.0, p.aviso));
+            }
+        }
+        if !state.message.trim().is_empty() {
+            filhos.push(self.texto(traduzir_mensagem_estado(&tr, &state.message), 12.0, p.suave));
+        }
+        filhos.push(self.barra_progresso(indice as u64 + 1, fracao));
+        // Ações do cartão completo. No início, quem sincroniza é
+        // o botão grande do jogo selecionado, como na prévia.
+        let gid_sync = game_id.clone();
+        let nome_sync = nome.clone();
+        let status_sync = state.status.clone();
+        let mut acoes = div().flex().gap(px(8.0)).flex_wrap();
+        if completo {
+            acoes = acoes.child(self.botao_pequeno(
+                cx,
+                SharedString::from(format!("sync-{game_id}")),
+                botao_texto,
+                true,
+                move |this, _, cx| {
+                    if botao_ativo {
+                        this.on_sync_button(
+                            &gid_sync,
+                            &nome_sync,
+                            enabled,
+                            configured,
+                            &status_sync,
+                        );
+                    }
+                    cx.notify();
+                },
+            ));
+        }
+        if completo {
+            let entry_edit = entry.clone();
+            acoes = acoes.child(self.botao_pequeno(
+                cx,
+                SharedString::from(format!("edit-{game_id}")),
+                tr.tr("card.action_edit"),
+                false,
+                move |this, _, cx| {
+                    this.dialogo = Dialogo::Jogo(GameDialog::edit(&entry_edit));
+                    cx.notify();
+                },
+            ));
+            let entry_backups = entry.clone();
+            acoes = acoes.child(self.botao_pequeno(
+                cx,
+                SharedString::from(format!("backups-{game_id}")),
+                tr.tr("card.action_backups"),
+                false,
+                move |this, _, cx| {
+                    this.abrir_backups(&entry_backups);
+                    cx.notify();
+                },
+            ));
+            let gid_toggle = game_id.clone();
+            acoes = acoes.child(self.botao_pequeno(
+                cx,
+                SharedString::from(format!("toggle-{game_id}")),
+                if enabled {
+                    tr.tr("card.action_disable")
+                } else {
+                    tr.tr("card.action_enable")
+                },
+                false,
+                move |this, _, cx| {
+                    this.svc.set_game_enabled(&gid_toggle, !enabled);
+                    let tr2 = this.tr();
+                    this.flash(if enabled {
+                        tr2.tr("msg.sync_disabled")
+                    } else {
+                        tr2.tr("msg.sync_enabled")
+                    });
+                    cx.notify();
+                },
+            ));
+            let gid_reset = game_id.clone();
+            let nome_reset = nome.clone();
+            acoes = acoes.child(self.botao_pequeno(
+                cx,
+                SharedString::from(format!("reset-{game_id}")),
+                tr.tr("card.action_reset_initial"),
+                false,
+                move |this, _, cx| {
+                    let tr2 = this.tr();
+                    this.dialogo = Dialogo::Confirmar(ConfirmDialog {
+                        titulo: tr2.tr("confirm.reset_initial_title"),
+                        corpo: tr2.t("confirm.reset_initial_body", &[("name", &nome_reset)]),
+                        rotulo: tr2.tr("dialog.yes"),
+                        acao: ConfirmAction::RefazerInicial {
+                            game_id: gid_reset.clone(),
+                        },
+                    });
+                    cx.notify();
+                },
+            ));
+            let gid_remove = game_id.clone();
+            let nome_remove = nome.clone();
+            acoes = acoes.child(self.botao_pequeno(
+                cx,
+                SharedString::from(format!("remove-{game_id}")),
+                tr.tr("card.action_remove"),
+                false,
+                move |this, _, cx| {
+                    let tr2 = this.tr();
+                    this.dialogo = Dialogo::Confirmar(ConfirmDialog {
+                        titulo: tr2.tr("confirm.remove_title"),
+                        corpo: tr2.t("confirm.remove_body", &[("name", &nome_remove)]),
+                        rotulo: tr2.tr("dialog.yes"),
+                        acao: ConfirmAction::RemoverJogo {
+                            game_id: gid_remove.clone(),
+                            nome: nome_remove.clone(),
+                        },
+                    });
+                    cx.notify();
+                },
+            ));
+        }
+        if completo {
+            filhos.push(acoes.into_any_element());
+        }
+        let cartao = div()
+            .id(SharedString::from(format!("jogo-{game_id}")))
+            .w(px(largura))
+            .flex_none()
+            .min_w_0()
+            .overflow_hidden()
+            .bg(rgb(p.cartao))
+            .border_1()
+            .border_color(rgb(if selecionado { p.acento } else { p.borda }))
+            .rounded(px(18.0))
+            .shadow_md()
+            .p(px(14.0))
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .relative()
+            .hover(move |s| {
+                s.border_color(rgb(if selecionado { p.acento } else { p.borda_hover }))
+                    .shadow_lg()
+            })
+            .children(filhos);
+        if completo {
+            cartao.into_any_element()
+        } else {
+            cartao
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.jogo_selecionado = indice;
+                    cx.notify();
+                }))
+                .into_any_element()
+        }
+    }
+
+    fn cartao_demo(&self, cx: &mut Context<Self>) -> AnyElement {
+        let tr = self.tr();
+        let p = self.paleta();
+        div()
+            .w(px(268.0))
+            .flex_none()
+            .min_w_0()
+            .overflow_hidden()
+            .bg(rgb(p.cartao))
+            .border_1()
+            .border_color(rgb(p.acento))
+            .rounded(px(18.0))
+            .shadow_md()
+            .p(px(14.0))
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .relative()
+            .hover(move |s| s.shadow_lg())
+            .child(
+                div()
+                    .w_full()
+                    .h(px(150.0))
+                    .rounded(px(14.0))
+                    .bg(degrade(135.0, p.acento, p.acento2))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_size(px(48.0))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(rgb(0xffffff))
+                    .child("W"),
+            )
+            .child(self.texto_forte("Wind Waker HD Recomp", 16.0, p.texto))
+            .child(self.texto(tr.tr("demo.preview_note"), 12.0, p.suave))
+            .child(
+                div()
+                    .flex()
+                    .child(self.selo_pilula(tr.tr("seal.up_to_date"), true))
+                    .into_any_element(),
+            )
+            .child(self.barra_progresso(99, 1.0))
+            .child(
+                div()
+                    .flex()
+                    .child(self.botao(
+                        cx,
+                        "demo-exit".into(),
+                        tr.tr("demo.exit"),
+                        true,
+                        false,
+                        |this, _, cx| {
+                            this.demo_ativo = false;
+                            cx.notify();
+                        },
+                    ))
+                    .into_any_element(),
+            )
+            .into_any_element()
+    }
+
+    fn tela_inicio(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let tr = self.tr();
+        let p = self.paleta();
+        let mut filhos: Vec<AnyElement> = Vec::new();
+        // Banner de atualização: nunca só aviso, sempre com ação.
+        if let UpdateState::Available(info) = &*self.update_state.lock().unwrap() {
+            let info = info.clone();
+            filhos.push(self.cartao(vec![
+                self.texto_forte(
+                    tr.t("update.available", &[("version", &info.version)]),
+                    14.0,
+                    p.aviso,
+                ),
+                div()
+                    .flex()
+                    .gap(px(8.0))
+                    .child(self.botao_pequeno(
+                        cx,
+                        "update-banner".into(),
+                        tr.tr("btn.update_available"),
+                        true,
+                        |this, _, cx| {
+                            this.dialogo = Dialogo::Atualizacao;
+                            cx.notify();
+                        },
+                    ))
+                    .into_any_element(),
+            ]));
+        }
+        if self.tray_falhou_aviso {
+            filhos.push(self.cartao(vec![self.texto(tr.tr("tray.failed"), 13.0, p.aviso)]));
+        }
+        let cfg = self.svc.config_snapshot();
+        let instalados = self.svc.installed_entries();
+        let (wifi_texto, wifi_tom) = self.wifi_label(&tr);
+        let wifi_cor = match wifi_tom {
+            "ok" => p.ok,
+            "warn" => p.aviso,
+            _ => p.suave,
+        };
+        let diario = if !cfg.daily_sync_enabled {
+            tr.tr("conn.daily_off")
+        } else if cfg.last_daily_sync.trim().is_empty() {
+            tr.tr("conn.daily_on_never")
+        } else {
+            tr.t("conn.daily_last", &[("when", &cfg.last_daily_sync)])
+        };
+        let diario = if cfg.daily_sync_pending {
+            format!("{diario}{}", tr.tr("conn.daily_pending"))
+        } else {
+            diario
+        };
+        // Quatro cartões de estado da prévia, com dados reais.
+        let ultimo_sync = instalados
+            .iter()
+            .filter_map(|e| self.svc.game_state(e.game_id()).and_then(|g| g.last_sync))
+            .max();
+        let ativos = instalados.iter().filter(|e| e.entry.enabled).count() as u64;
+        let (catalogo_total, catalogo_nota) = {
+            let estado = self.catalogo.lock().unwrap();
+            match &*estado {
+                CatalogState::Loaded(loaded) => {
+                    let fonte = match loaded.source {
+                        recompa::Source::Network => tr.tr("choose.source_network"),
+                        recompa::Source::Cache => tr.tr("choose.source_cache"),
+                        recompa::Source::Embedded => tr.tr("choose.source_embedded"),
+                    };
+                    (loaded.ports.len(), fonte)
+                }
+                _ => (818, tr.tr("home.stat_catalog_note")),
+            }
+        };
+        filhos.push(
+            self.entrada(
+                1,
+                div()
+                    .flex()
+                    .gap(px(14.0))
+                    .child(self.cartao_estado(
+                        tr.tr("home.stat_last_sync"),
+                        Self::fmt_last_sync_curto(&tr, ultimo_sync),
+                        None,
+                        vec![(self.phone_line(&tr), p.suave), (diario, p.suave)],
+                    ))
+                    .child(self.cartao_estado(
+                        tr.tr("home.stat_active_games"),
+                        String::new(),
+                        Some(ativos),
+                        vec![(wifi_texto, wifi_cor)],
+                    ))
+                    .child(self.cartao_estado(
+                        tr.tr("home.stat_catalog"),
+                        tr.t(
+                            "home.stat_catalog_value",
+                            &[("count", &catalogo_total.to_string())],
+                        ),
+                        None,
+                        vec![(catalogo_nota, p.suave)],
+                    ))
+                    .child(self.cartao_estado(
+                        tr.tr("home.stat_backup"),
+                        tr.tr("home.stat_backup_value"),
+                        None,
+                        vec![(tr.tr("home.stat_backup_note"), p.suave)],
+                    )),
+            ),
+        );
+        // Home sem jogos: estado, atividade recente e sincronizar.
+        // Cartões de jogo só em Meus jogos.
+        filhos.push(self.cartao(vec![
+            self.texto_forte(tr.tr("home.all_good"), 20.0, p.ok),
+            self.texto(tr.tr("home.all_good_body"), 13.0, p.suave),
+            self.texto(self.phone_line(&tr), 13.0, p.suave),
+        ]));
+        filhos.push(self.titulo_tela(tr.tr("home.recent_activity")));
+        let recentes: Vec<_> = instalados
+            .iter()
+            .filter_map(|e| {
+                self.svc
+                    .game_state(e.game_id())
+                    .and_then(|g| g.last_sync)
+                    .map(|t| (t, e.profile.name.clone()))
+            })
+            .collect();
+        if recentes.is_empty() {
+            filhos.push(self.cartao(vec![self.texto(tr.tr("home.recent_empty"), 13.0, p.suave)]));
+        } else {
+            let mut linhas: Vec<AnyElement> = Vec::new();
+            for (quando, nome) in recentes.iter().take(5) {
+                linhas.push(self.texto(
+                    format!("{nome} · {}", Self::fmt_last_sync_curto(&tr, Some(*quando))),
+                    13.0,
+                    p.texto,
+                ));
+            }
+            filhos.push(self.cartao(linhas));
+        }
+        filhos.push(self.botao_grande(
+            cx,
+            "sync-now".into(),
+            tr.tr("card.sync_now"),
+            false,
+            move |this, _, cx| {
+                let svc = Arc::clone(&this.svc);
+                std::thread::spawn(move || {
+                    svc.sync_now(None);
+                });
+                cx.notify();
+            },
+        ));
+        filhos.push(self.texto(tr.tr("home.note"), 12.0, p.suave));
+        filhos
+    }
+
+    fn tela_meus_jogos(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let tr = self.tr();
+        let p = self.paleta();
+        let mut filhos: Vec<AnyElement> = Vec::new();
+        filhos.push(
+            div()
+                .w_full()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(12.0))
+                .child(self.titulo_tela(tr.tr("nav.my_games")))
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(8.0))
+                        .child(self.botao_pequeno(
+                            cx,
+                            "games-add".into(),
+                            tr.tr("btn.add_game"),
+                            true,
+                            |this, _, cx| {
+                                this.dialogo = Dialogo::Jogo(GameDialog::new_add());
+                                cx.notify();
+                            },
+                        ))
+                        .child(self.botao_pequeno(
+                            cx,
+                            "games-choose".into(),
+                            tr.tr("home.choose_game"),
+                            false,
+                            |this, _, cx| {
+                                this.garantir_catalogo(false);
+                                this.dialogo = Dialogo::Escolher;
+                                cx.notify();
+                            },
+                        ))
+                        .child(self.botao_pequeno(
+                            cx,
+                            "games-sync-all".into(),
+                            tr.tr("home.sync_all"),
+                            false,
+                            |this, _, cx| {
+                                let svc = Arc::clone(&this.svc);
+                                std::thread::spawn(move || {
+                                    svc.sync_now(None);
+                                });
+                                cx.notify();
+                            },
+                        ))
+                        .into_any_element(),
+                )
+                .into_any_element(),
+        );
+        let entradas = self.svc.game_entries();
+        if entradas.is_empty() {
+            if self.demo_ativo {
+                filhos.push(
+                    div()
+                        .flex()
+                        .gap(px(14.0))
+                        .flex_wrap()
+                        .child(self.cartao_demo(cx))
+                        .into_any_element(),
+                );
+            } else {
+                filhos.push(self.cartao(vec![
+                    self.texto_forte(tr.tr("card.no_games_title"), 16.0, p.texto),
+                    self.texto(tr.tr("card.no_games_body"), 13.0, p.suave),
+                ]));
+            }
+        } else {
+            let mut grade = div().w_full().flex().gap(px(14.0)).flex_wrap();
+            for (i, entry) in entradas.iter().enumerate() {
+                let entry = entry.clone();
+                let selecionado = entry.game_id()
+                    == self
+                        .svc
+                        .installed_entries()
+                        .get(self.jogo_selecionado)
+                        .map(|e| e.game_id().to_string())
+                        .unwrap_or_default();
+                let cartao = self.cartao_jogo(cx, &entry, i, true, selecionado, 409.0);
+                grade = grade.child(self.entrada_grade(10 + i as u64, div().child(cartao)));
+            }
+            filhos.push(grade.into_any_element());
+        }
+        filhos.push(self.suporte(cx));
+        filhos
+    }
+}
+
+impl UiApp {
+    fn tela_registro(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let tr = self.tr();
+        let p = self.paleta();
+        let linhas = self.svc.log_lines();
+        let total = linhas.len();
+        let mut filhos: Vec<AnyElement> = Vec::new();
+        filhos.push(
+            div()
+                .w_full()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(12.0))
+                .child(self.titulo_tela(tr.tr("nav.log")))
+                .into_any_element(),
+        );
+        // Número contando: total de linhas do registro.
+        filhos.push(self.cartao(vec![
+            div()
+                .flex()
+                .items_center()
+                .gap(px(14.0))
+                .child(
+                    div()
+                        .text_size(px(34.0))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(rgb(p.acento))
+                        .with_animation(
+                            ElementId::NamedInteger("registro-numero".into(), total as u64),
+                            Animation::new(Duration::from_millis(900))
+                                .with_easing(ease_out_quint()),
+                            move |el, delta| {
+                                el.child(SharedString::from(format!(
+                                    "{}",
+                                    (total as f32 * delta).round() as usize
+                                )))
+                            },
+                        )
+                        .into_any_element(),
+                )
+                .child(self.texto(tr.tr("log.title"), 13.0, p.suave))
+                .into_any_element(),
+            div()
+                .flex()
+                .gap(px(8.0))
+                .flex_wrap()
+                .child(self.botao_pequeno(
+                    cx,
+                    "log-export".into(),
+                    tr.tr("btn.export_backup"),
+                    true,
+                    |this, _, cx| {
+                        this.exportar_backup();
+                        cx.notify();
+                    },
+                ))
+                .child(self.botao_pequeno(
+                    cx,
+                    "log-copy".into(),
+                    tr.tr("log.copy"),
+                    false,
+                    |this, _, cx| {
+                        let texto = this.svc.log_lines().join("\n");
+                        cx.write_to_clipboard(ClipboardItem::new_string(texto));
+                        let tr2 = this.tr();
+                        this.flash(tr2.tr("msg.log_copied"));
+                        cx.notify();
+                    },
+                ))
+                .into_any_element(),
+        ]));
+        if linhas.is_empty() {
+            filhos.push(self.cartao(vec![self.texto(tr.tr("log.empty"), 13.0, p.suave)]));
+        } else {
+            let mut bloco = div().flex().flex_col().gap(px(3.0));
+            for linha in linhas.iter().rev().take(120) {
+                bloco = bloco.child(
+                    div()
+                        .w_full()
+                        .min_w_0()
+                        .whitespace_normal()
+                        .text_size(px(12.0))
+                        .text_color(rgb(p.suave))
+                        .child(SharedString::from(linha.clone())),
+                );
+            }
+            filhos.push(self.cartao(vec![bloco.into_any_element()]));
+        }
+        filhos.push(self.suporte(cx));
+        filhos
+    }
+
+    fn tela_ajustes(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let tr = self.tr();
+        let p = self.paleta();
+        let cfg = self.svc.config_snapshot();
+        let mut filhos: Vec<AnyElement> = Vec::new();
+        filhos.push(self.texto_forte(tr.tr("nav.settings"), 18.0, p.texto));
+        // Idioma: automático, português, inglês, espanhol.
+        let mut idiomas = div().flex().gap(px(8.0)).flex_wrap();
+        for (codigo, rotulo) in [
+            ("auto", tr.tr("settings.language_auto")),
+            ("pt", "Português".to_string()),
+            ("en", "English".to_string()),
+            ("es", "Español".to_string()),
+        ] {
+            let selecionado = cfg.language == codigo;
+            idiomas = idiomas.child(self.botao_selecao(
+                cx,
+                SharedString::from(format!("idioma-{codigo}")),
+                rotulo,
+                selecionado,
+                move |this, _, cx| {
+                    this.svc.set_language(Some(codigo));
+                    let tr2 = this.tr();
+                    this.flash(tr2.tr("msg.settings_saved"));
+                    cx.notify();
+                },
+            ));
+        }
+        // Temas da prévia: Claro, Escuro e OLED.
+        let temas = self.seletor_tema(cx);
+        if self.autostart.is_none() {
+            self.autostart = Some(autostart::get_autostart());
+        }
+        let autostart_ligado = self.autostart.unwrap_or(false);
+        filhos.push(self.cartao(vec![
+            self.texto_forte(tr.tr("settings.language"), 14.0, p.texto),
+            idiomas.into_any_element(),
+            self.texto_forte(tr.tr("settings.theme"), 14.0, p.texto),
+            temas.into_any_element(),
+            self.interruptor(
+                cx,
+                "autostart",
+                tr.tr("settings.autostart"),
+                autostart_ligado,
+                move |this, _, cx| {
+                    let novo = !autostart_ligado;
+                    let comando = std::env::current_exe()
+                        .map(|exe| format!("\"{}\" --tray", exe.to_string_lossy()))
+                        .unwrap_or_default();
+                    let tr2 = this.tr();
+                    if autostart::set_autostart(novo, &comando) {
+                        this.autostart = Some(novo);
+                        this.flash(tr2.tr("msg.settings_saved"));
+                    } else {
+                        this.flash(tr2.tr("msg.autostart_failed"));
+                    }
+                    cx.notify();
+                },
+            ),
+            self.interruptor(
+                cx,
+                "start-minimized",
+                tr.tr("settings.start_minimized"),
+                cfg.start_minimized,
+                move |this, _, cx| {
+                    let atual = this.svc.config_snapshot().start_minimized;
+                    this.svc.set_start_minimized(!atual);
+                    cx.notify();
+                },
+            ),
+            self.interruptor(
+                cx,
+                "daily-sync",
+                tr.tr("settings.daily"),
+                cfg.daily_sync_enabled,
+                move |this, _, cx| {
+                    let atual = this.svc.config_snapshot().daily_sync_enabled;
+                    this.svc.set_daily_sync_enabled(!atual);
+                    cx.notify();
+                },
+            ),
+        ]));
+        // Pareamento: servidor, token, celular e Wi-Fi permitida.
+        let ip = recomp_sync::discovery::local_ip();
+        let servidor = tr.t(
+            "conn.server",
+            &[("ip", &ip), ("port", &cfg.port.to_string())],
+        );
+        let token = cfg.token.clone();
+        let (wifi_texto, wifi_tom) = self.wifi_label(&tr);
+        let wifi_cor = match wifi_tom {
+            "ok" => p.ok,
+            "warn" => p.aviso,
+            _ => p.suave,
+        };
+        filhos.push(self.cartao(vec![
+            self.texto_forte(tr.tr("conn.pairing_title"), 15.0, p.texto),
+            self.texto(tr.tr("conn.pairing_body"), 13.0, p.suave),
+            self.texto(servidor, 13.0, p.texto),
+            self.texto(self.phone_line(&tr), 13.0, p.suave),
+            self.texto(tr.t("conn.token", &[("token", &token)]), 13.0, p.texto),
+            div()
+                .flex()
+                .gap(px(8.0))
+                .flex_wrap()
+                .child(self.botao_pequeno(
+                    cx,
+                    "copy-token".into(),
+                    tr.tr("conn.copy_token"),
+                    true,
+                    move |this, _, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(token.clone()));
+                        let tr2 = this.tr();
+                        this.flash(tr2.tr("msg.token_copied"));
+                        cx.notify();
+                    },
+                ))
+                .into_any_element(),
+            self.texto(wifi_texto, 13.0, wifi_cor),
+            div()
+                .flex()
+                .gap(px(8.0))
+                .flex_wrap()
+                .child(self.botao_pequeno(
+                    cx,
+                    "wifi-only-here".into(),
+                    tr.tr("btn.wifi_only_here"),
+                    false,
+                    |this, _, cx| {
+                        let tr2 = this.tr();
+                        match this.svc.current_ssid_cached(Duration::from_secs(5)) {
+                            Some(ssid) => {
+                                this.svc.set_allowed_wifis(vec![ssid.clone()]);
+                                this.flash(tr2.t("msg.wifi_only_here", &[("ssid", &ssid)]));
+                            }
+                            None => this.flash(tr2.tr("msg.wifi_read_fail")),
+                        }
+                        cx.notify();
+                    },
+                ))
+                .child(self.botao_pequeno(
+                    cx,
+                    "wifi-any".into(),
+                    tr.tr("btn.wifi_any"),
+                    false,
+                    |this, _, cx| {
+                        this.svc.set_allowed_wifis(Vec::new());
+                        let tr2 = this.tr();
+                        this.flash(tr2.tr("msg.wifi_any"));
+                        cx.notify();
+                    },
+                ))
+                .child(self.botao_pequeno(
+                    cx,
+                    "wifi-edit".into(),
+                    tr.tr("btn.wifi_edit"),
+                    false,
+                    |this, _, cx| {
+                        let atual = this.svc.current_ssid_cached(Duration::from_secs(60));
+                        let texto = this.svc.config_snapshot().allowed_wifis.join(", ");
+                        this.dialogo = Dialogo::Wifi { texto, atual };
+                        this.focar_campo(Campo::Wifi);
+                        cx.notify();
+                    },
+                ))
+                .into_any_element(),
+        ]));
+        // Atualização com ação de download, nunca só aviso.
+        filhos.push(self.cartao(vec![
+            self.texto_forte(tr.tr("update.title"), 15.0, p.texto),
+            self.texto(
+                tr.t(
+                    "update.current",
+                    &[("version", recomp_sync::VERSION)],
+                ),
+                13.0,
+                p.suave,
+            ),
+            div()
+                .flex()
+                .gap(px(8.0))
+                .child(self.botao(
+                    cx,
+                    "check-updates".into(),
+                    tr.tr("btn.check_updates"),
+                    true,
+                    false,
+                    |this, _, cx| {
+                        this.start_update_check(true);
+                        cx.notify();
+                    },
+                ))
+                .into_any_element(),
+        ]));
+        filhos.push(self.suporte(cx));
+        filhos
+    }
+}
+
+impl UiApp {
+    fn dialogo_envolucro(&self, titulo: String, filhos: Vec<AnyElement>) -> AnyElement {
+        let p = self.paleta();
+        div()
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(gpui::rgba(0x00000099))
+            .child(
+                div()
+                    .id("dialogo-rolagem")
+                    .w(px(760.0))
+                    .max_h(px(640.0))
+                    .overflow_x_hidden()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.dialogo_scroll)
+                    .rounded(px(18.0))
+                    .border_1()
+                    .border_color(rgb(p.borda))
+                    .bg(rgb(p.cartao))
+                    .shadow_xl()
+                    .p(px(20.0))
+                    .flex()
+                    .flex_col()
+                    .gap(px(12.0))
+                    .child(self.texto_forte(titulo, 18.0, p.texto))
+                    .children(filhos)
+                    .with_animation(
+                        "dialogo-entrada",
+                        Animation::new(Duration::from_millis(260)).with_easing(ease_out_quint()),
+                        |el, delta| el.opacity(0.3 + 0.7 * delta),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    fn render_dialogo(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let tr = self.tr();
+        let p = self.paleta();
+        match &self.dialogo {
+            Dialogo::Nenhum => None,
+            Dialogo::Confirmar(confirm) => {
+                let confirm = confirm.clone();
+                let acao = confirm.acao.clone();
+                Some(self.dialogo_envolucro(
+                    confirm.titulo.clone(),
+                    vec![
+                        self.texto(confirm.corpo.clone(), 14.0, p.suave),
+                        div()
+                            .flex()
+                            .gap(px(8.0))
+                            .justify_end()
+                            .child(self.botao(
+                                cx,
+                                "confirm-cancel".into(),
+                                tr.tr("dialog.no"),
+                                false,
+                                false,
+                                |this, _, cx| {
+                                    this.dialogo = Dialogo::Nenhum;
+                                    cx.notify();
+                                },
+                            ))
+                            .child(self.botao(
+                                cx,
+                                "confirm-ok".into(),
+                                confirm.rotulo.clone(),
+                                true,
+                                false,
+                                move |this, _, cx| {
+                                    this.executar_confirmacao(acao.clone(), cx);
+                                },
+                            ))
+                            .into_any_element(),
+                    ],
+                ))
+            }
+            Dialogo::Inicial { game_id } => {
+                let game_id = game_id.clone();
+                let nome = self
+                    .svc
+                    .game_entries()
+                    .into_iter()
+                    .find(|e| e.game_id() == game_id)
+                    .map(|e| e.profile.name)
+                    .unwrap_or_else(|| game_id.clone());
+                let gid_pc = game_id.clone();
+                let gid_android = game_id.clone();
+                Some(self.dialogo_envolucro(
+                    tr.t("initial.title", &[("name", &nome)]),
+                    vec![
+                        self.texto_forte(tr.tr("initial.heading"), 15.0, p.texto),
+                        self.texto(tr.tr("initial.body"), 13.0, p.suave),
+                        div()
+                            .flex()
+                            .gap(px(8.0))
+                            .flex_wrap()
+                            .child(self.botao(
+                                cx,
+                                "initial-pc".into(),
+                                tr.tr("initial.from_pc"),
+                                true,
+                                false,
+                                move |this, _, cx| {
+                                    this.run_initial_sync(&gid_pc, "pc");
+                                    cx.notify();
+                                },
+                            ))
+                            .child(self.botao(
+                                cx,
+                                "initial-android".into(),
+                                tr.tr("initial.from_android"),
+                                false,
+                                false,
+                                move |this, _, cx| {
+                                    this.run_initial_sync(&gid_android, "android");
+                                    cx.notify();
+                                },
+                            ))
+                            .child(self.botao(
+                                cx,
+                                "initial-cancel".into(),
+                                tr.tr("initial.cancel"),
+                                false,
+                                false,
+                                |this, _, cx| {
+                                    this.dialogo = Dialogo::Nenhum;
+                                    cx.notify();
+                                },
+                            ))
+                            .into_any_element(),
+                        self.texto(tr.tr("initial.footer"), 12.0, p.suave),
+                    ],
+                ))
+            }
+            Dialogo::Wifi { atual, .. } => {
+                let atual = atual.clone();
+                let atual_texto = match &atual {
+                    Some(ssid) => tr.t("wifi.current", &[("ssid", ssid)]),
+                    None => tr.tr("wifi.current_unknown"),
+                };
+                let mut filhos = vec![
+                    self.texto_forte(tr.tr("wifi.heading"), 15.0, p.texto),
+                    self.texto(tr.tr("wifi.body"), 13.0, p.suave),
+                    self.texto(atual_texto, 13.0, p.suave),
+                    self.campo_texto(cx, Campo::Wifi, tr.tr("wifi.entry_label"), String::new()),
+                ];
+                let mut botoes = div().flex().gap(px(8.0)).flex_wrap();
+                if let Some(ssid) = atual {
+                    botoes = botoes.child(self.botao_pequeno(
+                        cx,
+                        "wifi-use-current".into(),
+                        tr.tr("wifi.use_current"),
+                        false,
+                        move |this, _, cx| {
+                            if let Dialogo::Wifi { texto, .. } = &mut this.dialogo {
+                                *texto = ssid.clone();
+                            }
+                            cx.notify();
+                        },
+                    ));
+                }
+                botoes = botoes
+                    .child(self.botao(
+                        cx,
+                        "wifi-cancel".into(),
+                        tr.tr("wifi.cancel"),
+                        false,
+                        false,
+                        |this, _, cx| {
+                            this.dialogo = Dialogo::Nenhum;
+                            this.campo_ativo = None;
+                            cx.notify();
+                        },
+                    ))
+                    .child(self.botao(
+                        cx,
+                        "wifi-save".into(),
+                        tr.tr("wifi.save"),
+                        true,
+                        false,
+                        |this, _, cx| {
+                            this.salvar_wifi(cx);
+                            cx.notify();
+                        },
+                    ));
+                filhos.push(botoes.into_any_element());
+                Some(self.dialogo_envolucro(tr.tr("wifi.title"), filhos))
+            }
+            Dialogo::Jogo(dlg) => {
+                let titulo = if dlg.editing.is_some() {
+                    tr.tr("game.edit_title")
+                } else {
+                    tr.tr("game.add_title")
+                };
+                let erro = dlg.error.clone();
+                let mut filhos: Vec<AnyElement> = Vec::new();
+                filhos.push(self.texto_forte(tr.tr("game.section_game"), 14.0, p.acento));
+                filhos.push(self.campo_texto(cx, Campo::Nome, tr.tr("game.name"), String::new()));
+                filhos.push(self.campo_texto(cx, Campo::Id, tr.tr("game.id"), String::new()));
+                filhos.push(self.texto_forte(tr.tr("game.section_pc"), 14.0, p.acento));
+                filhos.push(
+                    div()
+                        .flex()
+                        .gap(px(8.0))
+                        .items_end()
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .child(self.campo_texto(
+                                    cx,
+                                    Campo::Pasta,
+                                    tr.tr("game.folder"),
+                                    String::new(),
+                                ))
+                                .into_any_element(),
+                        )
+                        .child(self.botao(
+                            cx,
+                            "game-choose-folder".into(),
+                            tr.tr("game.choose_folder"),
+                            false,
+                            false,
+                            |this, _, cx| {
+                                this.escolher_pasta();
+                                cx.notify();
+                            },
+                        ))
+                        .into_any_element(),
+                );
+                filhos.push(self.campo_texto(
+                    cx,
+                    Campo::SavePc,
+                    tr.tr("game.pc_save_rel"),
+                    String::new(),
+                ));
+                filhos.push(self.campo_texto(
+                    cx,
+                    Campo::Processos,
+                    tr.tr("game.pc_process_names"),
+                    String::new(),
+                ));
+                filhos.push(self.texto(tr.tr("game.pc_process_hint"), 11.0, p.suave));
+                filhos.push(self.campo_texto(
+                    cx,
+                    Campo::Include,
+                    tr.tr("game.include"),
+                    String::new(),
+                ));
+                filhos.push(self.texto_forte(tr.tr("game.section_android"), 14.0, p.acento));
+                filhos.push(self.campo_texto(
+                    cx,
+                    Campo::SaveAndroid,
+                    tr.tr("game.android_save_path"),
+                    String::new(),
+                ));
+                filhos.push(self.campo_texto(
+                    cx,
+                    Campo::PacoteAndroid,
+                    tr.tr("game.android_package"),
+                    String::new(),
+                ));
+                if !erro.is_empty() {
+                    filhos.push(self.texto(erro, 13.0, p.vermelho));
+                }
+                filhos.push(
+                    div()
+                        .flex()
+                        .gap(px(8.0))
+                        .justify_end()
+                        .child(self.botao(
+                            cx,
+                            "game-cancel".into(),
+                            tr.tr("game.cancel"),
+                            false,
+                            false,
+                            |this, _, cx| {
+                                this.dialogo = Dialogo::Nenhum;
+                                this.campo_ativo = None;
+                                cx.notify();
+                            },
+                        ))
+                        .child(self.botao(
+                            cx,
+                            "game-save".into(),
+                            tr.tr("game.save"),
+                            true,
+                            false,
+                            |this, _, cx| {
+                                this.salvar_jogo(cx);
+                                cx.notify();
+                            },
+                        ))
+                        .into_any_element(),
+                );
+                Some(self.dialogo_envolucro(titulo, filhos))
+            }
+            Dialogo::Backups {
+                game_id,
+                nome,
+                items,
+                selecionado,
+                restaurando,
+            } => {
+                let game_id = game_id.clone();
+                let nome = nome.clone();
+                let items = items.clone();
+                let selecionado = *selecionado;
+                let restaurando = *restaurando;
+                let mut filhos: Vec<AnyElement> =
+                    vec![self.texto(tr.tr("backups.intro"), 13.0, p.suave)];
+                if items.is_empty() {
+                    filhos.push(self.texto(tr.tr("backups.empty"), 13.0, p.suave));
+                } else {
+                    let mut lista = div().flex().flex_col().gap(px(6.0));
+                    for (i, item) in items.iter().enumerate() {
+                        let quando = item
+                            .date
+                            .map(|d| d.format("%d/%m/%Y %H:%M").to_string())
+                            .unwrap_or_else(|| item.stamp.clone());
+                        let rotulo = tr.t(
+                            "backups.row",
+                            &[
+                                ("when", &quando),
+                                ("count", &item.files.to_string()),
+                                ("size", &fmt_size(item.size)),
+                            ],
+                        );
+                        lista = lista.child(self.botao_pequeno(
+                            cx,
+                            SharedString::from(format!("backup-{i}")),
+                            rotulo,
+                            selecionado == Some(i),
+                            move |this, _, cx| {
+                                if let Dialogo::Backups { selecionado, .. } = &mut this.dialogo {
+                                    *selecionado = Some(i);
+                                }
+                                cx.notify();
+                            },
+                        ));
+                    }
+                    filhos.push(lista.into_any_element());
+                }
+                let mut botoes = div().flex().gap(px(8.0)).justify_end();
+                botoes = botoes.child(self.botao(
+                    cx,
+                    "backups-close".into(),
+                    tr.tr("dialog.close"),
+                    false,
+                    false,
+                    |this, _, cx| {
+                        this.dialogo = Dialogo::Nenhum;
+                        cx.notify();
+                    },
+                ));
+                if let Some(i) = selecionado {
+                    if let Some(item) = items.get(i) {
+                        let stamp = item.stamp.clone();
+                        let quando = item
+                            .date
+                            .map(|d| d.format("%d/%m/%Y %H:%M").to_string())
+                            .unwrap_or_else(|| stamp.clone());
+                        botoes = botoes.child(self.botao(
+                            cx,
+                            "backups-restore".into(),
+                            tr.tr("backups.restore"),
+                            true,
+                            restaurando,
+                            move |this, _, cx| {
+                                let tr2 = this.tr();
+                                this.dialogo = Dialogo::Confirmar(ConfirmDialog {
+                                    titulo: tr2.tr("backups.restore_title"),
+                                    corpo: tr2.t("confirm.restore_body", &[("when", &quando)]),
+                                    rotulo: tr2.tr("dialog.yes"),
+                                    acao: ConfirmAction::RestaurarBackup {
+                                        game_id: game_id.clone(),
+                                        stamp: stamp.clone(),
+                                    },
+                                });
+                                cx.notify();
+                            },
+                        ));
+                    }
+                }
+                filhos.push(botoes.into_any_element());
+                Some(self.dialogo_envolucro(tr.t("backups.title", &[("name", &nome)]), filhos))
+            }
+            Dialogo::Escolher => Some(self.render_escolher(cx)),
+            Dialogo::Atualizacao => Some(self.render_atualizacao(cx)),
+        }
+    }
+
+    fn render_escolher(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let tr = self.tr();
+        let p = self.paleta();
+        let mut filhos: Vec<AnyElement> = Vec::new();
+        filhos.push(self.campo_texto(
+            cx,
+            Campo::Busca,
+            tr.tr("choose.search"),
+            tr.tr("choose.search"),
+        ));
+        let estado = self.catalogo.lock().unwrap();
+        match &*estado {
+            CatalogState::Idle | CatalogState::Loading => {
+                filhos.push(self.texto(tr.tr("choose.loading"), 13.0, p.suave));
+            }
+            CatalogState::Loaded(loaded) => {
+                let fonte = match loaded.source {
+                    recompa::Source::Network => tr.tr("choose.source_network"),
+                    recompa::Source::Cache => tr.tr("choose.source_cache"),
+                    recompa::Source::Embedded => tr.tr("choose.source_embedded"),
+                };
+                filhos.push(self.texto(fonte, 12.0, p.suave));
+                let busca = self.busca.trim().to_lowercase();
+                let filtrados: Vec<&recompa::Port> = loaded
+                    .ports
+                    .iter()
+                    .filter(|port| busca.is_empty() || port.search_text.contains(&busca))
+                    .collect();
+                filhos.push(self.texto(
+                    tr.t("choose.count", &[("count", &filtrados.len().to_string())]),
+                    12.0,
+                    p.suave,
+                ));
+                if filtrados.is_empty() {
+                    filhos.push(self.texto(
+                        if busca.is_empty() {
+                            tr.tr("choose.empty")
+                        } else {
+                            tr.tr("choose.no_match")
+                        },
+                        13.0,
+                        p.suave,
+                    ));
+                }
+                let existentes: Vec<String> = self
+                    .svc
+                    .game_entries()
+                    .iter()
+                    .map(|e| e.game_id().to_string())
+                    .collect();
+                let mut lista = div().flex().flex_col().gap(px(6.0));
+                for port in filtrados.iter().take(self.catalogo_mostrados) {
+                    let port = (*port).clone();
+                    let ja = port
+                        .local_game_id
+                        .as_ref()
+                        .map(|id| existentes.contains(id))
+                        .unwrap_or(false);
+                    let selo = if port.verified {
+                        tr.tr("recomps.verified")
+                    } else {
+                        tr.tr("recomps.pending")
+                    };
+                    let rotulo = format!("{} - {} - {}", port.name, port.game, selo);
+                    let port_acao = port.clone();
+                    lista = lista.child(
+                        div()
+                            .flex()
+                            .gap(px(8.0))
+                            .items_center()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .whitespace_normal()
+                                    .text_size(px(13.0))
+                                    .text_color(rgb(p.texto))
+                                    .child(SharedString::from(rotulo)),
+                            )
+                            .child(self.botao_pequeno(
+                                cx,
+                                SharedString::from(format!("choose-{}", port.id)),
+                                if ja {
+                                    tr.tr("choose.already_added")
+                                } else {
+                                    tr.tr("choose.use_game")
+                                },
+                                false,
+                                move |this, _, cx| {
+                                    if port_acao.verified {
+                                        this.dialogo = Dialogo::Jogo(GameDialog::from_port(
+                                            &port_acao, &this.svc,
+                                        ));
+                                    } else {
+                                        let tr2 = this.tr();
+                                        this.dialogo = Dialogo::Confirmar(ConfirmDialog {
+                                            titulo: tr2.tr("choose.unverified_title"),
+                                            corpo: tr2.t(
+                                                "choose.unverified_body",
+                                                &[("name", &port_acao.name)],
+                                            ),
+                                            rotulo: tr2.tr("choose.unverified_confirm"),
+                                            acao: ConfirmAction::AdicionarNaoVerificado {
+                                                port: port_acao.clone(),
+                                            },
+                                        });
+                                    }
+                                    cx.notify();
+                                },
+                            ))
+                            .into_any_element(),
+                    );
+                }
+                filhos.push(lista.into_any_element());
+                if filtrados.len() > self.catalogo_mostrados {
+                    let restantes = filtrados.len() - self.catalogo_mostrados;
+                    filhos.push(
+                        div()
+                            .flex()
+                            .child(self.botao_pequeno(
+                                cx,
+                                "choose-more".into(),
+                                tr.t("choose.show_more", &[("remaining", &restantes.to_string())]),
+                                false,
+                                |this, _, cx| {
+                                    this.catalogo_mostrados += CATALOG_PAGE;
+                                    cx.notify();
+                                },
+                            ))
+                            .into_any_element(),
+                    );
+                }
+            }
+        }
+        drop(estado);
+        filhos.push(
+            div()
+                .flex()
+                .gap(px(8.0))
+                .justify_end()
+                .child(self.botao_pequeno(
+                    cx,
+                    "choose-refresh".into(),
+                    tr.tr("choose.refresh"),
+                    false,
+                    |this, _, cx| {
+                        this.garantir_catalogo(true);
+                        cx.notify();
+                    },
+                ))
+                .child(self.botao(
+                    cx,
+                    "choose-close".into(),
+                    tr.tr("dialog.close"),
+                    false,
+                    false,
+                    |this, _, cx| {
+                        this.dialogo = Dialogo::Nenhum;
+                        this.campo_ativo = None;
+                        cx.notify();
+                    },
+                ))
+                .into_any_element(),
+        );
+        self.dialogo_envolucro(tr.tr("choose.title"), filhos)
+    }
+
+    fn render_atualizacao(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let tr = self.tr();
+        let p = self.paleta();
+        let mut filhos: Vec<AnyElement> = Vec::new();
+        let download = self.download_state.lock().unwrap();
+        let baixando = matches!(*download, DownloadState::Downloading { .. });
+        match &*download {
+            DownloadState::Downloading { done, total } => {
+                let fracao = match total {
+                    Some(total) if *total > 0 => *done as f32 / *total as f32,
+                    _ => 0.5,
+                };
+                let percentual = (fracao * 100.0).round() as u64;
+                filhos.push(self.texto(
+                    tr.t(
+                        "update.progress",
+                        &[
+                            ("percent", &percentual.to_string()),
+                            ("done", &fmt_size(*done)),
+                            (
+                                "total",
+                                &total.map(fmt_size).unwrap_or_else(|| "?".to_string()),
+                            ),
+                        ],
+                    ),
+                    13.0,
+                    p.texto,
+                ));
+                filhos.push(self.barra_progresso(777, fracao));
+            }
+            DownloadState::Done(path) => {
+                let path = path.clone();
+                filhos.push(self.texto(
+                    tr.t("update.downloaded", &[("path", &path.to_string_lossy())]),
+                    13.0,
+                    p.ok,
+                ));
+                filhos.push(
+                    div()
+                        .flex()
+                        .gap(px(8.0))
+                        .child(self.botao(
+                            cx,
+                            "update-open-installer".into(),
+                            tr.tr("update.installer_open"),
+                            true,
+                            false,
+                            move |this, _, cx| {
+                                let tr2 = this.tr();
+                                if updater::launch_installer(&path) {
+                                    this.flash(tr2.tr("update.installer_open"));
+                                } else {
+                                    this.flash(tr2.t(
+                                        "update.open_failed",
+                                        &[("path", &path.to_string_lossy())],
+                                    ));
+                                }
+                                cx.notify();
+                            },
+                        ))
+                        .into_any_element(),
+                );
+            }
+            DownloadState::Failed(erro) => {
+                filhos.push(self.texto(
+                    tr.t("update.failed", &[("error", erro)]),
+                    13.0,
+                    p.vermelho,
+                ));
+            }
+            DownloadState::Idle => {}
+        }
+        drop(download);
+        let estado = self.update_state.lock().unwrap();
+        match &*estado {
+            UpdateState::Idle | UpdateState::Checking => {
+                filhos.push(self.texto(tr.tr("update.checking"), 13.0, p.suave));
+            }
+            UpdateState::UpToDate => {
+                filhos.push(self.texto(
+                    tr.t("update.up_to_date", &[("version", recomp_sync::VERSION)]),
+                    13.0,
+                    p.ok,
+                ));
+            }
+            UpdateState::Failed(erro) => {
+                filhos.push(self.texto(
+                    tr.t("update.failed", &[("error", erro)]),
+                    13.0,
+                    p.vermelho,
+                ));
+                filhos.push(
+                    div()
+                        .flex()
+                        .child(self.botao(
+                            cx,
+                            "update-retry-check".into(),
+                            tr.tr("update.retry"),
+                            true,
+                            false,
+                            |this, _, cx| {
+                                this.start_update_check(true);
+                                cx.notify();
+                            },
+                        ))
+                        .into_any_element(),
+                );
+            }
+            UpdateState::Available(info) => {
+                let info = info.clone();
+                filhos.push(self.texto_forte(
+                    tr.t("update.available", &[("version", &info.version)]),
+                    15.0,
+                    p.aviso,
+                ));
+                if !info.notes.trim().is_empty() {
+                    filhos.push(self.texto(tr.tr("update.notes"), 12.0, p.suave));
+                    let notas: String = info.notes.chars().take(900).collect();
+                    filhos.push(self.texto(notas, 12.0, p.suave));
+                }
+                if !baixando {
+                    let info_download = info.clone();
+                    filhos.push(
+                        div()
+                            .flex()
+                            .gap(px(8.0))
+                            .flex_wrap()
+                            .child(self.botao(
+                                cx,
+                                "update-download".into(),
+                                tr.tr("update.download_install"),
+                                true,
+                                false,
+                                move |this, _, cx| {
+                                    this.start_download(info_download.clone());
+                                    cx.notify();
+                                },
+                            ))
+                            .child(self.botao(
+                                cx,
+                                "update-later".into(),
+                                tr.tr("update.later"),
+                                false,
+                                false,
+                                |this, _, cx| {
+                                    this.dialogo = Dialogo::Nenhum;
+                                    cx.notify();
+                                },
+                            ))
+                            .into_any_element(),
+                    );
+                }
+            }
+        }
+        drop(estado);
+        filhos.push(
+            div()
+                .flex()
+                .justify_end()
+                .child(self.botao(
+                    cx,
+                    "update-close".into(),
+                    tr.tr("dialog.close"),
+                    false,
+                    false,
+                    |this, _, cx| {
+                        this.dialogo = Dialogo::Nenhum;
+                        cx.notify();
+                    },
+                ))
+                .into_any_element(),
+        );
+        self.dialogo_envolucro(tr.tr("update.title"), filhos)
+    }
+}
+
+impl UiApp {
+    /// Seletor Claro, Escuro e OLED da prévia, usado no
+    /// cabeçalho do início e nos Ajustes.
+    fn seletor_tema(&self, cx: &mut Context<Self>) -> AnyElement {
+        let tr = self.tr();
+        let mut linha = div().flex().gap(px(6.0)).flex_wrap();
+        for tema in [Tema::Claro, Tema::Escuro, Tema::Oled] {
+            linha = linha.child(self.botao_selecao(
+                cx,
+                SharedString::from(format!("tema-{}", tema.nome())),
+                tr.tr(tema.chave()),
+                self.tema == tema,
+                move |this, _, cx| {
+                    this.tema = tema;
+                    gravar_tema(tema);
+                    this.svc.set_theme(tema.config());
+                    cx.notify();
+                },
+            ));
+        }
+        linha.into_any_element()
+    }
+
+    /// Cabeçalho do início, idêntico à prévia: logo quadrada
+    /// arredondada em gradiente verde-azulado com R branco,
+    /// título, subtítulo, pílula PC conectado e os três temas.
+    fn cabecalho(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let tr = self.tr();
+        let p = self.paleta();
+        div()
+            .w_full()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(16.0))
+            .flex_wrap()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(14.0))
+                    .min_w_0()
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(px(54.0))
+                            .h(px(54.0))
+                            .rounded(px(15.0))
+                            .bg(degrade(135.0, p.acento, p.acento2))
+                            .shadow_md()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_size(px(28.0))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(rgb(0xffffff))
+                            .child("R"),
+                    )
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.0))
+                            .child(self.texto_forte("Recomp Save Sync", 24.0, p.texto))
+                            .child(self.texto(tr.tr("app.subtitle_home"), 13.0, p.suave))
+                            .into_any_element(),
+                    )
+                    .into_any_element(),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_end()
+                    .gap(px(8.0))
+                    .child(
+                        div()
+                            .flex_none()
+                            .rounded_full()
+                            .px(px(12.0))
+                            .py(px(5.0))
+                            .bg(rgb(p.pilula_bg))
+                            .text_size(px(12.0))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(rgb(p.pilula_fg))
+                            .child(SharedString::from(tr.tr("conn.pc_connected"))),
+                    )
+                    .child(self.seletor_tema(cx))
+                    .into_any_element(),
+            )
+            .into_any_element()
+    }
+
+    /// Menu lateral da prévia: Início, Meus jogos, Escolher
+    /// jogo, Registro e Ajustes, ativa no fundo da pílula, e a
+    /// nota da rede local no fim.
+    fn menu_lateral(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let tr = self.tr();
+        let p = self.paleta();
+        let item = |id: &'static str, rotulo: String, ativa: bool| {
+            div()
+                .id(id)
+                .w_full()
+                .h(px(44.0))
+                .rounded(px(12.0))
+                .px(px(14.0))
+                .flex()
+                .items_center()
+                .text_size(px(14.0))
+                .font_weight(if ativa {
+                    FontWeight::BOLD
+                } else {
+                    FontWeight::NORMAL
+                })
+                .bg(rgb(if ativa { p.pilula_bg } else { p.lateral }))
+                .text_color(rgb(if ativa { p.pilula_fg } else { p.texto }))
+                .relative()
+                .hover(move |s| s.bg(rgb(p.cartao2)).shadow_md())
+                .active(|s| s.opacity(0.85))
+                .cursor_pointer()
+                .child(SharedString::from(rotulo))
+        };
+        let mut menu = div()
+            .flex_none()
+            .w(px(232.0))
+            .h_full()
+            .bg(rgb(p.lateral))
+            .border_r_1()
+            .border_color(rgb(p.borda))
+            .p(px(18.0))
+            .flex()
+            .flex_col()
+            .gap(px(6.0));
+        for aba in [Aba::Inicio, Aba::MeusJogos] {
+            let ativa = self.aba == aba;
+            menu = menu.child(
+                item(
+                    match aba {
+                        Aba::Inicio => "menu-inicio",
+                        _ => "menu-meus-jogos",
+                    },
+                    tr.tr(aba.chave()),
+                    ativa,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.ir_para(aba);
+                    cx.notify();
+                })),
+            );
+        }
+        menu = menu.child(
+            item("menu-escolher", tr.tr("nav.choose_game"), false).on_click(cx.listener(
+                |this, _, _, cx| {
+                    this.garantir_catalogo(false);
+                    this.dialogo = Dialogo::Escolher;
+                    cx.notify();
+                },
+            )),
+        );
+        for aba in [Aba::Registro, Aba::Ajustes] {
+            let ativa = self.aba == aba;
+            menu = menu.child(
+                item(
+                    match aba {
+                        Aba::Registro => "menu-registro",
+                        _ => "menu-ajustes",
+                    },
+                    tr.tr(aba.chave()),
+                    ativa,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.ir_para(aba);
+                    cx.notify();
+                })),
+            );
+        }
+        menu.child(div().flex_1())
+            .child(self.texto(tr.tr("home.note"), 12.0, p.suave))
+            .child(self.texto(format!("v{}", recomp_sync::VERSION), 12.0, p.suave))
+            .into_any_element()
+    }
+}
+
+impl Render for UiApp {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = self.paleta();
+        let menu = self.menu_lateral(cx);
+        let cabecalho: Option<AnyElement> = if self.aba == Aba::Inicio {
+            Some(self.cabecalho(cx))
+        } else {
+            None
+        };
+        let conteudo_tela: Vec<AnyElement> = match self.aba {
+            Aba::Inicio => self.tela_inicio(cx),
+            Aba::MeusJogos => self.tela_meus_jogos(cx),
+            Aba::Registro => self.tela_registro(cx),
+            Aba::Ajustes => self.tela_ajustes(cx),
+        };
+        let dialogo = self.render_dialogo(cx);
+        let flash: Option<AnyElement> = self.flash.as_ref().map(|(texto, _)| {
+            div()
+                .absolute()
+                .left(px(260.0))
+                .right(px(28.0))
+                .bottom(px(18.0))
+                .rounded(px(14.0))
+                .border_1()
+                .border_color(rgb(p.borda))
+                .bg(rgb(p.cartao))
+                .shadow_xl()
+                .px(px(16.0))
+                .py(px(11.0))
+                .text_size(px(13.0))
+                .font_weight(FontWeight::BOLD)
+                .text_color(rgb(p.texto))
+                .child(SharedString::from(texto.clone()))
+                .with_animation(
+                    "flash-entrada",
+                    Animation::new(Duration::from_millis(300)).with_easing(ease_out_quint()),
+                    |el, delta| el.opacity(0.2 + 0.8 * delta),
+                )
+                .into_any_element()
+        });
+        let mut conteudo = div().w_full().min_w_0().flex().flex_col().gap(px(18.0));
+        if let Some(cabecalho) = cabecalho {
+            conteudo = conteudo.child(cabecalho);
+        }
+        for filho in conteudo_tela {
+            conteudo = conteudo.child(filho);
+        }
+        div()
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(|this, evento, window, cx| this.tecla(evento, window, cx)))
+            .relative()
+            .flex()
+            .size_full()
+            .overflow_hidden()
+            .bg(rgb(p.fundo))
+            .font_family("Segoe UI")
+            .child(menu)
+            .child(
+                div()
+                    .id("conteudo-rolagem")
+                    .relative()
+                    .min_w_0()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_x_hidden()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
+                    .p(px(28.0))
+                    .child(conteudo),
+            )
+            .when_some(dialogo, |el, dialogo| el.child(dialogo))
+            .when_some(flash, |el, flash| el.child(flash))
+    }
+}
+
+impl EntityInputHandler for UiApp {
+    fn text_for_range(
+        &mut self,
+        range: Range<usize>,
+        _adjusted_range: &mut Option<Range<usize>>,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<String> {
+        let campo = self.campo_ativo?;
+        let atual = self.valor_campo(campo).to_string();
+        let inicio = utf16_para_chars(&atual, range.start);
+        let fim = utf16_para_chars(&atual, range.end);
+        Some(atual.chars().skip(inicio).take(fim - inicio).collect())
+    }
+
+    fn selected_text_range(
+        &mut self,
+        _ignore_disabled_input: bool,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<UTF16Selection> {
+        let campo = self.campo_ativo?;
+        let pos = chars_para_utf16(self.valor_campo(campo), self.cursor);
+        Some(UTF16Selection {
+            range: pos..pos,
+            reversed: false,
+        })
+    }
+
+    fn marked_text_range(
+        &self,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<Range<usize>> {
+        let campo = self.campo_ativo?;
+        let (inicio, fim) = self.marcado?;
+        let atual = self.valor_campo(campo);
+        Some(chars_para_utf16(atual, inicio)..chars_para_utf16(atual, fim))
+    }
+
+    fn unmark_text(&mut self, _window: &mut Window, _cx: &mut Context<Self>) {
+        self.marcado = None;
+    }
+
+    fn replace_text_in_range(
+        &mut self,
+        range: Option<Range<usize>>,
+        text: &str,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.substituir_no_campo(range, text, false);
+        cx.notify();
+    }
+
+    fn replace_and_mark_text_in_range(
+        &mut self,
+        range: Option<Range<usize>>,
+        new_text: &str,
+        _new_selected_range: Option<Range<usize>>,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.substituir_no_campo(range, new_text, true);
+        cx.notify();
+    }
+
+    fn bounds_for_range(
+        &mut self,
+        _range_utf16: Range<usize>,
+        element_bounds: Bounds<Pixels>,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<Bounds<Pixels>> {
+        Some(element_bounds)
+    }
+
+    fn character_index_for_point(
+        &mut self,
+        _point: Point<Pixels>,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<usize> {
+        None
+    }
+}
+
+/// Abre a janela GPUI fixa e roda até sair de verdade. Fechar no
+/// X esconde para a bandeja quando há ícone; sem ícone, fechar
+/// fecha, para nunca prender a janela sem volta.
 pub fn run_gui(
     svc: Arc<Service>,
     demo: bool,
     start_hidden: bool,
-    show_rx: mpsc::Receiver<()>,
-) -> Result<(), eframe::Error> {
-    let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1120.0, 720.0])
-            .with_visible(!start_hidden)
-            .with_title(WINDOW_TITLE),
-        ..Default::default()
-    };
-    eframe::run_native(
-        "Recomp Save Sync 2.0",
-        options,
-        Box::new(move |cc| {
-            let tr = Translator::new(Some(&svc.config_snapshot().language));
-            let ctx = cc.egui_ctx.clone();
-            let quit_requested = Arc::new(AtomicBool::new(false));
-            let visible = Arc::new(AtomicBool::new(!start_hidden));
-            // Arranque escondido (2.0.2): o eframe mostra a janela à
-            // força depois do primeiro quadro — a vigia esconde-a de
-            // novo mal ela aparece, sem piscar.
-            if start_hidden {
-                crate::ui_tray::spawn_hide_watchdog(
-                    Arc::clone(&visible),
-                    Arc::clone(&quit_requested),
-                );
+    show_rx: Receiver<()>,
+) -> Result<(), String> {
+    // Sem DirectComposition, antes de criar a aplicação: com ele
+    // a janela escondida deixava moldura transparente fantasma.
+    std::env::set_var("GPUI_DISABLE_DIRECT_COMPOSITION", "1");
+    ui_tray::registrar_aumid();
+    ui_tray::definir_fechar_para_bandeja(true);
+    Application::new().run(move |cx: &mut App| {
+        cx.on_window_closed(|cx| {
+            if cx.windows().is_empty() {
+                cx.quit();
             }
-            let tray = Tray::build(
-                &tr,
-                ctx,
-                Arc::clone(&svc),
-                Arc::clone(&quit_requested),
-                Arc::clone(&visible),
-                show_rx,
-            );
-            Ok(Box::new(UiApp::new(
-                svc,
-                demo,
-                tray,
-                quit_requested,
-                visible,
-                start_hidden,
-            )))
-        }),
-    )
+        })
+        .detach();
+        let bounds = Bounds::centered(
+            None,
+            size(px(ui_tray::LARGURA_JANELA), px(ui_tray::ALTURA_JANELA)),
+            cx,
+        );
+        let janela = cx.open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                titlebar: Some(TitlebarOptions {
+                    title: Some(ui_tray::TITULO_JANELA.into()),
+                    ..Default::default()
+                }),
+                focus: !start_hidden,
+                show: !start_hidden,
+                is_resizable: false,
+                is_minimizable: true,
+                window_min_size: Some(size(
+                    px(ui_tray::LARGURA_JANELA),
+                    px(ui_tray::ALTURA_JANELA),
+                )),
+                ..Default::default()
+            },
+            |window, cx| {
+                guardar_hwnd(window);
+                let entidade = cx.new(|cx| UiApp::new(cx, svc, demo, start_hidden, show_rx));
+                let quit = Arc::clone(&entidade.read(cx).quit_requested);
+                window.on_window_should_close(cx, move |_window, _cx| {
+                    if quit.load(std::sync::atomic::Ordering::SeqCst)
+                        || !ui_tray::fechar_para_bandeja_ativo()
+                    {
+                        return true;
+                    }
+                    ui_tray::esconder_para_bandeja();
+                    false
+                });
+                entidade.update(cx, |app, _cx| {
+                    app.focus.focus(window);
+                });
+                entidade
+            },
+        );
+        if let Ok(handle) = janela {
+            let _ = handle.update(cx, |app, window, cx| {
+                app.pulso(window, cx);
+            });
+            cx.spawn(async move |cx| loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(50))
+                    .await;
+                if handle
+                    .update(cx, |app, window, cx| app.pulso(window, cx))
+                    .is_err()
+                {
+                    break;
+                }
+            })
+            .detach();
+        }
+        if !start_hidden {
+            cx.activate(true);
+        }
+    });
+    Ok(())
+}
+
+fn guardar_hwnd(window: &Window) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    if let Ok(handle) = <Window as HasWindowHandle>::window_handle(window) {
+        if let RawWindowHandle::Win32(win) = handle.as_raw() {
+            ui_tray::guardar_hwnd(win.hwnd.get());
+        }
+    }
 }
