@@ -233,6 +233,7 @@ mod win {
         pub fn GetSystemMetrics(index: i32) -> i32;
         pub fn GetClassNameW(hwnd: isize, nome: *mut u16, max: i32) -> i32;
         pub fn GetDpiForWindow(hwnd: isize) -> u32;
+        pub fn RedrawWindow(hwnd: isize, rect: *const Rect, regiao: isize, flags: u32) -> i32;
     }
     #[link(name = "kernel32")]
     extern "system" {
@@ -278,6 +279,11 @@ const DWMNCRP_DISABLED: i32 = 1;
 const DWMNCRP_ENABLED: i32 = 2;
 const SM_CXSCREEN: i32 = 0;
 const SM_CYSCREEN: i32 = 1;
+const RDW_INVALIDATE: u32 = 0x0001;
+const RDW_UPDATENOW: u32 = 0x0100;
+const RDW_ALLCHILDREN: u32 = 0x0080;
+static VIGIA_PERMANENTE: AtomicBool = AtomicBool::new(false);
+static MOSTRADA_EM: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 pub fn hwnd_principal() -> isize {
     let guardado = hwnd_guardado();
@@ -492,6 +498,7 @@ pub fn esconder_para_bandeja() {
 /// nasceu escondida fora da tela e traz para a frente.
 pub fn mostrar_janela(escala: f32) {
     VISIBILIDADE_DESEJADA.store(true, Ordering::SeqCst);
+    MOSTRADA_EM.store(agora_ms(), Ordering::SeqCst);
     let hwnd = hwnd_principal();
     if hwnd == 0 {
         return;
@@ -521,6 +528,15 @@ pub fn mostrar_janela(escala: f32) {
     }
     unsafe {
         win::SetForegroundWindow(hwnd);
+        // Mostrar por ShowWindow não garante quadro novo do
+        // GPUI: sem redesenho a janela volta como moldura
+        // transparente sem conteúdo. Invalida e atualiza já.
+        win::RedrawWindow(
+            hwnd,
+            std::ptr::null(),
+            0,
+            RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN,
+        );
     }
 }
 
@@ -630,6 +646,58 @@ pub fn vigia_visibilidade(escala: f32) {
     if !visibilidade_desejada() || agora_ms() <= AUXILIARES_ATE.load(Ordering::SeqCst) {
         esconder_auxiliares();
     }
+}
+
+/// Janela mostrada há menos de 2 segundos: o pulso força
+/// quadro novo nesse período para o conteúdo pintar inteiro.
+pub fn mostrada_recentemente() -> bool {
+    let em = MOSTRADA_EM.load(Ordering::SeqCst);
+    em != 0 && agora_ms().saturating_sub(em) < 2_000
+}
+
+/// Visibilidade desejada definida antes de criar a aplicação,
+/// como no Perin. Antes ela nascia verdadeira mesmo no início
+/// escondido e só virava falsa dentro da interface, janela de
+/// corrida em que a vigia podia mostrar o que devia esconder.
+pub fn definir_visibilidade_inicial(visivel: bool) {
+    VISIBILIDADE_DESEJADA.store(visivel, Ordering::SeqCst);
+    if !visivel {
+        ESCONDIDA_DESDE.store(agora_ms(), Ordering::SeqCst);
+    }
+}
+
+/// Vigia permanente em thread própria, fora do pulso da
+/// interface. Causa da moldura transparente provada na tela em
+/// 24/12: a janela principal inteira, 1122 por 752, visível sem
+/// pintar conteúdo. A vigia antiga só rodava no pulso do GPUI;
+/// com a janela escondida o GPUI pode parar de pulsar, e uma
+/// ressurreição do sistema ficava na tela sem ninguém reesconder
+/// nem redesenhar. Esta thread impõe a visibilidade desejada a
+/// cada 50 ms, escondendo ressurreição e varrendo auxiliares,
+/// sem depender de quadro da interface.
+pub fn iniciar_vigia_permanente() {
+    if VIGIA_PERMANENTE.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    std::thread::Builder::new()
+        .name("recomp-vigia-janela".to_string())
+        .spawn(|| loop {
+            let hwnd = hwnd_principal();
+            if hwnd != 0 && !visibilidade_desejada() {
+                let metricas = metricas_tela(hwnd);
+                let anteriores = METRICAS_TELA.swap(metricas, Ordering::SeqCst);
+                let mudaram = anteriores != 0 && anteriores != metricas;
+                let (visivel, minimizada) =
+                    unsafe { (win::IsWindowVisible(hwnd) != 0, win::IsIconic(hwnd) != 0) };
+                if visivel || minimizada || mudaram {
+                    esconder_para_bandeja();
+                } else {
+                    esconder_auxiliares();
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        })
+        .ok();
 }
 
 /// Arranque escondido: thread curta reescondendo se o GPUI

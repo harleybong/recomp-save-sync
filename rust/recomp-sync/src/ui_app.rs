@@ -1055,7 +1055,11 @@ impl UiApp {
         }
         ui_tray::vigia_visibilidade(escala);
         ui_tray::corrigir_area_cliente(escala);
-        if mudou {
+        if mudou || ui_tray::mostrada_recentemente() {
+            // Quadro novo garantido ao mostrar: sem isto a
+            // janela restaurada da bandeja pode ficar como
+            // moldura transparente sem pintar o conteúdo.
+            window.refresh();
             cx.notify();
         }
     }
@@ -4410,6 +4414,8 @@ pub fn run_gui(
     // Sem DirectComposition, antes de criar a aplicação: com ele
     // a janela escondida deixava moldura transparente fantasma.
     std::env::set_var("GPUI_DISABLE_DIRECT_COMPOSITION", "1");
+    ui_tray::definir_visibilidade_inicial(!start_hidden);
+    ui_tray::iniciar_vigia_permanente();
     ui_tray::registrar_aumid();
     ui_tray::definir_fechar_para_bandeja(true);
     Application::new().run(move |cx: &mut App| {

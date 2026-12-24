@@ -11,8 +11,8 @@ android {
         applicationId = "com.recompsavesync"
         minSdk = 26
         targetSdk = 34
-        versionCode = 33
-        versionName = "3.0.4"
+        versionCode = 34
+        versionName = "3.0.5"
         // Otimizacao 26: so os tres idiomas do app no pacote.
         resourceConfigurations += listOf("pt", "en", "es")
     }
