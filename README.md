@@ -75,6 +75,10 @@ Em todo sync: backup com data e hora antes de sobrescrever, comparação por SHA
 
 [**Baixar a versão mais recente**](https://github.com/harleybong/recomp-save-sync/releases/latest) — APK para Android e instalador para Windows. O app avisa quando sai uma atualização nova e atualiza sem perder seus dados.
 
+## Novidades na 3.0.3
+
+- Correção de janela transparente fantasma no PC: janelas auxiliares do app agora são escondidas pelo padrão completo, com o app aberto e na bandeja, e a área de trabalho fica limpa ao fechar, minimizar e trocar de tela.
+
 ## Novidades na 3.0.2
 
 - Todo painel que abre sobre a tela, como Escolher jogo, agora tem um X visível no canto para fechar, no PC e no celular.

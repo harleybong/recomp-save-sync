@@ -29,6 +29,8 @@ static FECHAR_PARA_BANDEJA: AtomicBool = AtomicBool::new(true);
 static BANDEJA_CRIADA: AtomicBool = AtomicBool::new(false);
 static BANDEJA_FALHOU: AtomicBool = AtomicBool::new(false);
 static ESCONDIDA_DESDE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static AUXILIARES_ATE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static METRICAS_TELA: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayAction {
@@ -179,8 +181,12 @@ pub fn visibilidade_desejada() -> bool {
 }
 
 pub fn guardar_hwnd(hwnd: isize) {
-    if hwnd != 0 {
-        JANELA_HWND.store(hwnd, Ordering::SeqCst);
+    if hwnd != 0 && JANELA_HWND.swap(hwnd, Ordering::SeqCst) == 0 {
+        // Varredura de auxiliares nos primeiros segundos com a
+        // janela visível, como no Perin: a janela auxiliar do
+        // GPUI nasce junto e deixava moldura transparente sobre
+        // a área de trabalho mesmo com o app aberto.
+        AUXILIARES_ATE.store(agora_ms() + 10_000, Ordering::SeqCst);
     }
 }
 
@@ -225,6 +231,8 @@ mod win {
         pub fn EnumWindows(callback: extern "system" fn(isize, isize) -> i32, param: isize) -> i32;
         pub fn GetWindowThreadProcessId(hwnd: isize, pid: *mut u32) -> u32;
         pub fn GetSystemMetrics(index: i32) -> i32;
+        pub fn GetClassNameW(hwnd: isize, nome: *mut u16, max: i32) -> i32;
+        pub fn GetDpiForWindow(hwnd: isize) -> u32;
     }
     #[link(name = "kernel32")]
     extern "system" {
@@ -263,6 +271,8 @@ const SWP_NOMOVE: u32 = 0x0002;
 const SWP_NOZORDER: u32 = 0x0004;
 const SWP_NOACTIVATE: u32 = 0x0010;
 const SWP_FRAMECHANGED: u32 = 0x0020;
+const SWP_NOSIZE: u32 = 0x0001;
+const SWP_HIDEWINDOW: u32 = 0x0080;
 const DWMWA_NCRENDERING_POLICY: u32 = 2;
 const DWMNCRP_DISABLED: i32 = 1;
 const DWMNCRP_ENABLED: i32 = 2;
@@ -342,12 +352,20 @@ pub fn janela_fora_da_tela(pos: (i32, i32), tamanho: (i32, i32), tela: (i32, i32
     pos.0 + tamanho.0 <= 0 || pos.1 + tamanho.1 <= 0 || pos.0 >= tela.0 || pos.1 >= tela.1
 }
 
-/// Janela auxiliar que pode ficar visível: diálogo do sistema e
-/// popup de menu da bandeja têm tamanhos próprios; a janela dona
-/// do ícone é pequena. O resto do processo é auxiliar do GPUI e
-/// se esconde. Função pura, testável.
-pub fn auxiliar_permitido(largura: i32, altura: i32) -> bool {
-    (largura <= 64 && altura <= 64) || (largura <= 420 && altura <= 640 && largura >= 120)
+/// Janela auxiliar que pode ficar visível, por classe como no
+/// Perin corrigido: diálogo do sistema nunca se esconde, popup
+/// de menu e dona do ícone só em tamanho próprio. Qualquer
+/// outra classe do processo é auxiliar do GPUI e se esconde,
+/// seja qual for o tamanho. A regra antiga por tamanho deixava
+/// passar auxiliar de até 420 por 640, moldura transparente
+/// incluída. Função pura, testável.
+pub fn auxiliar_permitido(classe: &str, largura: i32, altura: i32) -> bool {
+    match classe {
+        "#32770" => true,
+        "#32768" => largura <= 512 && altura <= 512,
+        "tray_icon_app" => largura <= 128 && altura <= 128,
+        _ => false,
+    }
 }
 
 /// Ação da vigia para o estado atual. Função pura, testável.
@@ -358,8 +376,16 @@ pub enum AcaoJanela {
     Mostrar,
 }
 
-pub fn acao_janela(desejada_visivel: bool, visivel: bool, minimizada: bool) -> AcaoJanela {
-    if !desejada_visivel && visivel {
+pub fn acao_janela(
+    desejada_visivel: bool,
+    visivel: bool,
+    minimizada: bool,
+    metricas_mudaram: bool,
+) -> AcaoJanela {
+    if !desejada_visivel && (visivel || minimizada || metricas_mudaram) {
+        // Ressurreição, minimizada escondida ou tela que mudou
+        // com a janela na bandeja: refaz o esconder completo
+        // para o DWM redesenhar sem sombra nem moldura.
         AcaoJanela::Esconder
     } else if desejada_visivel && !visivel {
         // Minimizada visível é escolha do usuário: não restaurar.
@@ -407,6 +433,9 @@ fn definir_estilo_bandeja(hwnd: isize, escondida: bool) {
 /// Corrige a área cliente para o tamanho exato do layout na
 /// escala atual, medindo janela e cliente reais.
 pub fn corrigir_area_cliente(escala: f32) {
+    if !visibilidade_desejada() {
+        return;
+    }
     let hwnd = hwnd_principal();
     if hwnd == 0 {
         return;
@@ -445,6 +474,15 @@ pub fn esconder_para_bandeja() {
     definir_estilo_bandeja(hwnd, true);
     unsafe {
         win::ShowWindow(hwnd, SW_HIDE);
+        win::SetWindowPos(
+            hwnd,
+            0,
+            0,
+            0,
+            0,
+            0,
+            SWP_HIDEWINDOW | SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER,
+        );
     }
     esconder_auxiliares();
 }
@@ -493,6 +531,15 @@ fn agora_ms() -> u64 {
         .unwrap_or(0)
 }
 
+fn classe_janela(hwnd: isize) -> String {
+    let mut buf = [0u16; 256];
+    let n = unsafe { win::GetClassNameW(hwnd, buf.as_mut_ptr(), buf.len() as i32) };
+    if n <= 0 {
+        return String::new();
+    }
+    String::from_utf16_lossy(&buf[..n as usize])
+}
+
 extern "system" fn enum_auxiliar(hwnd: isize, _param: isize) -> i32 {
     unsafe {
         let mut pid: u32 = 0;
@@ -500,15 +547,25 @@ extern "system" fn enum_auxiliar(hwnd: isize, _param: isize) -> i32 {
         if pid != win::GetCurrentProcessId() {
             return 1;
         }
-        if hwnd == hwnd_principal() {
+        if hwnd == hwnd_guardado() {
             return 1;
         }
         if win::IsWindowVisible(hwnd) == 0 {
             return 1;
         }
         if let Some((_, _, l, a)) = rect_janela(hwnd) {
-            if !auxiliar_permitido(l, a) {
+            if l > 0 && a > 0 && !auxiliar_permitido(&classe_janela(hwnd), l, a) {
+                definir_estilo_bandeja(hwnd, true);
                 win::ShowWindow(hwnd, SW_HIDE);
+                win::SetWindowPos(
+                    hwnd,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_HIDEWINDOW | SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER,
+                );
             }
         }
         1
@@ -516,10 +573,23 @@ extern "system" fn enum_auxiliar(hwnd: isize, _param: isize) -> i32 {
 }
 
 /// Esconde janelas auxiliares visíveis do processo, com as
-/// exceções de diálogo, menu e dona do ícone.
+/// exceções de diálogo, menu e dona do ícone. Sem o HWND da
+/// principal guardado não roda, senão esconderia o próprio app.
 pub fn esconder_auxiliares() {
+    if hwnd_guardado() == 0 {
+        return;
+    }
     unsafe {
         win::EnumWindows(enum_auxiliar, 0);
+    }
+}
+
+fn metricas_tela(hwnd: isize) -> i64 {
+    unsafe {
+        let l = win::GetSystemMetrics(SM_CXSCREEN) as i64;
+        let a = win::GetSystemMetrics(SM_CYSCREEN) as i64;
+        let dpi = win::GetDpiForWindow(hwnd) as i64;
+        (l << 42) | (a << 21) | dpi
     }
 }
 
@@ -532,9 +602,17 @@ pub fn vigia_visibilidade(escala: f32) {
     if hwnd == 0 {
         return;
     }
+    let metricas = metricas_tela(hwnd);
+    let anteriores = METRICAS_TELA.swap(metricas, Ordering::SeqCst);
+    let metricas_mudaram = anteriores != 0 && anteriores != metricas;
     let (visivel, minimizada) =
         unsafe { (win::IsWindowVisible(hwnd) != 0, win::IsIconic(hwnd) != 0) };
-    match acao_janela(visibilidade_desejada(), visivel, minimizada) {
+    match acao_janela(
+        visibilidade_desejada(),
+        visivel,
+        minimizada,
+        metricas_mudaram,
+    ) {
         AcaoJanela::Esconder => {
             // Minimizar vira bandeja quando fechar para bandeja
             // está ativo; ressurreição também volta a esconder.
@@ -549,7 +627,7 @@ pub fn vigia_visibilidade(escala: f32) {
             }
         }
     }
-    if !visibilidade_desejada() {
+    if !visibilidade_desejada() || agora_ms() <= AUXILIARES_ATE.load(Ordering::SeqCst) {
         esconder_auxiliares();
     }
 }
@@ -617,12 +695,17 @@ mod tests {
 
     #[test]
     fn auxiliar_e_acao() {
-        assert!(auxiliar_permitido(32, 32));
-        assert!(auxiliar_permitido(300, 400));
-        assert!(!auxiliar_permitido(1120, 720));
-        assert_eq!(acao_janela(false, true, false), AcaoJanela::Esconder);
-        assert_eq!(acao_janela(true, false, false), AcaoJanela::Mostrar);
-        assert_eq!(acao_janela(true, true, false), AcaoJanela::Nada);
-        assert_eq!(acao_janela(false, false, false), AcaoJanela::Nada);
+        assert!(auxiliar_permitido("#32770", 800, 600));
+        assert!(auxiliar_permitido("#32768", 300, 400));
+        assert!(!auxiliar_permitido("#32768", 800, 600));
+        assert!(auxiliar_permitido("tray_icon_app", 32, 32));
+        assert!(!auxiliar_permitido("tray_icon_app", 300, 400));
+        assert!(!auxiliar_permitido("GPUI Window", 300, 400));
+        assert!(!auxiliar_permitido("GPUI Window", 32, 32));
+        assert_eq!(acao_janela(false, true, false, false), AcaoJanela::Esconder);
+        assert_eq!(acao_janela(false, false, false, true), AcaoJanela::Esconder);
+        assert_eq!(acao_janela(true, false, false, false), AcaoJanela::Mostrar);
+        assert_eq!(acao_janela(true, true, false, false), AcaoJanela::Nada);
+        assert_eq!(acao_janela(false, false, false, false), AcaoJanela::Nada);
     }
 }
