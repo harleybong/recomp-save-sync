@@ -5094,7 +5094,7 @@ dependencies = [
 
 [[package]]
 name = "recomp-sync"
-version = "3.0.3"
+version = "3.0.4"
 dependencies = [
  "chrono",
  "getrandom 0.2.17",
@@ -5115,7 +5115,7 @@ dependencies = [
 
 [[package]]
 name = "recomp-sync-android"
-version = "3.0.3"
+version = "3.0.4"
 dependencies = [
  "jni",
  "recomp-sync",
