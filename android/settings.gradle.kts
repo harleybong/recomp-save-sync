@@ -15,3 +15,4 @@ dependencyResolutionManagement {
 rootProject.name = "wwhd-sync"
 include(":app")
 include(":diag")
+include(":baselineprofile")

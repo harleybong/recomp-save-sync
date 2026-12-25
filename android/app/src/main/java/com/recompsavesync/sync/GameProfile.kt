@@ -6,7 +6,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** Perfil de jogo — genérico desde o início (espelho de
- *  `windows/recomp_sync/profiles.py`).
+ *  `profiles.py` da versão antiga em Python).
  *
  *  O app NÃO é só para o Wind Waker: serve para qualquer jogo recompilado
  *  com versão de PC e de Android e save compatível entre as duas. O Wind

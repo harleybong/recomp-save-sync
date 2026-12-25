@@ -127,12 +127,19 @@ object AppNav {
             return
         }
         val rail = tablet
+        val glass = ThemeHelper.isGlass(activity)
         val bar = LinearLayout(activity).apply {
             orientation = if (rail) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             background = ContextCompat.getDrawable(activity, R.drawable.bottom_nav_background)
-            val pad = dp(activity, 6)
-            setPadding(pad, pad, pad, pad)
+            if (glass && !rail) {
+                // Capsula flutuante da previa: respiro 10 por 6.
+                setPadding(dp(activity, 10), dp(activity, 6),
+                    dp(activity, 10), dp(activity, 6))
+            } else {
+                val pad = dp(activity, 6)
+                setPadding(pad, pad, pad, pad)
+            }
             elevation = dp(activity, 6).toFloat()
         }
         for (dest in navItemsFor(state)) {
@@ -206,7 +213,9 @@ object AppNav {
         val icon = ImageView(activity).apply {
             setImageResource(iconRes)
             imageTintList = ColorStateList.valueOf(if (active) accent else muted)
-            layoutParams = LinearLayout.LayoutParams(dp(activity, 22), dp(activity, 22))
+            val iconDp = if (ThemeHelper.isGlass(activity)) 18 else 22
+            layoutParams = LinearLayout.LayoutParams(
+                dp(activity, iconDp), dp(activity, iconDp))
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         val label = TextView(activity).apply {

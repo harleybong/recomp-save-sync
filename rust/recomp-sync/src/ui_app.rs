@@ -11,9 +11,11 @@
 //! visível restaurando o estado real. A regra de sync não muda:
 //! quem decide é o `Service`, a interface só mostra e pede.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -26,6 +28,7 @@ use gpui::{
     FontWeight, Image, ImageFormat, KeyDownEvent, ObjectFit, Pixels, Point, ScrollHandle,
     SharedString, TitlebarOptions, UTF16Selection, Window, WindowBounds, WindowOptions,
 };
+use recomp_sync::config::Config;
 use recomp_sync::i18n::Translator;
 use recomp_sync::profiles::{self, GameProfile};
 use recomp_sync::service::{GameState, ResolvedEntry, Service};
@@ -54,10 +57,6 @@ enum Tema {
 #[derive(Debug, Clone, Copy)]
 struct Paleta {
     fundo: u32,
-    lateral: u32,
-    cartao: u32,
-    cartao2: u32,
-    borda: u32,
     borda_hover: u32,
     texto: u32,
     suave: u32,
@@ -73,17 +72,25 @@ struct Paleta {
     vermelho: u32,
     trilho: u32,
     campo: u32,
+    // Liquid Glass (aparencia vidro, ortogonal ao tema): fundo em
+    // degrade, cartoes e menu lateral translucidos em RGBA e raio
+    // maior, nos valores da previa aprovada. No modo normal os
+    // RGBA sao os mesmos solidos de sempre com alfa cheio.
+    vidro: bool,
+    fundo_de: u32,
+    fundo_para: u32,
+    cartao_rgba: u32,
+    cartao2_rgba: u32,
+    lateral_rgba: u32,
+    borda_rgba: u32,
+    raio_cartao: f32,
 }
 
 impl Tema {
-    fn paleta(self) -> Paleta {
-        match self {
+    fn paleta(self, vidro: bool) -> Paleta {
+        let mut p = match self {
             Tema::Claro => Paleta {
                 fundo: 0xf4f6f8,
-                lateral: 0xffffff,
-                cartao: 0xffffff,
-                cartao2: 0xeef3f5,
-                borda: 0xdde4ea,
                 borda_hover: 0xb9cbd4,
                 texto: 0x16232b,
                 suave: 0x5d6f7a,
@@ -99,13 +106,17 @@ impl Tema {
                 vermelho: 0xc0392b,
                 trilho: 0xdde4ea,
                 campo: 0xffffff,
+                vidro: false,
+                fundo_de: 0xf4f6f8,
+                fundo_para: 0xf4f6f8,
+                cartao_rgba: 0xffffffff,
+                cartao2_rgba: 0xeef3f5ff,
+                lateral_rgba: 0xffffffff,
+                borda_rgba: 0xdde4eaff,
+                raio_cartao: 16.0,
             },
             Tema::Escuro => Paleta {
                 fundo: 0x12181e,
-                lateral: 0x161f28,
-                cartao: 0x1b242e,
-                cartao2: 0x232f3a,
-                borda: 0x2a3642,
                 borda_hover: 0x3a4a58,
                 texto: 0xeef4f7,
                 suave: 0x9fb0bc,
@@ -121,13 +132,17 @@ impl Tema {
                 vermelho: 0xff7a7a,
                 trilho: 0x2a3642,
                 campo: 0x12181e,
+                vidro: false,
+                fundo_de: 0x12181e,
+                fundo_para: 0x12181e,
+                cartao_rgba: 0x1b242eff,
+                cartao2_rgba: 0x232f3aff,
+                lateral_rgba: 0x161f28ff,
+                borda_rgba: 0x2a3642ff,
+                raio_cartao: 16.0,
             },
             Tema::Oled => Paleta {
                 fundo: 0x000000,
-                lateral: 0x000000,
-                cartao: 0x0a0a0a,
-                cartao2: 0x141414,
-                borda: 0x262626,
                 borda_hover: 0x3d3d3d,
                 texto: 0xf5f5f5,
                 suave: 0xa8a8a8,
@@ -143,8 +158,67 @@ impl Tema {
                 vermelho: 0xff7a7a,
                 trilho: 0x262626,
                 campo: 0x0a0a0a,
+                vidro: false,
+                fundo_de: 0x000000,
+                fundo_para: 0x000000,
+                cartao_rgba: 0x0a0a0aff,
+                cartao2_rgba: 0x141414ff,
+                lateral_rgba: 0x000000ff,
+                borda_rgba: 0x262626ff,
+                raio_cartao: 16.0,
             },
+        };
+        if vidro {
+            // Liquid Glass da previa aprovada, mesma estrutura e
+            // mesmo menu lateral: so o material muda. Claro usa
+            // os valores exatos da previa (degrade claro, vidro
+            // branco 42%, borda branca 75%, texto #102a2e, pilula
+            // verde #dcfce7/#166534, raio 24). Escuro e OLED
+            // mantem texto e icones legiveis sobre o vidro, sem
+            // controle sumindo no preto.
+            p.vidro = true;
+            p.raio_cartao = 24.0;
+            match self {
+                Tema::Claro => {
+                    p.fundo_de = 0xdff7f2;
+                    p.fundo_para = 0xf7e8ff;
+                    p.cartao_rgba = 0xffffff6b;
+                    p.cartao2_rgba = 0xffffff8c;
+                    p.lateral_rgba = 0xffffff59;
+                    p.borda_rgba = 0xffffffbf;
+                    p.texto = 0x102a2e;
+                    p.suave = 0x3d5a5e;
+                    p.acento = 0x0f766e;
+                    p.acento2 = 0x14b8a6;
+                    p.ok = 0x166534;
+                    p.ok_bg = 0xdcfce7;
+                    p.pilula_bg = 0xdcfce7;
+                    p.pilula_fg = 0x166534;
+                    p.campo = 0xffffff;
+                }
+                Tema::Escuro => {
+                    p.fundo_de = 0x0b2530;
+                    p.fundo_para = 0x241a3d;
+                    p.cartao_rgba = 0xffffff24;
+                    p.cartao2_rgba = 0xffffff33;
+                    p.lateral_rgba = 0xffffff1a;
+                    p.borda_rgba = 0xffffff40;
+                    p.texto = 0xf2f8f7;
+                    p.suave = 0xc3d4d6;
+                }
+                Tema::Oled => {
+                    p.fundo_de = 0x000000;
+                    p.fundo_para = 0x07161a;
+                    p.cartao_rgba = 0xffffff17;
+                    p.cartao2_rgba = 0xffffff24;
+                    p.lateral_rgba = 0xffffff0f;
+                    p.borda_rgba = 0xffffff38;
+                    p.texto = 0xf5f5f5;
+                    p.suave = 0xbdbdbd;
+                }
+            }
         }
+        p
     }
 
     fn nome(self) -> &'static str {
@@ -522,11 +596,25 @@ enum MensagemUi {
     InicialFeito(String, bool),
 }
 
+struct CacheUi {
+    versao: u64,
+    cfg: Option<Rc<Config>>,
+    entradas: Option<Rc<Vec<ResolvedEntry>>>,
+    idioma: String,
+    tr: Option<Translator>,
+}
+
 pub struct UiApp {
     svc: Arc<Service>,
     aba: Aba,
     geracao: u64,
     tema: Tema,
+    vidro: bool,
+    // Cache R3 da interface, chaveado pela versao de estado do
+    // Service: config, entradas resolvidas e tradutor sao
+    // remontados so quando a versao muda, nao a cada quadro nem
+    // a cada chamada dentro do mesmo quadro.
+    cache: RefCell<CacheUi>,
     demo_ativo: bool,
     dialogo: Dialogo,
     dialogo_fechando_desde: Option<Instant>,
@@ -565,9 +653,11 @@ impl UiApp {
         start_hidden: bool,
         show_rx: Receiver<()>,
     ) -> Self {
-        let tema = carregar_tema(&svc.config_snapshot().theme);
+        let cfg_inicial = svc.config_snapshot();
+        let tema = carregar_tema(&cfg_inicial.theme);
+        let vidro = cfg_inicial.appearance == "glass";
         let (msg_tx, msg_rx) = channel::<MensagemUi>();
-        let tr = Translator::new(Some(&svc.config_snapshot().language));
+        let tr = Translator::new(Some(&cfg_inicial.language));
         let tray = Tray::criar(&tr);
         let tray_falhou = tray.failed;
         if start_hidden && !tray.failed {
@@ -578,6 +668,14 @@ impl UiApp {
             aba: Aba::Inicio,
             geracao: 0,
             tema,
+            vidro,
+            cache: RefCell::new(CacheUi {
+                versao: u64::MAX,
+                cfg: None,
+                entradas: None,
+                idioma: String::new(),
+                tr: None,
+            }),
             demo_ativo: demo,
             dialogo: Dialogo::Nenhum,
             dialogo_fechando_desde: None,
@@ -610,11 +708,53 @@ impl UiApp {
     }
 
     fn tr(&self) -> Translator {
-        Translator::new(Some(&self.svc.config_snapshot().language))
+        // R3: idioma lido sem clonar a config; tradutor em cache
+        // ate o idioma mudar.
+        let idioma = self.svc.language();
+        let mut cache = self.cache.borrow_mut();
+        if cache.idioma != idioma || cache.tr.is_none() {
+            cache.tr = Some(Translator::new(Some(&idioma)));
+            cache.idioma = idioma;
+        }
+        cache.tr.clone().expect("tradutor em cache")
     }
 
     fn paleta(&self) -> Paleta {
-        self.tema.paleta()
+        self.tema.paleta(self.vidro)
+    }
+
+    /// Config em cache por versao de estado (R3). Toda mutacao
+    /// de config sobe a versao em Service::update_config, por
+    /// isso o cache nunca mostra config velha.
+    fn cfg_rc(&self) -> Rc<Config> {
+        let versao = self.svc.ui_version();
+        let mut cache = self.cache.borrow_mut();
+        if cache.versao != versao {
+            cache.versao = versao;
+            cache.cfg = None;
+            cache.entradas = None;
+        }
+        if cache.cfg.is_none() {
+            cache.cfg = Some(Rc::new(self.svc.config_snapshot()));
+        }
+        Rc::clone(cache.cfg.as_ref().expect("config em cache"))
+    }
+
+    /// Entradas resolvidas em cache pela mesma versao (R3):
+    /// resolver perfil por jogo a cada quadro era clone repetido
+    /// do mesmo estado.
+    fn entradas_rc(&self) -> Rc<Vec<ResolvedEntry>> {
+        let versao = self.svc.ui_version();
+        let mut cache = self.cache.borrow_mut();
+        if cache.versao != versao {
+            cache.versao = versao;
+            cache.cfg = None;
+            cache.entradas = None;
+        }
+        if cache.entradas.is_none() {
+            cache.entradas = Some(Rc::new(self.svc.game_entries()));
+        }
+        Rc::clone(cache.entradas.as_ref().expect("entradas em cache"))
     }
 
     fn flash(&mut self, texto: String) {
@@ -771,7 +911,7 @@ impl UiApp {
     }
 
     fn wifi_label(&self, tr: &Translator) -> (String, &'static str) {
-        let cfg = self.svc.config_snapshot();
+        let cfg = self.cfg_rc();
         let allowed = wifi::normalize_allowed_wifis(&cfg.allowed_wifis);
         let ssid = self.svc.current_ssid_cached(Duration::from_secs(60));
         if allowed.is_empty() {
@@ -1580,10 +1720,10 @@ impl UiApp {
             .w_full()
             .min_w_0()
             .overflow_hidden()
-            .bg(rgb(p.cartao))
+            .bg(gpui::rgba(p.cartao_rgba))
             .border_1()
-            .border_color(rgb(p.borda))
-            .rounded(px(16.0))
+            .border_color(gpui::rgba(p.borda_rgba))
+            .rounded(px(p.raio_cartao))
             .shadow_md()
             .p(px(16.0))
             .flex()
@@ -1650,10 +1790,10 @@ impl UiApp {
             .flex_1()
             .min_w_0()
             .overflow_hidden()
-            .bg(rgb(p.cartao))
+            .bg(gpui::rgba(p.cartao_rgba))
             .border_1()
-            .border_color(rgb(p.borda))
-            .rounded(px(16.0))
+            .border_color(gpui::rgba(p.borda_rgba))
+            .rounded(px(p.raio_cartao))
             .shadow_md()
             .p(px(16.0))
             .flex()
@@ -1728,9 +1868,9 @@ impl UiApp {
                 .hover(|s| s.shadow_lg().opacity(0.94))
                 .active(|s| s.opacity(0.85))
         } else {
-            base.bg(rgb(p.cartao))
+            base.bg(gpui::rgba(p.cartao_rgba))
                 .border_1()
-                .border_color(rgb(p.borda))
+                .border_color(gpui::rgba(p.borda_rgba))
                 .text_color(rgb(p.texto))
                 .relative()
                 .hover(move |s| {
@@ -1830,9 +1970,9 @@ impl UiApp {
                 .hover(|s| s.shadow_lg().opacity(0.94))
                 .active(|s| s.opacity(0.85))
         } else {
-            base.bg(rgb(p.cartao))
+            base.bg(gpui::rgba(p.cartao_rgba))
                 .border_1()
-                .border_color(rgb(p.borda))
+                .border_color(gpui::rgba(p.borda_rgba))
                 .text_color(rgb(p.texto))
                 .relative()
                 .hover(move |s| {
@@ -1877,9 +2017,17 @@ impl UiApp {
             .justify_center()
             .text_size(px(12.0))
             .font_weight(FontWeight::BOLD)
-            .bg(rgb(if selecionado { p.pilula_bg } else { p.cartao }))
+            .bg(if selecionado {
+                gpui::Background::from(rgb(p.pilula_bg))
+            } else {
+                gpui::Background::from(gpui::rgba(p.cartao_rgba))
+            })
             .border_1()
-            .border_color(rgb(if selecionado { p.acento } else { p.borda }))
+            .border_color(if selecionado {
+                gpui::Hsla::from(rgb(p.acento))
+            } else {
+                gpui::Hsla::from(gpui::rgba(p.borda_rgba))
+            })
             .text_color(rgb(if selecionado { p.pilula_fg } else { p.suave }))
             .relative()
             .hover(move |s| s.border_color(rgb(p.borda_hover)).shadow_md())
@@ -1912,7 +2060,7 @@ impl UiApp {
             .rounded(px(10.0))
             .px(px(10.0))
             .py(px(9.0))
-            .hover(move |s| s.bg(rgb(p.cartao2)).shadow_md())
+            .hover(move |s| s.bg(gpui::rgba(p.cartao2_rgba)).shadow_md())
             .cursor_pointer()
             .on_click(cx.listener(move |this, _, window, cx| acao(this, window, cx)))
             .child(
@@ -2066,7 +2214,11 @@ impl UiApp {
                     .overflow_hidden()
                     .rounded(px(12.0))
                     .border_1()
-                    .border_color(rgb(if ativo { p.acento } else { p.borda }))
+                    .border_color(if ativo {
+                        gpui::Hsla::from(rgb(p.acento))
+                    } else {
+                        gpui::Hsla::from(gpui::rgba(p.borda_rgba))
+                    })
                     .bg(rgb(p.campo))
                     .px(px(13.0))
                     .py(px(11.0))
@@ -2546,9 +2698,13 @@ impl UiApp {
             .flex_none()
             .min_w_0()
             .overflow_hidden()
-            .bg(rgb(p.cartao))
+            .bg(gpui::rgba(p.cartao_rgba))
             .border_1()
-            .border_color(rgb(if selecionado { p.acento } else { p.borda }))
+            .border_color(if selecionado {
+                gpui::Hsla::from(rgb(p.acento))
+            } else {
+                gpui::Hsla::from(gpui::rgba(p.borda_rgba))
+            })
             .rounded(px(18.0))
             .shadow_md()
             .p(px(14.0))
@@ -2582,7 +2738,7 @@ impl UiApp {
             .flex_none()
             .min_w_0()
             .overflow_hidden()
-            .bg(rgb(p.cartao))
+            .bg(gpui::rgba(p.cartao_rgba))
             .border_1()
             .border_color(rgb(p.acento))
             .rounded(px(18.0))
@@ -2672,7 +2828,7 @@ impl UiApp {
         if self.tray_falhou_aviso {
             filhos.push(self.cartao(vec![self.texto(tr.tr("tray.failed"), 13.0, p.aviso)]));
         }
-        let cfg = self.svc.config_snapshot();
+        let cfg = self.cfg_rc();
         let instalados = self.svc.installed_entries();
         let (wifi_texto, wifi_tom) = self.wifi_label(&tr);
         let wifi_cor = match wifi_tom {
@@ -2848,7 +3004,7 @@ impl UiApp {
                 )
                 .into_any_element(),
         );
-        let entradas = self.svc.game_entries();
+        let entradas = self.entradas_rc();
         if entradas.is_empty() {
             if self.demo_ativo {
                 filhos.push(
@@ -3033,7 +3189,7 @@ impl UiApp {
     fn tela_ligacao(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let tr = self.tr();
         let p = self.paleta();
-        let cfg = self.svc.config_snapshot();
+        let cfg = self.cfg_rc();
         let mut filhos: Vec<AnyElement> = Vec::new();
         filhos.push(self.texto_forte(tr.tr("nav.connection"), 18.0, p.texto));
         let ip = recomp_sync::discovery::local_ip();
@@ -3126,7 +3282,7 @@ impl UiApp {
     fn tela_ajustes(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let tr = self.tr();
         let p = self.paleta();
-        let cfg = self.svc.config_snapshot();
+        let cfg = self.cfg_rc();
         let mut filhos: Vec<AnyElement> = Vec::new();
         filhos.push(self.texto_forte(tr.tr("nav.settings"), 18.0, p.texto));
         // Idioma: automático, português, inglês, espanhol.
@@ -3153,6 +3309,28 @@ impl UiApp {
         }
         // Temas da prévia: Claro, Escuro e OLED.
         let temas = self.seletor_tema(cx);
+        // Aparencia: Normal ou Vidro (Liquid Glass), escolha
+        // ortogonal ao tema e espelhada no Android.
+        let mut aparencias = div().flex().gap(px(8.0)).flex_wrap();
+        for (codigo, chave) in [
+            ("normal", "settings.appearance_normal"),
+            ("glass", "settings.appearance_glass"),
+        ] {
+            let selecionado = cfg.appearance == codigo;
+            aparencias = aparencias.child(self.botao_selecao(
+                cx,
+                SharedString::from(format!("aparencia-{codigo}")),
+                tr.tr(chave),
+                selecionado,
+                move |this, _, cx| {
+                    this.vidro = codigo == "glass";
+                    this.svc.set_appearance(codigo);
+                    let tr2 = this.tr();
+                    this.flash(tr2.tr("msg.settings_saved"));
+                    cx.notify();
+                },
+            ));
+        }
         if self.autostart.is_none() {
             self.autostart = Some(autostart::get_autostart());
         }
@@ -3162,6 +3340,8 @@ impl UiApp {
             idiomas.into_any_element(),
             self.texto_forte(tr.tr("settings.theme"), 14.0, p.texto),
             temas.into_any_element(),
+            self.texto_forte(tr.tr("settings.appearance"), 14.0, p.texto),
+            aparencias.into_any_element(),
             self.interruptor(
                 cx,
                 "autostart",
@@ -3275,8 +3455,8 @@ impl UiApp {
                     .h(px(36.0))
                     .rounded(px(10.0))
                     .border_1()
-                    .border_color(rgb(p.borda))
-                    .bg(rgb(p.cartao))
+                    .border_color(gpui::rgba(p.borda_rgba))
+                    .bg(gpui::rgba(p.cartao_rgba))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -3317,8 +3497,8 @@ impl UiApp {
                     .track_scroll(&self.dialogo_scroll)
                     .rounded(px(18.0))
                     .border_1()
-                    .border_color(rgb(p.borda))
-                    .bg(rgb(p.cartao))
+                    .border_color(gpui::rgba(p.borda_rgba))
+                    .bg(gpui::rgba(p.cartao_rgba))
                     .shadow_xl()
                     .p(px(20.0))
                     .flex()
@@ -3377,11 +3557,10 @@ impl UiApp {
             Dialogo::Inicial { game_id } => {
                 let game_id = game_id.clone();
                 let nome = self
-                    .svc
-                    .game_entries()
-                    .into_iter()
+                    .entradas_rc()
+                    .iter()
                     .find(|e| e.game_id() == game_id)
-                    .map(|e| e.profile.name)
+                    .map(|e| e.profile.name.clone())
                     .unwrap_or_else(|| game_id.clone());
                 let gid_pc = game_id.clone();
                 let gid_android = game_id.clone();
@@ -3734,8 +3913,7 @@ impl UiApp {
                     ));
                 }
                 let existentes: Vec<String> = self
-                    .svc
-                    .game_entries()
+                    .entradas_rc()
                     .iter()
                     .map(|e| e.game_id().to_string())
                     .collect();
@@ -4165,10 +4343,14 @@ impl UiApp {
                 } else {
                     FontWeight::NORMAL
                 })
-                .bg(rgb(if ativa { p.pilula_bg } else { p.lateral }))
+                .bg(if ativa {
+                    gpui::Background::from(rgb(p.pilula_bg))
+                } else {
+                    gpui::Background::from(gpui::rgba(p.lateral_rgba))
+                })
                 .text_color(rgb(if ativa { p.pilula_fg } else { p.texto }))
                 .relative()
-                .hover(move |s| s.bg(rgb(p.cartao2)).shadow_md())
+                .hover(move |s| s.bg(gpui::rgba(p.cartao2_rgba)).shadow_md())
                 .active(|s| s.opacity(0.85))
                 .cursor_pointer()
                 .child(SharedString::from(rotulo))
@@ -4177,9 +4359,9 @@ impl UiApp {
             .flex_none()
             .w(px(232.0))
             .h_full()
-            .bg(rgb(p.lateral))
+            .bg(gpui::rgba(p.lateral_rgba))
             .border_r_1()
-            .border_color(rgb(p.borda))
+            .border_color(gpui::rgba(p.borda_rgba))
             .p(px(18.0))
             .flex()
             .flex_col()
@@ -4260,8 +4442,8 @@ impl Render for UiApp {
                 .bottom(px(18.0))
                 .rounded(px(14.0))
                 .border_1()
-                .border_color(rgb(p.borda))
-                .bg(rgb(p.cartao))
+                .border_color(gpui::rgba(p.borda_rgba))
+                .bg(gpui::rgba(p.cartao_rgba))
                 .shadow_xl()
                 .min_w(px(largura_maior_palavra(texto, 13.0) + 32.0))
                 .max_w_full()
@@ -4287,6 +4469,36 @@ impl Render for UiApp {
         for filho in conteudo_tela {
             conteudo = conteudo.child(filho);
         }
+        // Fundo: solido no normal; no vidro, degrade 160 graus
+        // da previa com os dois brilhos radiais nos cantos
+        // superiores (verde-azulado a esquerda, azul a direita),
+        // atras do menu lateral e dos cartoes translucidos.
+        let brilhos: Vec<AnyElement> = if p.vidro {
+            vec![
+                div()
+                    .absolute()
+                    .top(px(-140.0))
+                    .left(px(-100.0))
+                    .w(px(420.0))
+                    .h(px(420.0))
+                    .rounded_full()
+                    .bg(degrade(135.0, 0x7ee8d8, p.fundo_de))
+                    .opacity(0.55)
+                    .into_any_element(),
+                div()
+                    .absolute()
+                    .top(px(-160.0))
+                    .right(px(-80.0))
+                    .w(px(440.0))
+                    .h(px(440.0))
+                    .rounded_full()
+                    .bg(degrade(225.0, 0x8ec5ff, p.fundo_para))
+                    .opacity(0.5)
+                    .into_any_element(),
+            ]
+        } else {
+            Vec::new()
+        };
         div()
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, evento, window, cx| this.tecla(evento, window, cx)))
@@ -4294,8 +4506,13 @@ impl Render for UiApp {
             .flex()
             .size_full()
             .overflow_hidden()
-            .bg(rgb(p.fundo))
+            .bg(if p.vidro {
+                degrade(160.0, p.fundo_de, p.fundo_para)
+            } else {
+                gpui::Background::from(rgb(p.fundo))
+            })
             .font_family("Segoe UI")
+            .children(brilhos)
             .child(menu)
             .child(
                 div()

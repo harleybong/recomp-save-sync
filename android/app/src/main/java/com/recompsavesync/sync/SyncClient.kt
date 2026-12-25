@@ -12,7 +12,17 @@ import java.net.URLEncoder
 
 data class RemoteFile(val rel: String, val size: Long, val mtime: Long, val sha256: String)
 
-/** Cliente HTTP do servidor Windows (ver `windows/recomp_sync/server.py`). */
+/** Cliente HTTP do servidor Windows (ver `server.py` da versão antiga em Python).
+ *
+ *  Reaproveitamento de conexao: o servidor fala HTTP/1.1 com
+ *  keep-alive e o HttpURLConnection devolve o soquete ao pool
+ *  quando o corpo da resposta e lido ate o fim e o stream e
+ *  fechado, sem disconnect(). Por isso todo caminho abaixo consome
+ *  e fecha o corpo, inclusive nos erros com corpo legivel; o
+ *  disconnect() fica so para quando nao ha corpo para drenar.
+ *  Assim ping, manifesto, download e upload da mesma rodada usam
+ *  uma conexao so, e nenhum upload e repetido por troca de
+ *  conexao: nao ha nova tentativa automatica aqui. */
 class SyncClient(val host: String, val port: Int = 8765, val token: String = "") {
 
     private fun url(path: String) = URL("http://$host:$port$path")
@@ -22,8 +32,24 @@ class SyncClient(val host: String, val port: Int = 8765, val token: String = "")
         c.requestMethod = method
         c.connectTimeout = 10_000
         c.readTimeout = 30_000
+        c.useCaches = false
         if (token.isNotEmpty()) c.setRequestProperty("X-Sync-Token", token)
         return c
+    }
+
+    /** Le o corpo ate o fim e fecha o stream: e o que devolve a
+     *  conexao ao pool para o proximo pedido reaproveitar. */
+    private fun readBody(c: HttpURLConnection): ByteArray =
+        c.inputStream.use { it.readBytes() }
+
+    /** Drena o corpo de um erro para a conexao poder ser
+     *  reaproveitada; sem corpo legivel, disconnect() fecha. */
+    private fun drainError(c: HttpURLConnection) {
+        try {
+            c.errorStream?.use { it.readBytes() } ?: c.disconnect()
+        } catch (_: Exception) {
+            c.disconnect()
+        }
     }
 
     /** Código HTTP do /api/ping: 200 = PC responde; 401 = token
@@ -35,10 +61,10 @@ class SyncClient(val host: String, val port: Int = 8765, val token: String = "")
     fun pingCode(): Int = try {
         val c = conn("/api/ping")
         val code = c.responseCode
-        try {
-            c.inputStream.readBytes()
-        } catch (_: Exception) {
-            c.disconnect()
+        if (code in 200..299) {
+            try { readBody(c) } catch (_: Exception) { c.disconnect() }
+        } else {
+            drainError(c)
         }
         code
     } catch (_: IOException) {
@@ -51,8 +77,11 @@ class SyncClient(val host: String, val port: Int = 8765, val token: String = "")
 
     fun manifest(gameId: String): List<RemoteFile> {
         val c = conn("/api/manifest?game=" + URLEncoder.encode(gameId, "UTF-8"))
-        if (c.responseCode != 200) { c.disconnect(); throw IOException("manifest HTTP ${c.responseCode}") }
-        val body = c.inputStream.readBytes().decodeToString()
+        if (c.responseCode != 200) {
+            val code = c.responseCode; drainError(c)
+            throw IOException("manifest HTTP $code")
+        }
+        val body = readBody(c).decodeToString()
         val files = JSONObject(body).getJSONArray("files")
         return (0 until files.length()).map { i ->
             val o = files.getJSONObject(i)
@@ -64,8 +93,11 @@ class SyncClient(val host: String, val port: Int = 8765, val token: String = "")
         val q = "game=" + URLEncoder.encode(gameId, "UTF-8") +
             "&file=" + URLEncoder.encode(rel, "UTF-8")
         val c = conn("/api/download?$q")
-        if (c.responseCode != 200) { c.disconnect(); throw IOException("download HTTP ${c.responseCode}") }
-        return c.inputStream.readBytes()
+        if (c.responseCode != 200) {
+            val code = c.responseCode; drainError(c)
+            throw IOException("download HTTP $code")
+        }
+        return readBody(c)
     }
 
     fun upload(gameId: String, rel: String, data: ByteArray) {
@@ -77,10 +109,10 @@ class SyncClient(val host: String, val port: Int = 8765, val token: String = "")
         c.setFixedLengthStreamingMode(data.size)
         c.outputStream.use { it.write(data) }
         if (c.responseCode != 200) {
-            c.disconnect()
-            throw IOException("upload HTTP ${c.responseCode}")
+            val code = c.responseCode; drainError(c)
+            throw IOException("upload HTTP $code")
         }
-        try { c.inputStream.readBytes() } catch (_: Exception) { c.disconnect() }
+        try { readBody(c) } catch (_: Exception) { c.disconnect() }
     }
 
     /** Estado do sync inicial no servidor (ver InitialSync):
@@ -90,11 +122,10 @@ class SyncClient(val host: String, val port: Int = 8765, val token: String = "")
         return try {
             val c = conn("/api/initial?game=" + URLEncoder.encode(gameId, "UTF-8"))
             if (c.responseCode != 200) {
-                c.disconnect()
+                drainError(c)
                 null
             } else {
-                val body = c.inputStream.readBytes().decodeToString()
-                JSONObject(body)
+                JSONObject(readBody(c).decodeToString())
             }
         } catch (_: IOException) {
             null
@@ -115,10 +146,10 @@ class SyncClient(val host: String, val port: Int = 8765, val token: String = "")
         c.setFixedLengthStreamingMode(body.size)
         c.outputStream.use { it.write(body) }
         if (c.responseCode != 200) {
-            c.disconnect()
-            throw IOException("initial HTTP ${c.responseCode}")
+            val code = c.responseCode; drainError(c)
+            throw IOException("initial HTTP $code")
         }
-        try { c.inputStream.readBytes() } catch (_: Exception) { c.disconnect() }
+        try { readBody(c) } catch (_: Exception) { c.disconnect() }
     }
 
     companion object {

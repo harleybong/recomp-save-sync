@@ -1,6 +1,6 @@
 //! Recursos do executavel Windows: manifesto de controles comuns
 //! versao 6, sem o qual o GPUI nem abre (TaskDialogIndirect so
-//! existe no comctl32 v6), icone de cartucho e VERSIONINFO 3.0.5.
+//! existe no comctl32 v6), icone de cartucho e VERSIONINFO 4.0.0.
 //! Rota provada do Perin: no MSVC o manifesto vai pelo link.exe e
 //! o recurso leva so icone e VERSIONINFO, porque manifesto no .rc
 //! colide com o do link (CVT1100). No MinGW, o windres compila o
@@ -8,7 +8,7 @@
 //! que compila, para compilar do Linux para o Windows funcionar.
 
 fn versioninfo_rc() -> String {
-    let versao = std::env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "3.0.5".into());
+    let versao = std::env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "4.0.0".into());
     let mut partes = versao.split('.');
     let maior = partes.next().unwrap_or("3");
     let menor = partes.next().unwrap_or("0");

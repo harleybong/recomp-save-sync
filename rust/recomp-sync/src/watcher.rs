@@ -1,4 +1,4 @@
-//! Watcher do jogo no PC — port de `windows/recomp_sync/watcher.py`.
+//! Watcher do jogo no PC — port de `watcher.py` da versão antiga em Python.
 //!
 //! Regra de ouro (correção do Harley, 2026-12-05): NUNCA sincronizar
 //! enquanto o jogo estiver aberto/rodando. Por isso este watcher:

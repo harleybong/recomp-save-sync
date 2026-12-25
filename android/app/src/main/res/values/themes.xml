@@ -18,6 +18,14 @@
         <item name="appError">#C62828</item>
         <item name="appErrorSoft">#FDECEA</item>
         <item name="appMuted">#8A97A3</item>
+        <item name="appCardRadius">16dp</item>
+        <item name="appGameCardRadius">18dp</item>
+        <item name="appNavRadius">28dp</item>
+        <item name="appButtonRadius">15dp</item>
+        <item name="appHighlight">@android:color/transparent</item>
+        <item name="appHighlightEnd">@android:color/transparent</item>
+        <item name="appButtonStart">?attr/appAccent</item>
+        <item name="appButtonEnd">?attr/appAccent</item>
         <item name="colorPrimary">?attr/appAccent</item>
         <item name="colorPrimaryDark">?attr/appBg</item>
         <item name="colorAccent">?attr/appAccent</item>
@@ -53,6 +61,14 @@
         <item name="appError">#FF7A72</item>
         <item name="appErrorSoft">#3A1D1B</item>
         <item name="appMuted">#7D8B97</item>
+        <item name="appCardRadius">16dp</item>
+        <item name="appGameCardRadius">18dp</item>
+        <item name="appNavRadius">28dp</item>
+        <item name="appButtonRadius">15dp</item>
+        <item name="appHighlight">@android:color/transparent</item>
+        <item name="appHighlightEnd">@android:color/transparent</item>
+        <item name="appButtonStart">?attr/appAccent</item>
+        <item name="appButtonEnd">?attr/appAccent</item>
         <item name="colorPrimary">?attr/appAccent</item>
         <item name="colorPrimaryDark">?attr/appBg</item>
         <item name="colorAccent">?attr/appAccent</item>
@@ -88,6 +104,14 @@
         <item name="appError">#FF7A72</item>
         <item name="appErrorSoft">#2B1210</item>
         <item name="appMuted">#8A939B</item>
+        <item name="appCardRadius">16dp</item>
+        <item name="appGameCardRadius">18dp</item>
+        <item name="appNavRadius">28dp</item>
+        <item name="appButtonRadius">15dp</item>
+        <item name="appHighlight">@android:color/transparent</item>
+        <item name="appHighlightEnd">@android:color/transparent</item>
+        <item name="appButtonStart">?attr/appAccent</item>
+        <item name="appButtonEnd">?attr/appAccent</item>
         <item name="colorPrimary">?attr/appAccent</item>
         <item name="colorPrimaryDark">?attr/appBg</item>
         <item name="colorAccent">?attr/appAccent</item>
@@ -105,6 +129,61 @@
         <item name="colorControlActivated">?attr/appAccent</item>
         <item name="colorControlHighlight">?attr/appAccentSoft</item>
         <item name="alertDialogTheme">@style/Theme.Recomp.Dialog</item>
+    </style>
+
+    <!-- Liquid Glass da previa aprovada: fundo gradiente verde, azul
+         e roxo desfocado (ui/GlassBackground.kt), cartoes de vidro
+         branco translucido com brilho no topo e borda clara, barra
+         em capsula flutuante. Mesma estrutura das telas; so muda a
+         pele. Texto #102A2E sobre fundo claro, contraste auditado. -->
+    <style name="Theme.Recomp.Glass" parent="Theme.AppCompat.NoActionBar">
+        <item name="appBg">@android:color/transparent</item>
+        <item name="appSurface">#6BFFFFFF</item>
+        <item name="appText">#102A2E</item>
+        <item name="appSecondary">#476268</item>
+        <item name="appBorder">#BFFFFFFF</item>
+        <item name="appAccent">#0F766E</item>
+        <item name="appAccentAlt">#14B8A6</item>
+        <item name="appAccentSoft">#8CFFFFFF</item>
+        <item name="appOnAccent">#FFFFFF</item>
+        <item name="appOk">#166534</item>
+        <item name="appOkSoft">#DCFCE7</item>
+        <item name="appWarn">#B45309</item>
+        <item name="appWarnSoft">#FEF3C7</item>
+        <item name="appError">#B91C1C</item>
+        <item name="appErrorSoft">#FEE2E2</item>
+        <item name="appMuted">#5A7378</item>
+        <item name="appCardRadius">24dp</item>
+        <item name="appGameCardRadius">24dp</item>
+        <item name="appNavRadius">999dp</item>
+        <item name="appButtonRadius">18dp</item>
+        <item name="appHighlight">#99FFFFFF</item>
+        <item name="appHighlightEnd">@android:color/transparent</item>
+        <item name="appButtonStart">#0F766E</item>
+        <item name="appButtonEnd">#14B8A6</item>
+        <item name="colorPrimary">?attr/appAccent</item>
+        <item name="colorPrimaryDark">#DFF7F2</item>
+        <item name="colorAccent">?attr/appAccent</item>
+        <item name="android:windowBackground">@drawable/glass_background</item>
+        <item name="android:colorBackground">#E8EFFF</item>
+        <item name="android:textColorPrimary">?attr/appText</item>
+        <item name="android:textColorSecondary">?attr/appSecondary</item>
+        <item name="android:textColorHint">?attr/appMuted</item>
+        <item name="android:editTextColor">?attr/appText</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="colorControlNormal">?attr/appSecondary</item>
+        <item name="colorControlActivated">?attr/appAccent</item>
+        <item name="colorControlHighlight">?attr/appAccentSoft</item>
+        <item name="alertDialogTheme">@style/Theme.Recomp.Dialog.Glass</item>
+    </style>
+    <style name="Theme.Recomp.Dialog.Glass" parent="Theme.AppCompat.Dialog.Alert">
+        <item name="android:windowBackground">#F2FFFFFF</item>
+        <item name="android:textColorPrimary">#102A2E</item>
+        <item name="android:textColorSecondary">#476268</item>
+        <item name="colorAccent">#0F766E</item>
     </style>
     <style name="AppTheme" parent="Theme.Recomp.Light" />
     <style name="Theme.Recomp.Dialog" parent="Theme.AppCompat.Dialog.Alert">

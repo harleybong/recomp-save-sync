@@ -85,8 +85,36 @@ class SettingsActivity : BaseActivity() {
             }
         }
 
-        // Tema - o AppCompatDelegate recria a tela sozinho.
+        // Interface: normal ou vidro (Liquid Glass). A troca recria
+        // a tela para a pele nova valer em tudo, barra incluida.
+        val rgInterface = findViewById<RadioGroup>(R.id.rgInterface)
+        if (ThemeHelper.isGlass(this)) {
+            rgInterface.check(R.id.rbInterfaceGlass)
+        } else {
+            rgInterface.check(R.id.rbInterfaceNormal)
+        }
+        rgInterface.setOnCheckedChangeListener { _, checkedId ->
+            val mode = if (checkedId == R.id.rbInterfaceGlass) {
+                ThemeHelper.INTERFACE_GLASS
+            } else {
+                ThemeHelper.INTERFACE_NORMAL
+            }
+            if (mode != ThemeHelper.interfaceMode(this)) {
+                ThemeHelper.setInterface(this, mode)
+                LogStore.log("Interface alterada para: $mode")
+                recreate()
+            }
+        }
+
+        // Tema - o AppCompatDelegate recria a tela sozinho. No vidro
+        // o tema normal fica guardado e volta ao sair do vidro.
         val rgTheme = findViewById<RadioGroup>(R.id.rgTheme)
+        if (ThemeHelper.isGlass(this)) {
+            for (i in 0 until rgTheme.childCount) {
+                rgTheme.getChildAt(i).isEnabled = false
+            }
+            rgTheme.alpha = 0.45f
+        }
         when (ThemeHelper.current(this)) {
             ThemeHelper.THEME_DARK -> rgTheme.check(R.id.rbThemeDark)
             ThemeHelper.THEME_OLED -> rgTheme.check(R.id.rbThemeOled)

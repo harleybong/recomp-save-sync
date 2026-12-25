@@ -44,8 +44,8 @@ linha 1.1.x. Versão alvo: 2.0.
 
 ### Passo 2 (09/12/2026): núcleo Windows completo (CLI/serviço). ✅
 
-Fonte portada: `windows/recomp_sync/` da main (1.1.11) + `App` de
-`windows/app.py`. Tudo em `rust/recomp-sync/`:
+Fonte portada: a versão antiga em Python da main (1.1.11) + `App` de
+o `app.py` da versão antiga em Python. Tudo em `rust/recomp-sync/`:
 
 | Módulo Rust | Origem Python | O que faz |
 |---|---|---|
@@ -323,8 +323,8 @@ decide O QUÊ copiar:
 
 ## Mapa Python → Rust (ponto de partida)
 
-- `windows/recomp_sync/sync_core.py` → núcleo: scan, hash, comparação, transferência.
-- `windows/recomp_sync/server.py` → servidor HTTP; `watcher.py` → vigia de pastas.
-- `windows/recomp_sync/profiles.py` + `recomps.json` → perfis de jogos.
-- `windows/recomp_sync/updater.py` → checagem de atualização (releases/latest).
-- `windows/recomp_sync/i18n.py`, `wifi.py`, `paths.py` → apoio (idioma, Wi-Fi, AppData).
+- `sync_core.py` da versão antiga em Python → núcleo: scan, hash, comparação, transferência.
+- `server.py` da versão antiga em Python → servidor HTTP; `watcher.py` → vigia de pastas.
+- `profiles.py` da versão antiga em Python + `recomps.json` → perfis de jogos.
+- `updater.py` da versão antiga em Python → checagem de atualização (releases/latest).
+- `i18n.py`, `wifi.py`, `paths.py` → apoio (idioma, Wi-Fi, AppData).

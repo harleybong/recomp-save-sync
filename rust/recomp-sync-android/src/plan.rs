@@ -2,14 +2,14 @@
 //!
 //! O Kotlin continua dono de tudo o que é Android: Shizuku (ler/escrever
 //! arquivos), `SyncClient` (HTTP ao PC) e os workers. O Rust decide O QUÊ
-//! copiar — o mesmo `plan_sync_lazy` do núcleo Windows — e o Kotlin
-//! executa as transferências. Ver `rust/android-ndk-core.md`.
+//! copiar, com as mesmas regras do `plan_sync_lazy` do núcleo do PC
+//! (ver `core.rs`), e o Kotlin executa as transferências. Ver
+//! `rust/android-ndk-core.md`.
 
 use std::collections::HashMap;
 
-use recomp_sync::sync_core::{
-    matches_include, plan_sync_lazy, LazyPlan, MaybeHashedEntry, SyncAction,
-};
+use crate::core::{plan_sync_lazy, LazyPlan, MaybeHashedEntry, SyncAction};
+use crate::glob::PreparedInclude;
 use sha2::{Digest, Sha256};
 
 /// Entradas de um manifesto em JSON:
@@ -63,8 +63,8 @@ pub fn plan_sync_json(
     let local = parse_manifest(local_json)?;
     let remote = parse_manifest(remote_json)?;
     let include = parse_include(include_json)?;
-    let include_ref = include.as_deref();
-    let plan: LazyPlan = plan_sync_lazy(&local, &remote, include_ref);
+    let prepared = PreparedInclude::new(include.as_deref());
+    let plan: LazyPlan = plan_sync_lazy(&local, &remote, &prepared);
     serde_json::to_string(&plan).map_err(|e| format!("não consegui serializar o plano: {e}"))
 }
 
@@ -82,14 +82,11 @@ pub fn plan_initial_sync_json(
     let local = parse_manifest(local_json)?;
     let remote = parse_manifest(remote_json)?;
     let include = parse_include(include_json)?;
-    let include_ref = include.as_deref();
+    let prepared = PreparedInclude::new(include.as_deref());
     let mut actions: Vec<SyncAction> = Vec::new();
     match source {
         "android" => {
-            let mut rels: Vec<&String> = local
-                .keys()
-                .filter(|rel| matches_include(rel, include_ref))
-                .collect();
+            let mut rels: Vec<&String> = local.keys().filter(|rel| prepared.matches(rel)).collect();
             rels.sort();
             for rel in rels {
                 actions.push(SyncAction {
@@ -100,10 +97,8 @@ pub fn plan_initial_sync_json(
             }
         }
         "pc" => {
-            let mut rels: Vec<&String> = remote
-                .keys()
-                .filter(|rel| matches_include(rel, include_ref))
-                .collect();
+            let mut rels: Vec<&String> =
+                remote.keys().filter(|rel| prepared.matches(rel)).collect();
             rels.sort();
             for rel in rels {
                 actions.push(SyncAction {

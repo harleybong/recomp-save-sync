@@ -1,4 +1,4 @@
-//! Servidor HTTP do sync — port de `windows/recomp_sync/server.py`.
+//! Servidor HTTP do sync — port de `server.py` da versão antiga em Python.
 //!
 //! O servidor é o "cofre" central: guarda a cópia mais recente de cada
 //! save em `store/<game_id>/` e um histórico de versões em

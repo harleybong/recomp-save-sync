@@ -26,7 +26,7 @@ Extraído do Android atual (main, 1.1.11):
   `btn_outline.xml`, `bottom_nav_background.xml`,
   `bottom_nav_active.xml`, `status_pill.xml`, `dot.xml`
 
-O Windows Python (`windows/app.py`, `THEMES`) já partilha a paleta com o
+O Windows Python (o `app.py` da versão antiga em Python, `THEMES`) já partilha a paleta com o
 Android — o tema **claro é idêntico** nos dois lados. O rebrand é, na
 prática: adotar os tokens exatos do Android no tema escuro (que hoje difere
 ligeiramente) e adotar o **layout** do Android (4 telas + barra de navegação

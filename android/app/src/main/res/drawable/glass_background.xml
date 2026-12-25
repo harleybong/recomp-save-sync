@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fundo de janela do Liquid Glass (arranque): linear verde, azul e
+     roxo da previa aprovada. O fundo vivo, com os halos radiais
+     desfocados, e desenhado por ui/GlassBackground.kt. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient android:angle="300"
+        android:startColor="#DFF7F2"
+        android:centerColor="#E8EFFF"
+        android:endColor="#F7E8FF" />
+</shape>

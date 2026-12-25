@@ -1,6 +1,7 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+    id("androidx.baselineprofile")
 }
 
 android {
@@ -11,8 +12,8 @@ android {
         applicationId = "com.recompsavesync"
         minSdk = 26
         targetSdk = 34
-        versionCode = 34
-        versionName = "3.0.5"
+        versionCode = 35
+        versionName = "4.0.0"
         // Otimizacao 26: so os tres idiomas do app no pacote.
         resourceConfigurations += listOf("pt", "en", "es")
     }
@@ -64,7 +65,11 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // R8: minify e shrink de recursos, com keeps auditados
+            // em proguard-rules.pro (Shizuku, AIDL, WorkManager,
+            // Coil, JNI do Rust e ProfileInstaller).
+            isMinifyEnabled = true
+            isShrinkResources = true
             if (hasSigning) {
                 signingConfig = signingConfigs.getByName("release")
             }
@@ -143,5 +148,12 @@ dependencies {
     // periódico persistente, com conhecimento do Doze; ver
     // sync/DailySyncWorker.kt para a escolha contra AlarmManager.
     implementation("androidx.work:work-runtime-ktx:2.9.0")
+    // ProfileInstaller: instala o Baseline Profile gerado pelo
+    // modulo :baselineprofile na primeira abertura apos instalar.
+    implementation("androidx.profileinstaller:profileinstaller:1.3.1")
+    baselineProfile(project(":baselineprofile"))
     testImplementation("junit:junit:4.13.2")
+    // org.json de verdade nos testes de unidade (o android.jar so
+    // tem stubs): o SyncClient usa JSONObject no manifesto.
+    testImplementation("org.json:json:20240303")
 }

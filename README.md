@@ -75,6 +75,14 @@ Em todo sync: backup com data e hora antes de sobrescrever, comparação por SHA
 
 [**Baixar a versão mais recente**](https://github.com/harleybong/recomp-save-sync/releases/latest) — APK para Android e instalador para Windows. O app avisa quando sai uma atualização nova e atualiza sem perder seus dados.
 
+## Novidades na 4.0.0
+
+- Nova aparência Vidro (Liquid Glass) no PC e no celular, com escolha nos Ajustes entre Normal e Vidro. O tema normal continua igual e volta ao escolher Normal.
+- O instalador do Windows pergunta se a instalação é só para o usuário atual ou para todos os usuários, nos três idiomas. A atualização dentro do app respeita o escopo já instalado, sem trocar de escopo nem duplicar a instalação.
+- O celular abre mais rápido depois de instalar, com o perfil de abertura compilado na instalação, e o pacote final ficou menor e mais enxuto.
+- Sincronização mais leve: a mesma conexão é reaproveitada durante a rodada, sem repetir envios.
+- Limpeza do código antigo em Python, que já não era usado. A sincronização continua igual: rede local, backup antes de gravar e nunca com o jogo aberto.
+
 ## Novidades na 3.0.5
 
 - Correção da janela transparente no PC: vigia permanente fora da interface impõe fechar e minimizar para a bandeja sem moldura, e restaurar redesenha o conteúdo inteiro.
@@ -164,5 +172,5 @@ O Recomp Save Sync é gratuito e feito por uma pessoa só. Se ele te ajuda, cons
 
 ## Para desenvolvedores
 
-Detalhes de compilação em `windows/README.md` e `android/README.md`. Licença MIT (`LICENSE`).
+Detalhes de compilação em `rust/README.md` e `android/README.md`. Licença MIT (`LICENSE`).
 

@@ -1,5 +1,5 @@
 //! Descoberta na rede local (UDP broadcast) — port de
-//! `windows/recomp_sync/discovery.py`.
+//! `discovery.py` da versão antiga em Python.
 //!
 //! Protocolo (UDP, porta 8766):
 //! - celular -> broadcast `"RECOMP-SAVE-SYNC-DISCOVER"`

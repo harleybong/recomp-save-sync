@@ -62,7 +62,7 @@ A descrição detalhada do projeto já está pronta no arquivo `DESCRICAO-GITHUB
 5. **Anexe os arquivos** (arraste para a área "Attach binaries"):
    - `app-debug.apk` — o APK 1.0 do Android (está na raiz do zip de entrega `Recomp-Save-Sync-MVP.zip`).
    - `Recomp-Save-Sync-1.0-fonte.zip` — o código-fonte completo.
-   - **O instalador do Windows não vai aqui ainda:** ele é gerado no seu PC (rode `windows/build-installer.bat` e o `Recomp-Save-Sync-Setup-1.0.0.exe` aparece em `windows/installer-output/`). Depois de gerar, edite a Release e anexe o `.exe` também — ou escreva na descrição: "Instalador do Windows: gere com windows/build-installer.bat (veja o README)".
+   - **O instalador do Windows** sai do workflow `rust.yml` (job build-windows, Inno Setup sobre `rust/installer/Recomp-Save-Sync.iss`) e sobe para a Release junto do programa.
 6. Clique em **Publish release**.
 
 ## 5. Depois da publicação

@@ -44,6 +44,17 @@ class NormalNavTest {
         assertEquals(ThemeHelper.THEME_LIGHT, ThemeHelper.migrate("sunset84"))
     }
 
+    @Test fun migracaoDeInterface() {
+        assertEquals(ThemeHelper.INTERFACE_GLASS,
+            ThemeHelper.migrateInterface("glass"))
+        assertEquals(ThemeHelper.INTERFACE_NORMAL,
+            ThemeHelper.migrateInterface("normal"))
+        assertEquals(ThemeHelper.INTERFACE_NORMAL,
+            ThemeHelper.migrateInterface(null))
+        assertEquals(ThemeHelper.INTERFACE_NORMAL,
+            ThemeHelper.migrateInterface("qualquer"))
+    }
+
     @Test fun parseSha256Sum() {
         val hash = "a".repeat(64)
         assertEquals(hash, ShizukuShell.parseSha256Sum("$hash  /path/save.dat\n"))

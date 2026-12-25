@@ -1,4 +1,4 @@
-//! Perfis de jogo — port de `windows/recomp_sync/profiles.py`.
+//! Perfis de jogo — port de `profiles.py` da versão antiga em Python.
 //!
 //! O app NÃO é só para o Wind Waker: serve para qualquer jogo
 //! recompilado que tenha versão de PC e de Android com save compatível

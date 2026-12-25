@@ -1,5 +1,5 @@
 //! Onde vivem os dados graváveis do app — port de
-//! `windows/recomp_sync/paths.py` (1.0.1).
+//! `paths.py` da versão antiga em Python (1.0.1).
 //!
 //! Regra (bug 1.0.1, crash real no PC do Harley): os dados graváveis
 //! NÃO vivem na pasta de instalação (`C:\Program Files\...`, sem

@@ -1,4 +1,4 @@
-//! Configuração — port da config do `windows/app.py` (1.1.11).
+//! Configuração — port da config do `app.py` da versão antiga em Python (1.1.11).
 //!
 //! A config vive em `config.json` no diretório de dados (ver
 //! `paths::data_dir()`), nunca na pasta de instalação. O token é
@@ -74,6 +74,11 @@ pub struct Config {
     /// Tema da UI: `"dark"` (por omissão) ou `"light"`.
     #[serde(default = "default_theme")]
     pub theme: String,
+    /// Aparência da UI: `"normal"` (por omissão) ou `"glass"`
+    /// (Liquid Glass). Ortogonal ao tema Claro, Escuro e OLED e
+    /// espelhada no Android, onde a escolha tem os mesmos nomes.
+    #[serde(default = "default_appearance")]
+    pub appearance: String,
     /// Idioma da UI: `"auto"` (seguir o sistema), `"pt"`, `"en"` ou `"es"`.
     #[serde(default = "default_language")]
     pub language: String,
@@ -112,6 +117,10 @@ fn default_language() -> String {
     "auto".to_string()
 }
 
+fn default_appearance() -> String {
+    "normal".to_string()
+}
+
 impl Default for Config {
     fn default() -> Self {
         let data_dir = paths::data_dir();
@@ -132,6 +141,7 @@ impl Default for Config {
             store_root: data_dir.join("store").to_string_lossy().into_owned(),
             backup_root: data_dir.join("save-backups").to_string_lossy().into_owned(),
             theme: "dark".to_string(),
+            appearance: "normal".to_string(),
             language: "auto".to_string(),
             daily_sync_enabled: true,
             last_daily_sync: String::new(),
@@ -178,6 +188,10 @@ impl Config {
         }
         if self.theme.is_empty() {
             self.theme = def.theme;
+        }
+        if self.appearance != "glass" {
+            // Vazio, em falta ou valor desconhecido: normal.
+            self.appearance = def.appearance;
         }
         if self.language.is_empty() {
             self.language = def.language;
@@ -285,6 +299,7 @@ mod tests {
         let cfg = Config::default();
         assert_eq!(cfg.port, 8765);
         assert_eq!(cfg.theme, "dark");
+        assert_eq!(cfg.appearance, "normal");
         assert_eq!(cfg.language, "auto");
         assert!(cfg.daily_sync_enabled);
         assert_eq!(cfg.games.len(), 1);
@@ -321,6 +336,23 @@ mod tests {
         let back = Config::load(&path);
         assert_eq!(back.token, "abc");
         assert_eq!(back.games[0].game_id, "windwaker-hd");
+    }
+
+    #[test]
+    fn appearance_glass_persiste_e_desconhecida_vira_normal() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        let cfg = Config {
+            appearance: "glass".to_string(),
+            ..Default::default()
+        };
+        cfg.save(&path).unwrap();
+        assert_eq!(Config::load(&path).appearance, "glass");
+        // Config antiga, sem o campo, nasce normal.
+        std::fs::write(&path, r#"{"port": 8765}"#).unwrap();
+        assert_eq!(Config::load(&path).appearance, "normal");
+        std::fs::write(&path, r#"{"appearance": "vidro"}"#).unwrap();
+        assert_eq!(Config::load(&path).appearance, "normal");
     }
 
     #[test]

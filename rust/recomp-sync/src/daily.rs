@@ -1,4 +1,4 @@
-//! Sync diário das 06:00 — port de `windows/recomp_sync/daily.py`.
+//! Sync diário das 06:00 — port de `daily.py` da versão antiga em Python.
 //!
 //! Uma thread verifica, a cada minuto, a hora local do PC e corre um
 //! sync normal de todos os jogos ativados às 06:00 — sem janela, sem

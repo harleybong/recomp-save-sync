@@ -1,4 +1,4 @@
-//! Wi-Fi permitida — port de `windows/recomp_sync/wifi.py`.
+//! Wi-Fi permitida — port de `wifi.py` da versão antiga em Python.
 //!
 //! O utilizador pode limitar o sync a uma ou mais redes Wi-Fi (ex.: só
 //! a Wi-Fi de casa). Regras (ver `app.py`):

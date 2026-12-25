@@ -1,4 +1,4 @@
-//! Reconciler do PC — port de `windows/recomp_sync/reconciler.py`.
+//! Reconciler do PC — port de `reconciler.py` da versão antiga em Python.
 //!
 //! Gatilho 2 — arquivo novo/alterado na pasta do save:
 //! verifica a pasta do save a cada 5 s (tamanho + mtime, sem hash a

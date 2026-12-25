@@ -2,9 +2,14 @@
 
 Biblioteca partilhada JNI (`librecompsavesync.so`) com a decisão de
 sync do Android. A UI continua Kotlin e o Shizuku continua a
-ler/escrever os saves; o Rust decide O QUÊ copiar — o mesmo
-`plan_sync_lazy` do núcleo Windows — e o Kotlin executa as
+ler/escrever os saves; o Rust decide O QUÊ copiar, com as mesmas
+regras do `plan_sync_lazy` do núcleo do PC, e o Kotlin executa as
 transferências. Desenho completo em `rust/android-ndk-core.md`.
+
+Este crate não depende do crate do PC: compila só o plano
+(`src/core.rs`), o glob com padrão preparado e casamento sem
+alocação (`src/glob.rs`) e a ponte JNI. Servidor, descoberta, capas
+e atualizador do PC nem entram na árvore de dependências.
 
 ## O que expõe (JNI, classe `com.recompsavesync.sync.RustCore`)
 
@@ -14,7 +19,7 @@ transferências. Desenho completo em `rust/android-ndk-core.md`.
 | `planInitialSync(localJson, remoteJson, source, includeJson): String?` | Plano do sync inicial forçado (`"android"` = envia tudo; `"pc"` = recebe tudo) |
 | `sha256Hex(data: ByteArray): String?` | SHA-256 hexadecimal de bytes |
 | `globMatch(pattern, text): Boolean` | Glob estilo `fnmatch`, igual ao `matches_include` do Windows |
-| `version(): String?` | Versão do núcleo (2.0.2) |
+| `version(): String?` | Versão do núcleo (a do pacote) |
 
 Erros (JSON inválido, JNI) devolvem `null` — o Kotlin trata `null`
 como falha e regista-a no Registro.
@@ -49,7 +54,8 @@ ABIs: `arm64-v8a` é a do S25+ do Harley (o alvo principal);
 
 ## Dependências
 
-`recomp-sync` (caminho, o núcleo Windows), `jni` 0.21 (API verificada
-na fonte do crate), `serde`/`serde_json`, `sha2`. Nada de Android aqui
-— o crate compila no host para o CI (`cargo test` no workspace) e
-só vira `.so` com o `cargo-ndk`.
+Só `jni` 0.21, `serde`/`serde_json` e `sha2`. Nada de Android aqui:
+o crate compila no host para o CI (`cargo test` no workspace) e só
+vira `.so` com o `cargo-ndk`. Conferir a árvore com
+`cargo tree -p recomp-sync-android`. Bench de hash, parse e glob
+para medir `opt-level`: `python3 scripts/bench_opt_level.py`.

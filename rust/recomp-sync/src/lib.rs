@@ -1,6 +1,6 @@
 //! Recomp Save Sync 2.0 — núcleo Rust do app Windows.
 //!
-//! Port do Python (`windows/recomp_sync/`) para Rust, mesmo
+//! Port da versão antiga em Python para Rust, mesmo
 //! comportamento e mesmo protocolo HTTP/UDP, compatível com o app
 //! Android atual (1.1.11). Ver `rust/README.md`.
 //!

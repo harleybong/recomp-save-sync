@@ -2,10 +2,7 @@
 
 Sincroniza os saves dos seus jogos recompilados entre o **PC (Windows)** e o **celular (Android)** — só na rede local, sem nuvem, sem conta, sem root.
 
-> **Versão 1.0.2** — Android 1.0.2 (versionCode 10) + Windows 1.0.2.
->
-> **1.0.2 corrige o sync automático do Wind Waker:** o executável real do jogo no PC é `wwhd.exe`, que não estava na lista de processos do perfil — por isso o app nunca detectava o jogo a abrir/fechar. Também traz Wi-Fi permitida (escolhe em que rede o sync pode acontecer), sync diário perdido que dispara ao reconectar, e otimizações de desempenho e bateria.
-> Testado de verdade: o primeiro sync do Wind Waker HD Recomp (celular → PC) foi feito em 2026-12-05 num Galaxy S25+.
+> **Versão 4.0.0** (Android versionCode 35 + Windows 4.0.0): aparência Vidro (Liquid Glass) opcional nos dois lados, instalador que pergunta o escopo (só o usuário atual ou todos os usuários) e abertura mais rápida no celular.
 
 ## Para quem é
 
@@ -50,7 +47,7 @@ Celular (Android)                    PC (Windows)
 
 ## Requisitos
 
-- **PC:** Windows 10/11, Python 3.12+ (só para gerar o instalador; o app instalado não precisa de Python) e Inno Setup 6 (só para gerar o Setup.exe).
+- **PC:** Windows 10/11, com o instalador da versão mais recente.
 - **Celular:** Android 11+ (testado no Android 17 / Galaxy S25+), app Shizuku fork thedjchi v13.7.0 instalado e pareado (depuração sem fios, uma vez só) com "Iniciar ao ligar" e "Watchdog" ligados.
 - **Rede:** PC e celular no mesmo Wi-Fi.
 - **Jogo:** a sua própria cópia do jogo (o app não inclui nenhum arquivo de jogo, dump, `.wud`/`.wua` nem chaves).
@@ -59,8 +56,8 @@ Celular (Android)                    PC (Windows)
 
 ### 1. No PC (2 passos)
 
-1. Baixe o código-fonte, abra a pasta `windows/` e rode `build-installer.bat` (ele instala o Python/PyInstaller/Inno Setup se precisar e gera o instalador).
-2. Rode o `Recomp-Save-Sync-Setup-1.0.1.exe` gerado em `windows/installer-output/`.
+1. Baixe o instalador `Recomp-Save-Sync-Setup-4.0.0.exe` na página de versões do GitHub.
+2. Rode o instalador e escolha se a instalação é só para o usuário atual ou para todos os usuários.
 
 > **Atualizar sem perder nada:** rode o novo Setup.exe por cima da instalação antiga — token, jogos, saves e backups são preservados; o desinstalador também não os apaga.
 
@@ -112,7 +109,7 @@ Só o Wind Waker HD Recomp tem a compatibilidade do save **verificada** (primeir
 | F-Zero GX — fzero-gx-recomp | ❓ Não verificada | recomphaven.com |
 | Dusklight — Twilight Princess | ❓ Não verificada | recomphaven.com |
 
-Para verificar um jogo novo: confirme o pacote Android e o caminho do save no celular, compare os arquivos com a pasta do PC e, se forem os mesmos, atualize a entrada em `android/app/src/main/assets/recomps.json` e `windows/recomp_sync/recomps.json` (mesma lista nos dois lados).
+Para verificar um jogo novo: confirme o pacote Android e o caminho do save no celular, compare os arquivos com a pasta do PC e, se forem os mesmos, atualize a entrada em `android/app/src/main/assets/recomps.json` e `rust/recomp-sync/recomps.json` (mesma lista nos dois lados).
 
 ## Perguntas frequentes / problemas
 

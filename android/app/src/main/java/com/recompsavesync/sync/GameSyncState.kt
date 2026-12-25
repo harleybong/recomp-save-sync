@@ -49,7 +49,7 @@ object SyncInProgress {
 }
 
 /** Estado de sync por jogo, para os cartões da UI — espelho de
- *  `windows/app.py` (App.game_state). Persistido em SharedPreferences
+ *  o `app.py` da versão antiga em Python (App.game_state). Persistido em SharedPreferences
  *  para sobreviver ao fechar o app; atualizado pelo sync manual
  *  (MainActivity) e pelo sync automático (GameMonitorService).
  *

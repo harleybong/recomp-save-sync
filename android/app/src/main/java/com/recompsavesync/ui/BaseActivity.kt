@@ -88,7 +88,20 @@ abstract class BaseActivity : AppCompatActivity() {
 
     override fun setContentView(view: View) {
         val root = FrameLayout(this)
-        root.setBackgroundColor(ThemeHelper.color(this, R.attr.appBg))
+        if (ThemeHelper.isGlass(this)) {
+            // Liquid Glass: gradiente verde, azul e roxo desfocado
+            // atras de tudo; os cartoes translucidos leem como vidro.
+            root.setBackgroundColor(0xFFE8EFFF.toInt())
+            root.addView(
+                GlassBackground(this),
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                ),
+            )
+        } else {
+            root.setBackgroundColor(ThemeHelper.color(this, R.attr.appBg))
+        }
         val wrap = FrameLayout(this)
         wrap.addView(view, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))

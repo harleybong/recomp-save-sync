@@ -7,8 +7,9 @@ import java.net.ServerSocket
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
-/** Otimizacao 17: ping + upload reaproveitam a mesma conexao TCP
- *  quando o servidor mantem keep-alive, sem repetir upload. */
+/** Otimizacao 17: ping, manifesto, download, estado inicial e
+ *  upload reaproveitam a mesma conexao TCP quando o servidor
+ *  mantem keep-alive, sem repetir upload. */
 class SyncClientKeepAliveTest {
     @Test fun pingEUploadNaMesmaConexao() {
         val connections = AtomicInteger(0)
@@ -43,7 +44,13 @@ class SyncClientKeepAliveTest {
                                     }
                                     uploads.incrementAndGet()
                                 }
-                                val body = "{}"
+                                val body = when {
+                                    line.contains("/api/manifest") ->
+                                        "{\"files\":[]}"
+                                    line.contains("/api/initial") ->
+                                        "{\"done\":true,\"source\":\"pc\"}"
+                                    else -> "{}"
+                                }
                                 out.write(("HTTP/1.1 200 OK\r\nContent-Length: " +
                                     "${body.length}\r\nContent-Type: application/json\r\n\r\n" +
                                     body).toByteArray())
@@ -59,10 +66,15 @@ class SyncClientKeepAliveTest {
         try {
             val client = SyncClient("127.0.0.1", port, "")
             assertEquals(200, client.pingCode())
+            assertEquals(0, client.manifest("jogo").size)
+            assertEquals(2, client.download("jogo", "save.dat").size)
+            assertEquals(true, client.initialStatus("jogo")?.getBoolean("done"))
             client.upload("jogo", "save.dat", byteArrayOf(1, 2, 3))
+            client.setInitial("jogo", true, "android")
             assertEquals(200, client.pingCode())
             Thread.sleep(200)
-            assertEquals(1, uploads.get())
+            // Upload uma vez so, mais o POST do estado inicial.
+            assertEquals(2, uploads.get())
             assertEquals(1, connections.get())
         } finally {
             server.close()

@@ -1,0 +1,30 @@
+Recomp Save Sync - after installing
+====================================
+
+1. Open Recomp Save Sync from the Start menu (or the desktop
+   shortcut, if you chose it).
+2. The first time, choose the game folder (where the executable
+   is, e.g. Wind Waker HD.exe). Wind Waker HD Recomp comes
+   preconfigured.
+3. Note the IP and token shown in the window and use the same
+   token in the Android app.
+
+FIREWALL (needed for the phone to find the PC)
+----------------------------------------------
+The installer does not open firewall ports by itself. When
+Windows asks, the first time the app runs, allow access on the
+PRIVATE network (home). The app uses:
+  - port 8765 TCP (save HTTP server)
+  - port 8766 UDP (local network discovery)
+
+If the phone cannot find the PC, check: same Wi-Fi on both
+sides, PC network set to Private (not Public), and those ports
+allowed in Windows Firewall for the private network.
+
+YOUR SAVES ARE NOT DELETED ON UNINSTALL
+---------------------------------------
+Uninstalling removes only the program and shortcuts. The
+config.json, the store/ folder (save vault) and the
+save-backups/ folder stay in %APPDATA%\Recomp Save Sync.
+Delete that folder manually if you want to remove everything.
+The autostart entry, if you chose it, is also removed.

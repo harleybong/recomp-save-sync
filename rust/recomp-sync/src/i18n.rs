@@ -1,4 +1,4 @@
-//! Internacionalização - port de `windows/recomp_sync/i18n.py` (1.1).
+//! Internacionalização - port de `i18n.py` (1.1).
 //!
 //! Dicionários PT + EN + ES (chaves pt, en e es: 176 do Python + `games.title`,
 //! da UI, + 32 da UI completa desta rodada - ver abaixo).
@@ -236,6 +236,9 @@ El save del PC va al teléfono"),
     ("settings.language_auto", "Automático (idioma do sistema)", "Automatic (system language)", "Automático (idioma del sistema)"),
     ("settings.save", "Salvar", "Save", "Guardar"),
     ("settings.start_minimized", "Iniciar minimizado", "Start minimized", "Iniciar minimizado"),
+    ("settings.appearance", "Aparência", "Appearance", "Apariencia"),
+    ("settings.appearance_glass", "Vidro (Liquid Glass)", "Glass (Liquid Glass)", "Vidrio (Liquid Glass)"),
+    ("settings.appearance_normal", "Normal", "Normal", "Normal"),
     ("settings.theme", "Tema", "Theme", "Tema"),
     ("settings.theme_dark", "Escuro", "Dark", "Oscuro"),
     ("settings.theme_light", "Claro", "Light", "Claro"),

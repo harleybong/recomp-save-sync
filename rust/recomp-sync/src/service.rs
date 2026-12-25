@@ -1,4 +1,4 @@
-//! Serviço — port da classe `App` de `windows/app.py` (1.1.11), sem GUI.
+//! Serviço — port da classe `App` do `app.py` da versão antiga em Python (1.1.11), sem GUI.
 //!
 //! O `Service` é o `App` sem a janela Tkinter: carrega a config,
 //! arranca o servidor HTTP, os watchers, os reconcilers, a descoberta
@@ -222,6 +222,18 @@ impl Service {
 
     fn update_config(&self, f: impl FnOnce(&mut Config)) {
         f(&mut self.cfg.lock().unwrap());
+        // Toda mutacao de config invalida o cache da interface
+        // (R3): a versao da UI e a chave do cache de config,
+        // entradas e tradutor, por isso ela sobe aqui e nao so
+        // nos chamadores que lembravam de chamar bump_ui.
+        self.bump_ui();
+    }
+
+    /// Idioma guardado, sem clonar a config inteira (R3: o
+    /// tradutor da interface era remontado a partir de um clone
+    /// completo da config em cada chamada).
+    pub fn language(&self) -> String {
+        self.cfg.lock().unwrap().language.clone()
     }
 
     pub fn ui_version(&self) -> u64 {
@@ -898,6 +910,21 @@ impl Service {
     pub fn set_theme(&self, theme: &str) {
         let theme = if theme == "light" { "light" } else { "dark" }.to_string();
         self.update_config(|cfg| cfg.theme = theme);
+        self.save();
+        self.bump_ui();
+    }
+
+    /// Guarda a aparência (`"normal"` | `"glass"`, Liquid Glass)
+    /// na config, espelhada no Android. Valor desconhecido vira
+    /// normal, como na leitura da config.
+    pub fn set_appearance(&self, appearance: &str) {
+        let appearance = if appearance == "glass" {
+            "glass"
+        } else {
+            "normal"
+        }
+        .to_string();
+        self.update_config(|cfg| cfg.appearance = appearance);
         self.save();
         self.bump_ui();
     }

@@ -16,4 +16,16 @@
     <attr name="appError" format="color" />
     <attr name="appErrorSoft" format="color" />
     <attr name="appMuted" format="color" />
+    <!-- Liquid Glass: raios e brilho superior dos cartoes e da barra.
+         No modo normal o brilho e transparente e os raios sao os de
+         sempre; no vidro, raio 24 nos cartoes, capsula na barra e
+         brilho branco no topo, como na previa aprovada. -->
+    <attr name="appCardRadius" format="dimension" />
+    <attr name="appGameCardRadius" format="dimension" />
+    <attr name="appNavRadius" format="dimension" />
+    <attr name="appButtonRadius" format="dimension" />
+    <attr name="appHighlight" format="color" />
+    <attr name="appHighlightEnd" format="color" />
+    <attr name="appButtonStart" format="color" />
+    <attr name="appButtonEnd" format="color" />
 </resources>

@@ -21,6 +21,36 @@ object ThemeHelper {
     const val THEME_OLED = "oled"
     private const val KEY = "theme"
 
+    /** Interface: normal (temas Claro, Escuro e OLED) ou vidro
+     *  (Liquid Glass da previa aprovada). Escolha nos Ajustes,
+     *  guardada a parte do tema: voltar ao normal devolve o tema
+     *  que estava escolhido. */
+    const val INTERFACE_NORMAL = "normal"
+    const val INTERFACE_GLASS = "glass"
+    private const val KEY_INTERFACE = "interface_mode"
+
+    fun migrateInterface(raw: String?): String =
+        if (raw == INTERFACE_GLASS) INTERFACE_GLASS else INTERFACE_NORMAL
+
+    fun interfaceMode(ctx: Context): String {
+        val prefs = MainActivity.prefs(ctx)
+        val raw = prefs.getString(KEY_INTERFACE, INTERFACE_NORMAL)
+        val migrated = migrateInterface(raw)
+        if (migrated != raw) {
+            prefs.edit().putString(KEY_INTERFACE, migrated).apply()
+        }
+        return migrated
+    }
+
+    fun isGlass(ctx: Context): Boolean =
+        interfaceMode(ctx) == INTERFACE_GLASS
+
+    fun setInterface(ctx: Context, mode: String) {
+        MainActivity.prefs(ctx).edit()
+            .putString(KEY_INTERFACE, migrateInterface(mode)).apply()
+        apply(ctx)
+    }
+
     fun migrate(raw: String?): String = when (raw) {
         THEME_LIGHT, "sunset84" -> THEME_LIGHT
         THEME_DARK, "arcade" -> THEME_DARK
@@ -42,24 +72,33 @@ object ThemeHelper {
     }
 
     fun apply(ctx: Context) {
+        // O vidro e claro como na previa; dialogos e menus acompanham.
         AppCompatDelegate.setDefaultNightMode(
-            if (current(ctx) == THEME_LIGHT) AppCompatDelegate.MODE_NIGHT_NO
-            else AppCompatDelegate.MODE_NIGHT_YES,
+            if (isGlass(ctx) || current(ctx) == THEME_LIGHT) {
+                AppCompatDelegate.MODE_NIGHT_NO
+            } else {
+                AppCompatDelegate.MODE_NIGHT_YES
+            },
         )
     }
 
     fun applyTo(activity: Activity) {
         apply(activity)
         activity.setTheme(
-            when (current(activity)) {
-                THEME_DARK -> R.style.Theme_Recomp_Dark
-                THEME_OLED -> R.style.Theme_Recomp_Oled
-                else -> R.style.Theme_Recomp_Light
+            when {
+                isGlass(activity) -> R.style.Theme_Recomp_Glass
+                else -> when (current(activity)) {
+                    THEME_DARK -> R.style.Theme_Recomp_Dark
+                    THEME_OLED -> R.style.Theme_Recomp_Oled
+                    else -> R.style.Theme_Recomp_Light
+                }
             },
         )
     }
 
-    fun isLight(ctx: Context): Boolean = current(ctx) == THEME_LIGHT
+    /** Barras do sistema com icones escuros: Claro e vidro. */
+    fun isLight(ctx: Context): Boolean =
+        isGlass(ctx) || current(ctx) == THEME_LIGHT
 
     fun color(ctx: Context, attr: Int): Int {
         val tv = TypedValue()

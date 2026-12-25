@@ -1,4 +1,4 @@
-//! Exportar backup — port de `build_backup_zip` de `windows/app.py` (1.0).
+//! Exportar backup — port de `build_backup_zip` do `app.py` da versão antiga em Python (1.0).
 //!
 //! O botão "Exportar backup" (tela Log) guarda num zip em Downloads:
 //! `config.json`, o índice do store (`store-index.json`: por jogo,

@@ -1,10 +1,10 @@
-; Inno Setup — Recomp Save Sync 3.0.5 (Windows, Rust)
+; Inno Setup — Recomp Save Sync 4.0.0 (Windows, Rust)
 ;
 ; Compilar no GitHub Actions (workflow .github/workflows/rust.yml,
 ; job build-windows): depois do `cargo build --release -p recomp-sync`,
 ; o job instala o Inno Setup e corre
 ;   ISCC.exe rust/installer/Recomp-Save-Sync.iss
-; O instalador sai em rust/installer-output\Recomp-Save-Sync-Setup-3.0.5.exe
+; O instalador sai em rust/installer-output\Recomp-Save-Sync-Setup-4.0.0.exe
 ; e é publicado como artefato (recomp-sync-windows-setup).
 ; Localmente, com o Inno Setup instalado e o .exe já gerado:
 ;   ISCC.exe rust\installer\Recomp-Save-Sync.iss
@@ -57,7 +57,7 @@
 ;     save-backups/, config.json.bak.*) fica.
 ;   - MIGRAÇÃO da 1.1.x: o AppId é o MESMO da 1.1.x, por isso instalar
 ;     a 2.0 por cima da 1.1.x é uma atualização normal (e a versão
-;     3.0.5 é maior que qualquer 1.1.x, por isso o bloqueio de
+;     4.0.0 é maior que qualquer 1.1.x, por isso o bloqueio de
 ;     downgrade não dispara). Os dados no AppData são os mesmos e o
 ;     app Rust lê-os no mesmo formato — ver
 ;     rust/recomp-sync/src/paths.rs (migrate_legacy_data).
@@ -70,10 +70,10 @@
 ;       em %APPDATA%\Recomp Save Sync (config, saves, backups)
 ;       NÃO são apagados na desinstalação — ver acima.
 ;   (b) Instalar a nova versão mantendo as configurações — o
-;       comportamento de atualização de sempre: instala a 3.0.5 na
+;       comportamento de atualização de sempre: instala a 4.0.0 na
 ;       mesma pasta, config.json preservado (com o backup de
 ;       precaução config.json.bak.<data-hora>).
-;   (c) Instalação limpa — instala a 3.0.5 do zero e APAGA o
+;   (c) Instalação limpa — instala a 4.0.0 do zero e APAGA o
 ;       config.json (configuração e lista de jogos). Os saves em
 ;       store/ e os backups (save-backups/ e os config.json.bak.*)
 ;       são MANTIDOS. Como o config.json guarda o token, depois de
@@ -82,9 +82,9 @@
 ;       feito — a configuração antiga fica guardada num
 ;       config.json.bak.<data-hora>.
 ;   (d) Reparar a instalação atual — reinstala os ficheiros da
-;       3.0.5 por cima da instalação atual, mantendo o config.json.
+;       4.0.0 por cima da instalação atual, mantendo o config.json.
 ;       Serve para quando o app não abre ou faltam ficheiros, e
-;       funciona mesmo que a versão instalada já seja a 3.0.5 (o
+;       funciona mesmo que a versão instalada já seja a 4.0.0 (o
 ;       bloqueio de downgrade não impede o reparo da mesma versão).
 ;   - Deteção: a chave de desinstalação do AppId (registo) + o
 ;     .exe na pasta instalada (InstallLocation). Se o registo existir
@@ -129,7 +129,7 @@
 ; desmarcá-la lá apaga a entrada criada aqui.
 
 #define MyAppName "Recomp Save Sync"
-#define MyAppVersion "3.0.5"
+#define MyAppVersion "4.0.0"
 #define MyAppPublisher "Recomp Save Sync"
 #define MyAppExeName "recomp-sync.exe"
 
@@ -152,7 +152,19 @@ UsePreviousAppDir=yes
 AppMutex=RecompSaveSyncSingleInstance
 CloseApplications=yes
 ArchitecturesInstallIn64BitMode=x64compatible
-PrivilegesRequired=admin
+; Escopo escolhido na instalacao nova, nos tres idiomas: so o
+; usuario atual (sem administrador, pasta no perfil, atalhos e
+; desinstalador do usuario) ou todos os usuarios (administrador,
+; Program Files, atalhos e desinstalador de todos). O dialogo do
+; Inno pergunta; /ALLUSERS e /CURRENTUSER valem na linha de
+; comando para a atualizacao dentro do app respeitar o escopo ja
+; instalado. Atualizacao reutiliza escopo, pasta, grupo e tarefas
+; anteriores, sem trocar de escopo em silencio nem duplicar.
+PrivilegesRequired=lowest
+PrivilegesRequiredOverridesAllowed=dialog commandline
+UsePreviousPrivileges=yes
+UsePreviousGroup=yes
+UsePreviousTasks=yes
 OutputDir=installer-output
 OutputBaseFilename=Recomp-Save-Sync-Setup-{#MyAppVersion}
 SetupIconFile=
@@ -169,10 +181,98 @@ SourceDir={#SourcePath}\..
 
 [Languages]
 Name: "brazilianportuguese"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
+Name: "english"; MessagesFile: "compiler:Default.isl"; InfoAfterFile: "installer\pos-instalacao-en.txt"
+Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"; InfoAfterFile: "installer\pos-instalacao-es.txt"
+
+[Messages]
+english.PrivilegesRequiredOverrideTitle=Select Setup Install Mode
+english.PrivilegesRequiredOverrideInstruction=Select install mode
+english.PrivilegesRequiredOverrideText1=%1 can be installed for all users (requires administrative privileges), or for the current user only.
+english.PrivilegesRequiredOverrideText2=%1 can be installed for the current user only, or for all users (requires administrative privileges).
+english.PrivilegesRequiredOverrideAllUsers=Install for &all users
+english.PrivilegesRequiredOverrideAllUsersRecommended=Install for &all users (recommended)
+english.PrivilegesRequiredOverrideCurrentUser=Install for the &current user only
+english.PrivilegesRequiredOverrideCurrentUserRecommended=Install for the &current user only (recommended)
+brazilianportuguese.PrivilegesRequiredOverrideTitle=Selecionar o modo de instalação
+brazilianportuguese.PrivilegesRequiredOverrideInstruction=Selecione o modo de instalação
+brazilianportuguese.PrivilegesRequiredOverrideText1=%1 pode ser instalado para todos os usuários (requer privilégios de administrador) ou só para o usuário atual.
+brazilianportuguese.PrivilegesRequiredOverrideText2=%1 pode ser instalado só para o usuário atual ou para todos os usuários (requer privilégios de administrador).
+brazilianportuguese.PrivilegesRequiredOverrideAllUsers=Instalar para &todos os usuários
+brazilianportuguese.PrivilegesRequiredOverrideAllUsersRecommended=Instalar para &todos os usuários (recomendado)
+brazilianportuguese.PrivilegesRequiredOverrideCurrentUser=Instalar só para o usuário &atual
+brazilianportuguese.PrivilegesRequiredOverrideCurrentUserRecommended=Instalar só para o usuário &atual (recomendado)
+spanish.PrivilegesRequiredOverrideTitle=Seleccionar el modo de instalación
+spanish.PrivilegesRequiredOverrideInstruction=Seleccione el modo de instalación
+spanish.PrivilegesRequiredOverrideText1=%1 puede instalarse para todos los usuarios (requiere privilegios de administrador) o solo para el usuario actual.
+spanish.PrivilegesRequiredOverrideText2=%1 puede instalarse solo para el usuario actual o para todos los usuarios (requiere privilegios de administrador).
+spanish.PrivilegesRequiredOverrideAllUsers=Instalar para &todos los usuarios
+spanish.PrivilegesRequiredOverrideAllUsersRecommended=Instalar para &todos los usuarios (recomendado)
+spanish.PrivilegesRequiredOverrideCurrentUser=Instalar solo para el usuario &actual
+spanish.PrivilegesRequiredOverrideCurrentUserRecommended=Instalar solo para el usuario &actual (recomendado)
+
+[CustomMessages]
+brazilianportuguese.AutostartTask=Iniciar junto com o Windows (escondido na bandeja)
+english.AutostartTask=Start with Windows (hidden in the tray)
+spanish.AutostartTask=Iniciar con Windows (oculto en la bandeja)
+brazilianportuguese.ChoiceTitle=Já existe uma versão instalada
+english.ChoiceTitle=A version is already installed
+spanish.ChoiceTitle=Ya hay una versión instalada
+brazilianportuguese.ChoiceSub=Escolha o que fazer com a instalação atual do Recomp Save Sync.
+english.ChoiceSub=Choose what to do with the current Recomp Save Sync installation.
+spanish.ChoiceSub=Elige qué hacer con la instalación actual de Recomp Save Sync.
+brazilianportuguese.ChoiceIntro=Foi encontrada a versão %1 do Recomp Save Sync neste PC.%nEscolha o que fazer com ela:
+english.ChoiceIntro=Recomp Save Sync version %1 was found on this PC.%nChoose what to do with it:
+spanish.ChoiceIntro=Se encontró la versión %1 de Recomp Save Sync en este PC.%nElige qué hacer con ella:
+brazilianportuguese.RemoveCaption=Remover a versão atual
+english.RemoveCaption=Remove the current version
+spanish.RemoveCaption=Quitar la versión actual
+brazilianportuguese.RemoveDesc=Desinstala o Recomp Save Sync e termina o instalador sem instalar nada. Os saves e os backups em %APPDATA% não são apagados.
+english.RemoveDesc=Uninstalls Recomp Save Sync and ends setup without installing anything. Saves and backups in %APPDATA% are not deleted.
+spanish.RemoveDesc=Desinstala Recomp Save Sync y termina el instalador sin instalar nada. Los saves y las copias en %APPDATA% no se borran.
+brazilianportuguese.KeepCaption=Instalar a versão %1 mantendo as configurações
+english.KeepCaption=Install version %1 keeping settings
+spanish.KeepCaption=Instalar la versión %1 manteniendo la configuración
+brazilianportuguese.KeepDesc=Instala a versão %1 na mesma pasta e no mesmo escopo. A configuração, os jogos, os saves e os backups ficam como estão.
+english.KeepDesc=Installs version %1 in the same folder and the same scope. Settings, games, saves and backups stay as they are.
+spanish.KeepDesc=Instala la versión %1 en la misma carpeta y el mismo ámbito. La configuración, los juegos, los saves y las copias quedan como están.
+brazilianportuguese.CleanCaption=Instalação limpa (sem manter as configurações)
+english.CleanCaption=Clean install (do not keep settings)
+spanish.CleanCaption=Instalación limpia (sin mantener la configuración)
+brazilianportuguese.CleanDesc=Instala a versão %1 do zero e apaga o config.json (configuração e lista de jogos). Os saves e os backups são MANTIDOS. Depois será preciso emparelhar o celular outra vez.
+english.CleanDesc=Installs version %1 from scratch and deletes config.json (settings and game list). Saves and backups are KEPT. You will need to pair the phone again afterwards.
+spanish.CleanDesc=Instala la versión %1 desde cero y borra config.json (configuración y lista de juegos). Los saves y las copias se MANTIENEN. Después habrá que emparejar el teléfono otra vez.
+brazilianportuguese.RepairCaption=Reparar a instalação atual
+english.RepairCaption=Repair the current installation
+spanish.RepairCaption=Reparar la instalación actual
+brazilianportuguese.RepairDesc=Reinstala os ficheiros da versão %1 por cima da instalação atual, mantendo a configuração e o escopo.
+english.RepairDesc=Reinstalls the version %1 files over the current installation, keeping settings and scope.
+spanish.RepairDesc=Reinstala los archivos de la versión %1 sobre la instalación actual, manteniendo la configuración y el ámbito.
+brazilianportuguese.WelcomeTitle=Já existe uma versão instalada
+english.WelcomeTitle=A version is already installed
+spanish.WelcomeTitle=Ya hay una versión instalada
+brazilianportuguese.WelcomeBody=Já existe uma instalação do Recomp Save Sync %1 neste PC.%n%nNa próxima página, escolha o que fazer com ela: remover, atualizar mantendo as configurações, fazer uma instalação limpa ou reparar. A atualização mantém a pasta e o escopo já instalados.%n%nOs saves sincronizados e os backups em %%APPDATA%%\Recomp Save Sync nunca são apagados por este instalador.
+english.WelcomeBody=Recomp Save Sync %1 is already installed on this PC.%n%nOn the next page, choose what to do with it: remove, update keeping settings, clean install or repair. Updating keeps the installed folder and scope.%n%nSynced saves and backups in %%APPDATA%%\Recomp Save Sync are never deleted by this installer.
+spanish.WelcomeBody=Ya hay una instalación de Recomp Save Sync %1 en este PC.%n%nEn la página siguiente, elige qué hacer con ella: quitar, actualizar manteniendo la configuración, instalación limpia o reparar. La actualización mantiene la carpeta y el ámbito ya instalados.%n%nLos saves sincronizados y las copias en %%APPDATA%%\Recomp Save Sync nunca se borran con este instalador.
+brazilianportuguese.Downgrade=A versão %1 do Recomp Save Sync já está instalada e é mais recente que este instalador (%2).%n%nPara voltar a uma versão anterior, desinstale primeiro a versão atual.
+english.Downgrade=Recomp Save Sync %1 is already installed and is newer than this installer (%2).%n%nTo go back to an older version, uninstall the current version first.
+spanish.Downgrade=Recomp Save Sync %1 ya está instalado y es más reciente que este instalador (%2).%n%nPara volver a una versión anterior, desinstala primero la versión actual.
+brazilianportuguese.NoUninstaller=Não encontrei o desinstalador da versão atual (%1).%nEscolha outra opção ou remova a versão atual nas Configurações do Windows.
+english.NoUninstaller=Could not find the current version uninstaller (%1).%nChoose another option or remove the current version in Windows Settings.
+spanish.NoUninstaller=No se encontró el desinstalador de la versión actual (%1).%nElige otra opción o quita la versión actual en la Configuración de Windows.
+brazilianportuguese.RemoveFailed=Não consegui remover a versão atual.%nEscolha outra opção ou remova a versão atual nas Configurações do Windows.
+english.RemoveFailed=Could not remove the current version.%nChoose another option or remove the current version in Windows Settings.
+spanish.RemoveFailed=No se pudo quitar la versión actual.%nElige otra opción o quita la versión actual en la Configuración de Windows.
+brazilianportuguese.Removed=A versão %1 do Recomp Save Sync foi removida deste PC.%nO instalador vai fechar sem instalar nada.
+english.Removed=Recomp Save Sync %1 was removed from this PC.%nSetup will close without installing anything.
+spanish.Removed=Recomp Save Sync %1 se quitó de este PC.%nEl instalador se cerrará sin instalar nada.
+
+brazilianportuguese.ScopeSwitchBlocked=O Recomp Save Sync já está instalado no outro escopo (usuário atual ou todos os usuários). A atualização mantém o escopo já instalado; para trocar, desinstale a cópia existente primeiro. Suas configurações e saves são mantidos.
+english.ScopeSwitchBlocked=Recomp Save Sync is already installed in the other scope (current user or all users). Updating keeps the installed scope; to switch, uninstall the existing copy first. Your settings and saves are kept.
+spanish.ScopeSwitchBlocked=Recomp Save Sync ya está instalado en el otro ámbito (usuario actual o todos los usuarios). La actualización mantiene el ámbito ya instalado; para cambiar, desinstala primero la copia existente. Tu configuración y tus saves se conservan.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
-Name: "autostart"; Description: "Iniciar junto com o Windows (escondido na bandeja)"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+Name: "autostart"; Description: "{cm:AutostartTask}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
 ; O .exe é gerado pelo `cargo build --release -p recomp-sync` (no CI,
@@ -195,7 +295,9 @@ Type: files; Name: "{app}\{#MyAppExeName}"
 ; escreve nas Configurações — ver rust/recomp-sync/src/autostart.rs
 ; (APP_NAME = "RecompSaveSync", comando com --tray para arrancar
 ; escondido na bandeja). Apagado na desinstalação.
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "RecompSaveSync"; ValueData: """{app}\{#MyAppExeName}"" --tray"; Tasks: autostart; Flags: uninsdeletevalue
+; HKA segue o escopo: HKLM em todos os usuarios, HKCU so neste
+; usuario. O app le os dois e escreve o dele em HKCU.
+Root: HKA; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "RecompSaveSync"; ValueData: """{app}\{#MyAppExeName}"" --tray"; Tasks: autostart; Flags: uninsdeletevalue
 
 [Code]
 // ------------------------------------------------------------------
@@ -347,9 +449,7 @@ begin
     // de escolha nem chega a aparecer neste caso — o reparo com um
     // instalador mais antigo substituiria ficheiros mais recentes
     // por ficheiros mais antigos.
-    MsgBox('Já existe uma versão mais recente do Recomp Save Sync (' + InstalledVersion + ') instalada neste PC.' + #13#10 + #13#10 +
-      'Este instalador é a versão {#MyAppVersion} e não pode substituir uma versão mais recente.' + #13#10 +
-      'Para voltar a uma versão anterior, desinstale primeiro a versão atual no Painel de Controlo.',
+    MsgBox(FmtMessage(CustomMessage('Downgrade'), [InstalledVersion, '{#MyAppVersion}']),
       mbInformation, MB_OK);
     Result := False;
   end;
@@ -382,11 +482,8 @@ var
 begin
   if IsUpdateMode then
   begin
-    WizardForm.WelcomeLabel1.Caption := 'Já existe uma versão instalada';
-    WizardForm.WelcomeLabel2.Caption := 'Já existe uma instalação do Recomp Save Sync ' + InstalledVersion +
-      ' neste PC.' + #13#10 + #13#10 +
-      'Na próxima página, escolha o que fazer com ela: remover, atualizar mantendo as configurações, fazer uma instalação limpa ou reparar.' + #13#10 + #13#10 +
-      'Os saves sincronizados e os backups em %APPDATA%\Recomp Save Sync nunca são apagados por este instalador.';
+    WizardForm.WelcomeLabel1.Caption := CustomMessage('WelcomeTitle');
+    WizardForm.WelcomeLabel2.Caption := FmtMessage(CustomMessage('WelcomeBody'), [InstalledVersion]);
   end;
 
   // Página de escolha — criada sempre (mesmo numa instalação nova),
@@ -394,13 +491,12 @@ begin
   // página (ver ShouldSkipPage). Só é mostrada quando há uma versão
   // instalada. Fica logo a seguir às Boas-vindas (wpWelcome).
   ChoicePage := CreateCustomPage(wpWelcome,
-    'Já existe uma versão instalada',
-    'Escolha o que fazer com a instalação atual do Recomp Save Sync.');
+    CustomMessage('ChoiceTitle'),
+    CustomMessage('ChoiceSub'));
 
   Intro := TLabel.Create(ChoicePage);
   Intro.Parent := ChoicePage.Surface;
-  Intro.Caption := 'Foi encontrada a versão ' + InstalledVersion + ' do Recomp Save Sync neste PC.' + #13#10 +
-    'Escolha o que fazer com ela:';
+  Intro.Caption := FmtMessage(CustomMessage('ChoiceIntro'), [InstalledVersion]);
   Intro.Left := ScaleX(0);
   Intro.Top := ScaleY(0);
   Intro.Width := ScaleX(411);
@@ -410,7 +506,7 @@ begin
 
   RadioRemove := TRadioButton.Create(ChoicePage);
   RadioRemove.Parent := ChoicePage.Surface;
-  RadioRemove.Caption := 'Remover a versão atual';
+  RadioRemove.Caption := CustomMessage('RemoveCaption');
   RadioRemove.Left := ScaleX(0);
   RadioRemove.Top := ScaleY(32);
   RadioRemove.Width := ScaleX(411);
@@ -420,7 +516,7 @@ begin
 
   DescRemove := TLabel.Create(ChoicePage);
   DescRemove.Parent := ChoicePage.Surface;
-  DescRemove.Caption := 'Desinstala o Recomp Save Sync e termina o instalador sem instalar nada. Os saves e os backups em %APPDATA% não são apagados.';
+  DescRemove.Caption := CustomMessage('RemoveDesc');
   DescRemove.Left := ScaleX(16);
   DescRemove.Top := ScaleY(50);
   DescRemove.Width := ScaleX(395);
@@ -430,7 +526,7 @@ begin
 
   RadioKeep := TRadioButton.Create(ChoicePage);
   RadioKeep.Parent := ChoicePage.Surface;
-  RadioKeep.Caption := 'Instalar a versão {#MyAppVersion} mantendo as configurações';
+  RadioKeep.Caption := FmtMessage(CustomMessage('KeepCaption'), ['{#MyAppVersion}']);
   RadioKeep.Left := ScaleX(0);
   RadioKeep.Top := ScaleY(80);
   RadioKeep.Width := ScaleX(411);
@@ -440,7 +536,7 @@ begin
 
   DescKeep := TLabel.Create(ChoicePage);
   DescKeep.Parent := ChoicePage.Surface;
-  DescKeep.Caption := 'Instala a versão {#MyAppVersion} na mesma pasta. A configuração, os jogos, os saves e os backups ficam como estão.';
+  DescKeep.Caption := FmtMessage(CustomMessage('KeepDesc'), ['{#MyAppVersion}']);
   DescKeep.Left := ScaleX(16);
   DescKeep.Top := ScaleY(98);
   DescKeep.Width := ScaleX(395);
@@ -450,7 +546,7 @@ begin
 
   RadioClean := TRadioButton.Create(ChoicePage);
   RadioClean.Parent := ChoicePage.Surface;
-  RadioClean.Caption := 'Instalação limpa (sem manter as configurações)';
+  RadioClean.Caption := CustomMessage('CleanCaption');
   RadioClean.Left := ScaleX(0);
   RadioClean.Top := ScaleY(128);
   RadioClean.Width := ScaleX(411);
@@ -460,7 +556,7 @@ begin
 
   DescClean := TLabel.Create(ChoicePage);
   DescClean.Parent := ChoicePage.Surface;
-  DescClean.Caption := 'Instala a versão {#MyAppVersion} do zero e apaga o config.json (configuração e lista de jogos). Os saves e os backups são MANTIDOS. Depois será preciso emparelhar o celular outra vez.';
+  DescClean.Caption := FmtMessage(CustomMessage('CleanDesc'), ['{#MyAppVersion}']);
   DescClean.Left := ScaleX(16);
   DescClean.Top := ScaleY(146);
   DescClean.Width := ScaleX(395);
@@ -470,7 +566,7 @@ begin
 
   RadioRepair := TRadioButton.Create(ChoicePage);
   RadioRepair.Parent := ChoicePage.Surface;
-  RadioRepair.Caption := 'Reparar a instalação atual';
+  RadioRepair.Caption := CustomMessage('RepairCaption');
   RadioRepair.Left := ScaleX(0);
   RadioRepair.Top := ScaleY(190);
   RadioRepair.Width := ScaleX(411);
@@ -480,7 +576,7 @@ begin
 
   DescRepair := TLabel.Create(ChoicePage);
   DescRepair.Parent := ChoicePage.Surface;
-  DescRepair.Caption := 'Reinstala os ficheiros da versão {#MyAppVersion} por cima da instalação atual, mantendo a configuração.';
+  DescRepair.Caption := FmtMessage(CustomMessage('RepairDesc'), ['{#MyAppVersion}']);
   DescRepair.Left := ScaleX(16);
   DescRepair.Top := ScaleY(208);
   DescRepair.Width := ScaleX(395);
@@ -517,30 +613,24 @@ begin
       Uninstaller := GetInstalledDir() + '\unins000.exe';
       if not FileExists(Uninstaller) then
       begin
-        MsgBox('Não encontrei o desinstalador da versão atual (' + Uninstaller + ').' + #13#10 +
-          'Escolha outra opção ou remova a versão atual no Painel de Controlo.',
+        MsgBox(FmtMessage(CustomMessage('NoUninstaller'), [Uninstaller]),
           mbError, MB_OK);
         Result := False;
         Exit;
       end;
       if not Exec(Uninstaller, '/SILENT', '', SW_SHOW, ewWaitUntilTerminated, ResultCode) then
       begin
-        MsgBox('Não consegui correr o desinstalador da versão atual.' + #13#10 +
-          'Escolha outra opção ou remova a versão atual no Painel de Controlo.',
-          mbError, MB_OK);
+        MsgBox(CustomMessage('RemoveFailed'), mbError, MB_OK);
         Result := False;
       end
       else if ResultCode <> 0 then
       begin
-        MsgBox('A remoção da versão atual terminou com um erro (código ' + IntToStr(ResultCode) + ').' + #13#10 +
-          'Escolha outra opção ou remova a versão atual no Painel de Controlo.',
-          mbError, MB_OK);
+        MsgBox(CustomMessage('RemoveFailed'), mbError, MB_OK);
         Result := False;
       end
       else
       begin
-        MsgBox('A versão ' + InstalledVersion + ' do Recomp Save Sync foi removida deste PC.' + #13#10 +
-          'O instalador vai fechar sem instalar nada.',
+        MsgBox(FmtMessage(CustomMessage('Removed'), [InstalledVersion]),
           mbInformation, MB_OK);
         RemoveAndExit := True;
         WizardForm.Close;
@@ -604,6 +694,26 @@ begin
     else
       Log('AVISO: instalacao limpa nao conseguiu apagar ' + ConfigPath);
   end;
+end;
+
+// Escopo da instalacao existente: chave de desinstalacao em HKLM
+// e todos os usuarios; so em HKCU e usuario atual.
+function InstalledForAllUsers(): Boolean;
+var
+  Value: String;
+begin
+  Result := RegQueryStringValue(HKLM64, UninstallKey, 'DisplayVersion', Value) or
+    RegQueryStringValue(HKLM32, UninstallKey, 'DisplayVersion', Value);
+end;
+
+// Atualizacao nunca troca de escopo em silencio nem duplica a
+// instalacao: se o modo escolhido for o outro escopo, para aqui
+// e explica, mantendo configuracoes e saves.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  if IsUpdateMode and (InstalledForAllUsers() <> IsAdminInstallMode) then
+    Result := CustomMessage('ScopeSwitchBlocked');
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);

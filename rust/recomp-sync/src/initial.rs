@@ -1,4 +1,4 @@
-//! Sync inicial — port de `windows/recomp_sync/initial.py`.
+//! Sync inicial — port de `initial.py` da versão antiga em Python.
 //!
 //! Escolha da origem do primeiro sync (PC ou celular), em vez de o
 //! primeiro sync decidir sozinho pelo mtime mais recente.

@@ -20,11 +20,10 @@ local.properties
 *.keystore
 keystore.properties
 # Dados do usuário — nunca subir (o config.json tem o token do sync)
-windows/config.json
-windows/store/
-windows/save-backups/
 android/app/build/
 # Ferramentas baixadas na VM (podem ser baixadas de novo)
 android/build-tools/
 
 rust/target/
+# .so gerado pelo cargo-ndk na compilacao do Android
+android/app/src/main/jniLibs/

@@ -73,6 +73,49 @@
                 android:textColor="?attr/appText" />
         </RadioGroup>
 
+        <!-- Interface: normal ou vidro (Liquid Glass) -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:text="@string/settings_interface"
+            android:textColor="?attr/appText"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="@string/settings_interface_hint"
+            android:textColor="?attr/appSecondary"
+            android:textSize="13sp" />
+
+        <RadioGroup
+            android:id="@+id/rgInterface"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/card_background"
+            android:padding="8dp">
+
+            <RadioButton
+                android:id="@+id/rbInterfaceNormal"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:text="@string/interface_normal"
+                android:textColor="?attr/appText" />
+
+            <RadioButton
+                android:id="@+id/rbInterfaceGlass"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:text="@string/interface_glass"
+                android:textColor="?attr/appText" />
+        </RadioGroup>
+
         <!-- Tema -->
         <TextView
             android:layout_width="wrap_content"

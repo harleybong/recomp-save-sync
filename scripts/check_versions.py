@@ -13,6 +13,10 @@ vals = {
  'manifest': grab('rust/recomp-sync/manifest.xml', r'assemblyIdentity[^>]*version="([0-9.]+).0"'),
 }
 iss = (root/'rust/installer/Recomp-Save-Sync.iss').read_text(errors='ignore')
+wf = (root/'.github/workflows/rust.yml').read_text(errors='ignore')
+assert not re.search(r'Recomp-Save-Sync-Setup-\d', wf), 'rust.yml com versao do instalador fixa; usar glob'
+code = grab('android/app/build.gradle.kts', r'versionCode = (\d+)')
+print('versionCode', code)
 assert 'OutputBaseFilename=Recomp-Save-Sync-Setup-{#MyAppVersion}' in iss, 'OutputBaseFilename deve derivar de MyAppVersion'
 uniq = set(vals.values())
 print(vals)

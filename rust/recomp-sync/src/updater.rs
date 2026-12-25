@@ -1,4 +1,4 @@
-//! Atualização automática - port de `windows/recomp_sync/updater.py` (1.1).
+//! Atualização automática - port de `updater.py` da versão antiga em Python (1.1).
 //!
 //! Verifica novas versões nas releases do próprio repo
 //! (`harleybong/recomp-save-sync`) pela API pública do GitHub - sem
@@ -338,6 +338,36 @@ pub fn download_update(
 /// Executa o Setup.exe - o instalador pede a confirmação ao
 /// utilizador (nada é instalado em silêncio). Devolve `true` se
 /// lançou, `false` se o ficheiro não existir.
+/// Escopo da instalacao atual, para a atualizacao respeitar o
+/// escopo ja instalado sem trocar em silencio nem duplicar:
+/// chave de desinstalacao em HKLM e todos os usuarios, em HKCU e
+/// so o usuario atual. Sem chave (exe solto), nenhum argumento e
+/// o instalador pergunta como numa instalacao nova.
+#[cfg(windows)]
+fn argumento_escopo() -> Option<&'static str> {
+    use winreg::enums::*;
+    use winreg::RegKey;
+    const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{EC050B95-FD92-4BE0-9AF8-AEC28832A100}_is1";
+    let exe_dir = std::env::current_exe()
+        .ok()?
+        .parent()?
+        .to_string_lossy()
+        .to_lowercase();
+    for (root, arg) in [
+        (HKEY_LOCAL_MACHINE, "/ALLUSERS"),
+        (HKEY_CURRENT_USER, "/CURRENTUSER"),
+    ] {
+        if let Ok(key) = RegKey::predef(root).open_subkey_with_flags(UNINSTALL_KEY, KEY_READ) {
+            if let Ok(dir) = key.get_value::<String, _>("InstallLocation") {
+                if dir.trim_end_matches('\\').to_lowercase() == exe_dir.trim_end_matches('\\') {
+                    return Some(arg);
+                }
+            }
+        }
+    }
+    None
+}
+
 pub fn launch_installer(path: &Path) -> bool {
     if !path.is_file() {
         return false;
@@ -348,9 +378,12 @@ pub fn launch_installer(path: &Path) -> bool {
         use std::os::windows::process::CommandExt;
         const DETACHED_PROCESS: u32 = 0x0000_0008;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        std::process::Command::new("cmd")
-            .args(["/C", "start", "", &path.to_string_lossy()])
-            .creation_flags(DETACHED_PROCESS | CREATE_NO_WINDOW)
+        let mut cmd = std::process::Command::new("cmd");
+        cmd.args(["/C", "start", "", &path.to_string_lossy()]);
+        if let Some(escopo) = argumento_escopo() {
+            cmd.arg(escopo);
+        }
+        cmd.creation_flags(DETACHED_PROCESS | CREATE_NO_WINDOW)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())

@@ -1,5 +1,5 @@
 //! Capas dos jogos no Windows — port de
-//! `windows/recomp_sync/covers.py` (1.1.8).
+//! `covers.py` da versão antiga em Python (1.1.8).
 //!
 //! A capa vem do `art.cover` do catálogo Recompa (SteamGridDB), como
 //! no Android. O lookup usa o catálogo já carregado

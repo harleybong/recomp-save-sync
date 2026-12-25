@@ -1,6 +1,6 @@
 //! Núcleo de sincronização — puro, sem rede e sem GUI.
 //!
-//! Port de `windows/recomp_sync/sync_core.py` (1.1.11).
+//! Port de `sync_core.py` da versão antiga em Python (1.1.11).
 //!
 //! Regras (iguais às do Python):
 //! - Sincroniza a pasta inteira do save, não um arquivo só.
