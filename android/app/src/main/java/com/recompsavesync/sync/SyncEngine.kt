@@ -10,7 +10,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** Motor de sync no Android — decisão no Rust (`RustCore`), execução aqui.
+/** Motor de sync no Android - decisão no Rust (`RustCore`), execução aqui.
  *
  *  Regras (as do `plan_sync_lazy` do Rust, iguais às da 1.1.11):
  *  hash SHA-256 igual = nada a fazer; se diferir, vence o mais
@@ -22,14 +22,29 @@ import java.util.Locale
  *  implementação, partilhada com o Windows; a execução (ler/enviar/
  *  receber/escrever) continua aqui, porque precisa do Shizuku e do
  *  `SyncClient`. A otimização 1.0.1 mantém-se: mesmo tamanho E mesmo
- *  mtime = igual sem ler o arquivo — o plano vem em duas fases e só
+ *  mtime = igual sem ler o arquivo - o plano vem em duas fases e só
  *  os arquivos em `need_hash` são lidos para calcular o hash.
  */
 class SyncEngine(
     private val game: GameProfile,
     private val client: SyncClient,
+    private val lastSyncEpoch: Long = 0L,
     private val log: (String) -> Unit = {},
 ) {
+    data class PreviewItem(
+        val rel: String,
+        val direction: String,
+        val localSize: Long?,
+        val remoteSize: Long?,
+        val localMtime: Long?,
+        val remoteMtime: Long?,
+        val conflict: Boolean,
+    )
+    data class Preview(val items: List<PreviewItem>, val equal: Int) {
+        val hasConflicts: Boolean get() = items.any { it.conflict }
+    }
+    class ConflictException(val preview: Preview) : IOException("conflict")
+
     companion object {
         const val BACKUP_ROOT = "/storage/emulated/0/Download/Recomp-Save-Sync-Backups"
     }
@@ -46,7 +61,7 @@ class SyncEngine(
     private data class PlanAction(val rel: String, val direction: String)
 
     /** Plano do Rust: ações + arquivos cujo hash local ainda falta. */
-    private data class SyncPlan(val actions: List<PlanAction>, val needHash: List<String>)
+    private data class SyncPlan(val actions: List<PlanAction>, val needHash: List<String>, val equal: Int = 0)
 
     // Leveza (1.1.0): "%02x".format() por byte criava um Formatter
     // por byte do hash; a tabela hex faz o mesmo resultado.
@@ -115,7 +130,7 @@ class SyncEngine(
             val need = o.optJSONArray("need_hash")
             val needHash = if (need == null) emptyList()
             else (0 until need.length()).map { need.getString(it) }
-            SyncPlan(list, needHash)
+            SyncPlan(list, needHash, o.optInt("skipped_equal", 0))
         } catch (_: Exception) {
             null
         }
@@ -133,7 +148,7 @@ class SyncEngine(
     /** Falha da ponte: regista no Registro e LANÇA `IOException`.
      *  Os chamadores (`GameMonitorService`, `DailySyncWorker`,
      *  `DiscoveryWorker`, `MainActivity`) apanham a exceção e marcam
-     *  erro — sem isto o `sync()` devolvia a mensagem de falha e os
+     *  erro - sem isto o `sync()` devolvia a mensagem de falha e os
      *  chamadores registavam "sincronizado" com o `lastDirection`
      *  antigo. */
     private fun planFailed(): Nothing {
@@ -143,7 +158,7 @@ class SyncEngine(
     }
 
     /** Chama o plano do Rust sem deixar a falha rebentar o app
-     *  (a biblioteca pode nem ter carregado — ver
+     *  (a biblioteca pode nem ter carregado - ver
      *  `RustCore.available`). */
     private fun rustPlanSync(
         localJson: String,
@@ -172,36 +187,63 @@ class SyncEngine(
         return parsePlan(json)
     }
 
-    /** Uma sincronização completa. Devolve um resumo em português.
-     *  Lança `IOException` se o núcleo Rust falhar (biblioteca por
-     *  carregar ou plano `null`) — os chamadores marcam erro. */
+
+    private fun computePlan(): Triple<List<Triple<String, Long, Long>>, List<RemoteFile>, SyncPlan> {
+        val local = ShizukuShell.listFiles(game.androidSavePath)
+        val remote = client.manifest(game.gameId)
+        var plan = rustPlanSync(localManifestJson(local), remoteManifestJson(remote)) ?: planFailed()
+        if (plan.needHash.isNotEmpty()) {
+            val hashes = plan.needHash.mapNotNull { rel -> sha256Of(rel)?.let { rel to it } }.toMap()
+            val missing = plan.needHash - hashes.keys
+            if (missing.isNotEmpty()) {
+                log("sem hash (não deu para ler via Shizuku): " + missing.joinToString(", ") + " - fica para o próximo sync.")
+            }
+            plan = rustPlanSync(localManifestJson(local, hashes), remoteManifestJson(remote)) ?: planFailed()
+        }
+        return Triple(local, remote, plan)
+    }
+
+    fun preview(): Preview {
+        if (!RustCore.available) planFailed()
+        val (local, remote, plan) = computePlan()
+        return previewFrom(local, remote, plan)
+    }
+
+    private fun previewFrom(
+        local: List<Triple<String, Long, Long>>,
+        remote: List<RemoteFile>,
+        plan: SyncPlan,
+    ): Preview {
+        val localByRel = local.associateBy { it.first }
+        val remoteByRel = remote.associateBy { it.rel }
+        val items = plan.actions.map { action ->
+            val a = localByRel[action.rel]
+            val b = remoteByRel[action.rel]
+            PreviewItem(
+                rel = action.rel,
+                direction = action.direction,
+                localSize = a?.second,
+                remoteSize = b?.size,
+                localMtime = a?.third,
+                remoteMtime = b?.mtime,
+                conflict = lastSyncEpoch > 0 && a != null && b != null &&
+                    a.third > lastSyncEpoch && b.mtime > lastSyncEpoch,
+            )
+        }
+        return Preview(items, plan.equal)
+    }
+
     fun sync(): String {
         if (!RustCore.available) {
             val msg = AppStrings.get(R.string.sync_engine_rust_unavailable)
             log(msg)
             throw IOException(msg)
         }
-        val local = ShizukuShell.listFiles(game.androidSavePath)
-        val remote = client.manifest(game.gameId)
-        var plan = rustPlanSync(localManifestJson(local), remoteManifestJson(remote))
-            ?: planFailed()
-        // Segunda fase: hashes em falta. Só estes arquivos são lidos
-        // via Shizuku para calcular o hash — a otimização 1.0.1
-        // (mesmo tamanho + mtime = igual sem ler) mantém-se.
-        if (plan.needHash.isNotEmpty()) {
-            val hashes = plan.needHash.mapNotNull { rel ->
-                sha256Of(rel)?.let { rel to it }
-            }.toMap()
-            val missing = plan.needHash - hashes.keys
-            if (missing.isNotEmpty()) {
-                // Sem hash o Rust não decide por mtime: o arquivo
-                // volta a `need_hash` no segundo plano e fica sem
-                // ação neste sync — tenta-se outra vez no próximo.
-                log("sem hash (não deu para ler via Shizuku): " +
-                    missing.joinToString(", ") + " — fica para o próximo sync.")
-            }
-            plan = rustPlanSync(localManifestJson(local, hashes), remoteManifestJson(remote))
-                ?: planFailed()
+        val (local, remote, plan) = computePlan()
+        val preview = previewFrom(local, remote, plan)
+        if (preview.hasConflicts) {
+            log("CONFLITO: celular e PC mudaram desde o ultimo sync. Nada foi sobrescrito; escolha o lado na previa.")
+            throw ConflictException(preview)
         }
         var backedUp = false
         val changed = mutableListOf<String>()
@@ -243,7 +285,7 @@ class SyncEngine(
             received > 0 && sent == 0 -> "PC"
             else -> "ambos"
         }
-        val summary = if (changed.isEmpty()) "Saves já iguais — nada a fazer."
+        val summary = if (changed.isEmpty()) "Saves já iguais - nada a fazer."
         else changed.joinToString("\n")
         log(summary)
         return summary
@@ -257,7 +299,7 @@ class SyncEngine(
      *    do save do celular primeiro (o save substituído fica guardado).
      *  Depois disto os syncs voltam à regra normal (mtime vence).
      *
-     *  Lança `IOException` se o núcleo Rust falhar — sem isto o
+     *  Lança `IOException` se o núcleo Rust falhar - sem isto o
      *  sync inicial falhado era marcado como concluído.
      *
      *  O plano vem do Rust (`planInitialSync`); a execução é a mesma
@@ -275,7 +317,7 @@ class SyncEngine(
         val changed = mutableListOf<String>()
         if (source == "android") {
             // Passo a passo no Registro: em 0.1.5 este método corria
-            // sem deixar rasto — se o listFiles ou o upload
+            // sem deixar rasto - se o listFiles ou o upload
             // pendurasse, o Registro parava no "a enviar o save" e
             // ninguém sabia onde. Pasta vazia também era silêncio:
             // agora é erro explícito, sem marcar o sync como feito.

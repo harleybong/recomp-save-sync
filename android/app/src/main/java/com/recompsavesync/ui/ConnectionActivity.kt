@@ -17,6 +17,8 @@ import com.recompsavesync.shizuku.ShizukuInstaller
 import com.recompsavesync.shizuku.ShizukuShell
 import com.recompsavesync.sync.LocaleHelper
 import com.recompsavesync.sync.LogStore
+import com.recompsavesync.sync.ForegroundCheck
+import com.recompsavesync.sync.GameProfiles
 import com.recompsavesync.sync.SyncClient
 import com.recompsavesync.sync.WifiGate
 import rikka.shizuku.Shizuku
@@ -91,6 +93,7 @@ class ConnectionActivity : BaseActivity() {
         }
 
         findViewById<Button>(R.id.btnFindPc).setOnClickListener { findPc() }
+        findViewById<Button>(R.id.btnDiagnostics).setOnClickListener { runDiagnostics() }
         findViewById<Button>(R.id.btnUseCurrentWifi).setOnClickListener {
             useCurrentWifi()
         }
@@ -261,6 +264,45 @@ class ConnectionActivity : BaseActivity() {
             if (needsStart) View.VISIBLE else View.GONE
         tvShizukuPairing.visibility =
             if (needsStart) View.VISIBLE else View.GONE
+    }
+
+    private fun runDiagnostics() {
+        saveSettings()
+        val host = etPcIp.text.toString().trim()
+        val token = etToken.text.toString().trim()
+        Thread {
+            val checks = mutableListOf<Pair<String, Boolean>>()
+            val ping = if (host.isBlank()) -1 else try {
+                SyncClient(host, 8765, token).pingCode()
+            } catch (_: Exception) { -1 }
+            checks += getString(R.string.diag_pc) to (ping == 200)
+            checks += getString(R.string.diag_token) to token.isNotBlank()
+            checks += getString(R.string.diag_wifi) to WifiGate.isAllowed(this)
+            val shizukuOk = ShizukuShell.isRunning() && ShizukuShell.hasPermission()
+            checks += getString(R.string.diag_shizuku) to shizukuOk
+            val games = GameProfiles.load(MainActivity.prefs(this)).filter { it.enabled }
+            for (game in games) {
+                val folderOk = shizukuOk && try {
+                    ShizukuShell.folderExists(game.androidSavePath)
+                } catch (_: Exception) { false }
+                checks += getString(R.string.diag_folder, game.name) to folderOk
+                checks += getString(R.string.diag_game_closed, game.name) to
+                    !ForegroundCheck.isForeground(this, game.androidPackage)
+            }
+            val clock = java.text.SimpleDateFormat(
+                "dd/MM/yyyy HH:mm", java.util.Locale.getDefault())
+                .format(java.util.Date())
+            checks += getString(R.string.diag_clock, clock) to true
+            val body = getString(R.string.diag_body) + "\n\n" + checks.joinToString("\n") {
+                (if (it.second) getString(R.string.diag_ok) else getString(R.string.diag_fail)) + " - " + it.first
+            }
+            runOnUiThread {
+                androidx.appcompat.app.AlertDialog.Builder(this)
+                    .setMessage(body)
+                    .setPositiveButton(android.R.string.ok, null)
+                    .showWithClose(R.string.diag_title)
+            }
+        }.start()
     }
 
     private fun findPc() {

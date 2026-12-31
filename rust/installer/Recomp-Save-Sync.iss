@@ -1,52 +1,52 @@
-; Inno Setup — Recomp Save Sync 4.0.0 (Windows, Rust)
+; Inno Setup - Recomp Save Sync 4.1.0 (Windows, Rust)
 ;
 ; Compilar no GitHub Actions (workflow .github/workflows/rust.yml,
 ; job build-windows): depois do `cargo build --release -p recomp-sync`,
 ; o job instala o Inno Setup e corre
 ;   ISCC.exe rust/installer/Recomp-Save-Sync.iss
-; O instalador sai em rust/installer-output\Recomp-Save-Sync-Setup-4.0.0.exe
+; O instalador sai em rust/installer-output\Recomp-Save-Sync-Setup-4.1.0.exe
 ; e é publicado como artefato (recomp-sync-windows-setup).
 ; Localmente, com o Inno Setup instalado e o .exe já gerado:
 ;   ISCC.exe rust\installer\Recomp-Save-Sync.iss
 ;
 ; O instalador NÃO abre portas no firewall sozinho. Na primeira vez que
 ; o app rodar, o Windows pode perguntar se libera o acesso na rede
-; privada — aceite (o celular precisa alcançar o PC nas portas
+; privada - aceite (o celular precisa alcançar o PC nas portas
 ; 8765 TCP e 8766 UDP). Ver pos-instalacao.txt.
 ;
 ; ONDE VIVEM OS DADOS (igual à 1.1.x):
 ; os dados graváveis (config.json, store/, save-backups/) vivem em
 ; %APPDATA%\Recomp Save Sync
 ; (ex.: C:\Users\Harley\AppData\Roaming\Recomp Save Sync), NUNCA
-; em Program Files — um utilizador normal não pode escrever em
+; em Program Files - um utilizador normal não pode escrever em
 ; C:\Program Files\. A pasta de instalação
 ; ({autopf}\Recomp Save Sync) é SÓ DE LEITURA (.exe + README).
 ; O instalador NUNCA toca no AppData, exceto o backup de precaução
-; do config.json em [Code] abaixo — e, na opção "instalação limpa",
+; do config.json em [Code] abaixo - e, na opção "instalação limpa",
 ; a remoção do config.json (ver a página de escolha abaixo).
 ; O .exe do Rust é autónomo: a base de recomps (~818 jogos) vai
 ; embutida no binário (include_str!), por isso não há ficheiros de
 ; dados para instalar ao lado do .exe.
 ;
 ; Na desinstalação, o .exe e os atalhos são removidos, mas os dados em
-; %APPDATA%\Recomp Save Sync são MANTIDOS de propósito — são os seus
+; %APPDATA%\Recomp Save Sync são MANTIDOS de propósito - são os seus
 ; saves e backups. Apague essa pasta manualmente se quiser remover tudo.
 ; A entrada de arranque automático ([Registry] abaixo) também é
 ; removida na desinstalação (uninsdeletevalue).
 ;
-; ATUALIZAR SEM PERDER NADA — o instalador foi feito para se poder
+; ATUALIZAR SEM PERDER NADA - o instalador foi feito para se poder
 ; correr por cima da instalação antiga sem apagar nada do utilizador:
 ;   - config.json (token, jogos, pastas, sync diário, arranque
 ;     automático), store/ (saves sincronizados, incluindo os
 ;     marcadores do sync inicial em store/.initial/) e save-backups/
-;     NUNCA são apagados nem substituídos por este instalador — vivem
+;     NUNCA são apagados nem substituídos por este instalador - vivem
 ;     no AppData, fora do alcance do instalador. Exceção: a opção
 ;     "instalação limpa" da página de escolha apaga o config.json
 ;     (e só ele), depois de fazer o backup de precaução.
 ;   - [Files] só instala o .exe e o README. Não há nenhuma entrada
 ;     de [Files] a apontar para config.json, store/ ou save-backups/.
 ;   - [InstallDelete] só remove o .exe ANTIGO (para não ficar um
-;     executável velho se a instalação falhar a meio) — nunca config,
+;     executável velho se a instalação falhar a meio) - nunca config,
 ;     store ou backups.
 ;   - Antes de instalar, o [Code] abaixo faz um backup do config.json
 ;     existente (no AppData) para config.json.bak.<data-hora> na
@@ -57,34 +57,34 @@
 ;     save-backups/, config.json.bak.*) fica.
 ;   - MIGRAÇÃO da 1.1.x: o AppId é o MESMO da 1.1.x, por isso instalar
 ;     a 2.0 por cima da 1.1.x é uma atualização normal (e a versão
-;     4.0.0 é maior que qualquer 1.1.x, por isso o bloqueio de
+;     4.1.0 é maior que qualquer 1.1.x, por isso o bloqueio de
 ;     downgrade não dispara). Os dados no AppData são os mesmos e o
-;     app Rust lê-os no mesmo formato — ver
+;     app Rust lê-os no mesmo formato - ver
 ;     rust/recomp-sync/src/paths.rs (migrate_legacy_data).
 ;
-; VERSÃO JÁ INSTALADA — PÁGINA DE ESCOLHA — quando o app JÁ está
+; VERSÃO JÁ INSTALADA - PÁGINA DE ESCOLHA - quando o app JÁ está
 ; instalado neste PC, o instalador mostra uma página de escolha com
 ; 4 opções (botões de rádio), logo a seguir às Boas-vindas:
-;   (a) Remover a versão atual — corre o desinstalador existente
+;   (a) Remover a versão atual - corre o desinstalador existente
 ;       (silencioso) e termina o setup sem instalar nada. Os dados
 ;       em %APPDATA%\Recomp Save Sync (config, saves, backups)
-;       NÃO são apagados na desinstalação — ver acima.
-;   (b) Instalar a nova versão mantendo as configurações — o
-;       comportamento de atualização de sempre: instala a 4.0.0 na
+;       NÃO são apagados na desinstalação - ver acima.
+;   (b) Instalar a nova versão mantendo as configurações - o
+;       comportamento de atualização de sempre: instala a 4.1.0 na
 ;       mesma pasta, config.json preservado (com o backup de
 ;       precaução config.json.bak.<data-hora>).
-;   (c) Instalação limpa — instala a 4.0.0 do zero e APAGA o
+;   (c) Instalação limpa - instala a 4.1.0 do zero e APAGA o
 ;       config.json (configuração e lista de jogos). Os saves em
 ;       store/ e os backups (save-backups/ e os config.json.bak.*)
 ;       são MANTIDOS. Como o config.json guarda o token, depois de
 ;       uma instalação limpa é preciso emparelhar o celular outra
 ;       vez. Antes de apagar, o backup de precaução continua a ser
-;       feito — a configuração antiga fica guardada num
+;       feito - a configuração antiga fica guardada num
 ;       config.json.bak.<data-hora>.
-;   (d) Reparar a instalação atual — reinstala os ficheiros da
-;       4.0.0 por cima da instalação atual, mantendo o config.json.
+;   (d) Reparar a instalação atual - reinstala os ficheiros da
+;       4.1.0 por cima da instalação atual, mantendo o config.json.
 ;       Serve para quando o app não abre ou faltam ficheiros, e
-;       funciona mesmo que a versão instalada já seja a 4.0.0 (o
+;       funciona mesmo que a versão instalada já seja a 4.1.0 (o
 ;       bloqueio de downgrade não impede o reparo da mesma versão).
 ;   - Deteção: a chave de desinstalação do AppId (registo) + o
 ;     .exe na pasta instalada (InstallLocation). Se o registo existir
@@ -93,17 +93,17 @@
 ;     página de escolha não aparece.
 ;   - Se a versão instalada for MAIS RECENTE que a do instalador,
 ;     o instalador recusa-se a continuar (não faz downgrade
-;     silencioso) e diz para desinstalar primeiro — como antes, a
+;     silencioso) e diz para desinstalar primeiro - como antes, a
 ;     página de escolha nem chega a aparecer nesse caso (o reparo
 ;     com um instalador mais antigo substituiria ficheiros mais
 ;     recentes por ficheiros mais antigos).
 ;   - Nas três opções de instalação (b, c, d), o assistente SALTA
 ;     as páginas de pasta de instalação (wpSelectDir), de tarefas
-;     (wpSelectTasks) e de grupo (wpSelectProgramGroup) — {app} é a
+;     (wpSelectTasks) e de grupo (wpSelectProgramGroup) - {app} é a
 ;     pasta anterior (UsePreviousAppDir=yes). Ficam Boas-vindas,
 ;     Escolha, Pronto e Instalação.
 ;   - Instalação silenciosa (/SILENT ou /VERYSILENT): a página não
-;     aparece e vale a opção (b) — atualizar mantendo as
+;     aparece e vale a opção (b) - atualizar mantendo as
 ;     configurações, como sempre.
 ;   - O app em execução é detetado pelo mutex de instância única
 ;     (AppMutex=RecompSaveSyncSingleInstance, ver
@@ -119,17 +119,17 @@
 ;     instalação nova completa (pasta à escolha, tarefas, atalhos) e
 ;     a página de escolha não aparece.
 ;
-; ARRANQUE COM O WINDOWS — a 1.1.x não tinha esta opção no
+; ARRANQUE COM O WINDOWS - a 1.1.x não tinha esta opção no
 ; instalador; a 2.0 tem (tarefa "autostart", desmarcada por
 ; omissão). Escreve o MESMO valor que o app usa nas Configurações
 ; ("Iniciar com o Windows"): HKCU\...\Run, valor "RecompSaveSync",
-; comando "<pasta>\recomp-sync.exe" --tray — ver
+; comando "<pasta>\recomp-sync.exe" --tray - ver
 ; rust/recomp-sync/src/autostart.rs. Como é o mesmo valor, a
 ; caixa nas Configurações lê-o e mostra o estado certo, e
 ; desmarcá-la lá apaga a entrada criada aqui.
 
 #define MyAppName "Recomp Save Sync"
-#define MyAppVersion "4.0.0"
+#define MyAppVersion "4.1.0"
 #define MyAppPublisher "Recomp Save Sync"
 #define MyAppExeName "recomp-sync.exe"
 
@@ -142,7 +142,7 @@ DefaultDirName={autopf}\Recomp Save Sync
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 ; Atualização: a pasta da instalação anterior é sempre
-; reutilizada — ver ShouldSkipPage em [Code]. Numa instalação nova,
+; reutilizada - ver ShouldSkipPage em [Code]. Numa instalação nova,
 ; DefaultDirName acima continua a valer.
 UsePreviousAppDir=yes
 ; O app em execução é detetado pelo mutex de instância única (ver
@@ -175,7 +175,7 @@ UninstallDisplayIcon={app}\{#MyAppExeName}
 InfoAfterFile=installer\pos-instalacao.txt
 ; Caminhos relativos no script ([Files], InfoAfterFile) são relativos
 ; ao SourceDir. O .iss vive em installer\, mas o .exe vive em
-; target\release\ e o README na pasta rust\ — por isso o SourceDir
+; target\release\ e o README na pasta rust\ - por isso o SourceDir
 ; é a pasta acima da do script (pasta rust\).
 SourceDir={#SourcePath}\..
 
@@ -278,13 +278,13 @@ Name: "autostart"; Description: "{cm:AutostartTask}"; GroupDescription: "{cm:Add
 ; O .exe é gerado pelo `cargo build --release -p recomp-sync` (no CI,
 ; job build-windows) antes de compilar este script. Não inclua nada
 ; daqui que seja criado em tempo de execução (config.json, store/,
-; save-backups/) — esses ficam no AppData e NÃO são apagados na
+; save-backups/) - esses ficam no AppData e NÃO são apagados na
 ; desinstalação.
 Source: "target\release\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "README.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [InstallDelete]
-; Apagar SÓ o .exe antigo antes de instalar o novo — nunca config.json,
+; Apagar SÓ o .exe antigo antes de instalar o novo - nunca config.json,
 ; store/ ou save-backups/ (nem os backups config.json.bak.*). Sem
 ; isto, um .exe velho podia sobreviver a uma atualização falhada;
 ; com isto, o .exe novo é sempre o que fica.
@@ -292,7 +292,7 @@ Type: files; Name: "{app}\{#MyAppExeName}"
 
 [Registry]
 ; Arranque com o Windows (tarefa "autostart"): o MESMO valor que o app
-; escreve nas Configurações — ver rust/recomp-sync/src/autostart.rs
+; escreve nas Configurações - ver rust/recomp-sync/src/autostart.rs
 ; (APP_NAME = "RecompSaveSync", comando com --tray para arrancar
 ; escondido na bandeja). Apagado na desinstalação.
 ; HKA segue o escopo: HKLM em todos os usuarios, HKCU so neste
@@ -301,7 +301,7 @@ Root: HKA; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: s
 
 [Code]
 // ------------------------------------------------------------------
-// Versão já instalada — página de escolha (ver o cabeçalho).
+// Versão já instalada - página de escolha (ver o cabeçalho).
 // Deteção da instalação existente: chave de desinstalação do AppId
 // (registo) + .exe na pasta instalada. Sem instalação anterior, o
 // assistente corre completo, como uma instalação nova, e a página
@@ -322,12 +322,12 @@ var
   IsUpdateMode: Boolean;
   InstalledVersion: String;
   // O que fazer com a instalação existente (página de escolha).
-  // Omissão: ChoiceKeep — atualizar mantendo as configurações, que
+  // Omissão: ChoiceKeep - atualizar mantendo as configurações, que
   // é também o que vale numa instalação silenciosa (/SILENT ou
   // /VERYSILENT), onde a página nunca aparece.
   InstallChoice: Integer;
   // True quando a opção "Remover" já correu o desinstalador e o
-  // setup está a sair — o fecho não mostra a pergunta "Sair do
+  // setup está a sair - o fecho não mostra a pergunta "Sair do
   // instalador?" (ver CancelButtonClick).
   RemoveAndExit: Boolean;
   // Página de escolha e os seus controlos.
@@ -336,7 +336,7 @@ var
   DescRemove, DescKeep, DescClean, DescRepair: TLabel;
 
 // Lê um valor da chave de desinstalação (HKLM 64 bits, HKLM 32 bits,
-// HKCU — por esta ordem; a instalação é admin, por isso o normal é
+// HKCU - por esta ordem; a instalação é admin, por isso o normal é
 // HKLM 64 bits).
 function GetInstalledValue(const ValueName: String): String;
 var
@@ -437,7 +437,7 @@ begin
       IsUpdateMode := True
     else
       // Registo sem ficheiros: instalação quebrada ou removida à mão
-      // — trata-se como instalação nova (o utilizador volta a
+      // - trata-se como instalação nova (o utilizador volta a
       // escolher a pasta) e a entrada de desinstalação antiga é
       // substituída por esta.
       InstalledVersion := '';
@@ -446,7 +446,7 @@ begin
   begin
     // Não fazer downgrade silencioso: uma versão mais recente já
     // instalada nunca é substituída por uma mais antiga. A página
-    // de escolha nem chega a aparecer neste caso — o reparo com um
+    // de escolha nem chega a aparecer neste caso - o reparo com um
     // instalador mais antigo substituiria ficheiros mais recentes
     // por ficheiros mais antigos.
     MsgBox(FmtMessage(CustomMessage('Downgrade'), [InstalledVersion, '{#MyAppVersion}']),
@@ -459,7 +459,7 @@ end;
 // Nas três opções de instalação, saltar as páginas que só fazem
 // sentido numa instalação nova: pasta (não se troca), tarefas
 // (não se recriam atalhos/opções) e grupo. Ficam Boas-vindas,
-// Escolha, Pronto e Instalação — e {app} é a pasta anterior
+// Escolha, Pronto e Instalação - e {app} é a pasta anterior
 // (UsePreviousAppDir=yes).
 function ShouldSkipPage(PageID: Integer): Boolean;
 begin
@@ -486,7 +486,7 @@ begin
     WizardForm.WelcomeLabel2.Caption := FmtMessage(CustomMessage('WelcomeBody'), [InstalledVersion]);
   end;
 
-  // Página de escolha — criada sempre (mesmo numa instalação nova),
+  // Página de escolha - criada sempre (mesmo numa instalação nova),
   // para o ID existir quando o assistente pergunta se deve saltar a
   // página (ver ShouldSkipPage). Só é mostrada quando há uma versão
   // instalada. Fica logo a seguir às Boas-vindas (wpWelcome).
@@ -642,7 +642,7 @@ end;
 
 // O fecho do assistente pede confirmação ("Sair do instalador?"),
 // exceto quando a opção "Remover" já correu o desinstalador e o
-// setup está a sair por si (RemoveAndExit) — aí sai direto, sem
+// setup está a sair por si (RemoveAndExit) - aí sai direto, sem
 // perguntar outra vez.
 procedure CancelButtonClick(CurPageID: Integer; var Cancel, Confirm: Boolean);
 begin
@@ -653,10 +653,10 @@ end;
 // se já existir um config.json no AppData, copia-o para
 // config.json.bak.<data-hora> (ex.: config.json.bak.2026-12-05_183000)
 // na mesma pasta, por precaução. Corre no início da instalação
-// (ssInstall), antes de [InstallDelete] e de [Files] — por isso,
+// (ssInstall), antes de [InstallDelete] e de [Files] - por isso,
 // mesmo que a instalação falhe a meio, a config antiga continua
 // guardada. Nunca apaga nem substitui nada: só COPIA. Na instalação
-// limpa, este backup corre na mesma (ver DeleteConfig) — a
+// limpa, este backup corre na mesma (ver DeleteConfig) - a
 // configuração antiga fica guardada, só deixa de ser a ativa.
 procedure BackupConfig();
 var
@@ -678,9 +678,9 @@ end;
 // e lista de jogos). Os saves em store/, os backups em
 // save-backups/, os config.json.bak.* e a cache de capas ficam.
 // Corre no início da instalação (ssInstall), DEPOIS do
-// BackupConfig() — por isso a configuração antiga fica sempre
+// BackupConfig() - por isso a configuração antiga fica sempre
 // guardada num config.json.bak.<data-hora>. Na primeira execução, o
-// app cria um config.json novo (com um token novo — é preciso
+// app cria um config.json novo (com um token novo - é preciso
 // emparelhar o celular outra vez).
 procedure DeleteConfig();
 var
@@ -716,6 +716,23 @@ begin
     Result := CustomMessage('ScopeSwitchBlocked');
 end;
 
+// Pos-instalacao sem roubar foco: atualizacao ou iniciar minimizado
+// ligado arranca na bandeja. Instalacao nova sem essa opcao abre
+// normal, como o utilizador pediu ao marcar lancar.
+function LaunchParameters(Param: String): String;
+var
+  ConfigText: AnsiString;
+begin
+  Result := '';
+  if IsUpdateMode then
+    Result := '--tray'
+  else if LoadStringFromFile(ExpandConstant('{userappdata}\Recomp Save Sync\config.json'), ConfigText) then
+  begin
+    if Pos('"start_minimized": true', String(ConfigText)) > 0 then
+      Result := '--tray';
+  end;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssInstall then
@@ -732,4 +749,4 @@ Name: "{group}\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Parameters: "{code:LaunchParameters}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent

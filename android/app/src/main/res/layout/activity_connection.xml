@@ -86,6 +86,16 @@
             android:textSize="14sp"
             android:textStyle="bold" />
 
+        <Button
+            android:id="@+id/btnDiagnostics"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/btn_outline"
+            android:text="@string/diag_button"
+            android:textColor="?attr/appAccent"
+            android:textSize="14sp" />
+
         <TextView
             android:id="@+id/tvPcResult"
             android:layout_width="wrap_content"

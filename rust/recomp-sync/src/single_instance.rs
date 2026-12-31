@@ -125,15 +125,25 @@ fn sinalizar_e_esperar_janela() {
 pub struct SingleInstance {
     pub port: u16,
     pub on_show: Option<Arc<dyn Fn() + Send + Sync>>,
+    quiet_second_launch: bool,
     stop: Arc<Mutex<bool>>,
     handle: Mutex<Option<std::thread::JoinHandle<()>>>,
 }
 
 impl SingleInstance {
     pub fn new(port: u16, on_show: Option<Arc<dyn Fn() + Send + Sync>>) -> Arc<Self> {
+        Self::new_with_quiet(port, on_show, false)
+    }
+
+    pub fn new_with_quiet(
+        port: u16,
+        on_show: Option<Arc<dyn Fn() + Send + Sync>>,
+        quiet_second_launch: bool,
+    ) -> Arc<Self> {
         Arc::new(SingleInstance {
             port,
             on_show,
+            quiet_second_launch,
             stop: Arc::new(Mutex::new(false)),
             handle: Mutex::new(None),
         })
@@ -153,6 +163,9 @@ impl SingleInstance {
                 true
             }
             _ => {
+                if self.quiet_second_launch {
+                    return false;
+                }
                 if let Ok(mut stream) = TcpStream::connect(("127.0.0.1", self.port)) {
                     let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
                     let _ = stream.write_all(b"show");
@@ -226,6 +239,10 @@ mod tests {
             }
             std::thread::sleep(Duration::from_millis(20));
         }
+        assert_eq!(shows.load(Ordering::SeqCst), 1);
+        let quiet = SingleInstance::new_with_quiet(port, None, true);
+        assert!(!quiet.acquire());
+        std::thread::sleep(Duration::from_millis(80));
         assert_eq!(shows.load(Ordering::SeqCst), 1);
         first.release();
     }

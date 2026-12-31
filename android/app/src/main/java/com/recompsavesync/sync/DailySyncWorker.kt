@@ -118,12 +118,15 @@ class DailySyncWorker(ctx: Context, params: WorkerParameters) :
                 continue
             }
             try {
-                val engine = SyncEngine(game, client) { LogStore.log(it) }
+                val engine = SyncEngine(game, client, GameSyncState.load(applicationContext, game.gameId).lastSync / 1000) { LogStore.log(it) }
                 engine.sync()
                 GameSyncState.setSynced(
                     applicationContext, game.gameId, engine.lastDirection)
                 LogStore.log("Sync diário: ${game.name} sincronizado.")
                 synced++
+            } catch (e: SyncEngine.ConflictException) {
+                GameSyncState.setStatus(applicationContext, game.gameId, "conflict")
+                LogStore.log("Sync diario: conflito em ${game.name}, aguardando escolha.")
             } catch (e: Exception) {
                 GameSyncState.setStatus(applicationContext, game.gameId,
                     "error", messageCode = "sync_failed")

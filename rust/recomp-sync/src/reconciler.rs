@@ -29,6 +29,8 @@ use crate::initial;
 use crate::log::LogFn;
 use crate::sync_core::{self, KEEP_BACKUPS};
 
+pub type LastSyncFn = Arc<dyn Fn() -> Option<f64> + Send + Sync>;
+
 /// `{rel: (tamanho, mtime)}` - barato, sem hash; basta para
 /// detectar mudança.
 pub fn fingerprint(folder: &Path, include: Option<&[String]>) -> HashMap<String, (u64, f64)> {
@@ -134,6 +136,7 @@ pub struct Reconciler {
     pub initial_mode: InitialModeFn,
     stop: Arc<(Mutex<bool>, Condvar)>,
     state: Mutex<State>,
+    last_sync_epoch: Mutex<Option<LastSyncFn>>,
 }
 
 impl Reconciler {
@@ -169,6 +172,7 @@ impl Reconciler {
             on_event,
             initial_mode,
             stop: Arc::new((Mutex::new(false), Condvar::new())),
+            last_sync_epoch: Mutex::new(None),
             state: Mutex::new(State {
                 last_fp,
                 scratch_fp: HashMap::new(),
@@ -181,6 +185,10 @@ impl Reconciler {
                 trigger: false,
             }),
         })
+    }
+
+    pub fn set_last_sync_epoch(&self, f: Arc<dyn Fn() -> Option<f64> + Send + Sync>) {
+        *self.last_sync_epoch.lock().unwrap() = Some(f);
     }
 
     /// Chamado quando o celular descobre o PC na rede (gatilho 3).
@@ -281,10 +289,20 @@ impl Reconciler {
         }
         // local = pasta do jogo (PC); remote = store (veio do celular).
         // "pull" = Celular mais recente; "push" = PC mais recente.
-        let plan = sync_core::plan_sync(
-            &sync_core::scan_folder(&self.game_folder, self.include.as_deref()),
-            &sync_core::scan_folder(&self.store_dir, self.include.as_deref()),
-        );
+        let local = sync_core::scan_folder(&self.game_folder, self.include.as_deref());
+        let remote = sync_core::scan_folder(&self.store_dir, self.include.as_deref());
+        let last = self
+            .last_sync_epoch
+            .lock()
+            .unwrap()
+            .as_ref()
+            .and_then(|f| f());
+        if sync_core::preview_sync(&local, &remote, last).has_conflicts() {
+            self.log_once("conflict", "[reconciler] CONFLITO: PC e celular mudaram desde o ultimo sync. Nada foi sobrescrito; escolha o lado na previa.");
+            (self.on_event)(&self.game_id, "conflict", serde_json::json!({}));
+            return;
+        }
+        let plan = sync_core::plan_sync(&local, &remote);
         let pulls = plan
             .actions
             .iter()

@@ -1,6 +1,6 @@
 [package]
 name = "recomp-sync"
-version = "4.0.0"
+version = "4.1.0"
 edition = "2021"
 description = "Recomp Save Sync 4.0 - sync de saves de jogos recompilados (PC <-> Android) so na rede local"
 license = "MIT"

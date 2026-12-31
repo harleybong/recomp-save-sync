@@ -93,11 +93,14 @@ class DiscoveryWorker(ctx: Context, params: WorkerParameters) :
             }
             val lockToken = SyncInProgress.tryAcquire(game.gameId) ?: continue
             try {
-                val engine = SyncEngine(game, client) { LogStore.log(it) }
+                val engine = SyncEngine(game, client, GameSyncState.load(appCtx, game.gameId).lastSync / 1000) { LogStore.log(it) }
                 engine.sync()
                 GameSyncState.setSynced(appCtx, game.gameId, engine.lastDirection)
                 LogStore.log("Descoberta periódica: ${game.name} sincronizado.")
                 started = true
+            } catch (e: SyncEngine.ConflictException) {
+                GameSyncState.setStatus(appCtx, game.gameId, "conflict")
+                LogStore.log("Descoberta periodica: conflito em ${game.name}, aguardando escolha.")
             } catch (e: Exception) {
                 GameSyncState.setStatus(appCtx, game.gameId, "error",
                     "Não foi possível sincronizar.")

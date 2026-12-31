@@ -354,6 +354,14 @@ enum Dialogo {
     },
     Escolher,
     Atualizacao,
+    Previa {
+        game_id: String,
+        nome: String,
+        preview: recomp_sync::sync_core::SyncPreview,
+    },
+    Diagnostico {
+        checks: Vec<recomp_sync::service::DiagnosticCheck>,
+    },
     Confirmar(ConfirmDialog),
 }
 
@@ -598,7 +606,7 @@ enum MensagemUi {
 
 struct CacheUi {
     versao: u64,
-    cfg: Option<Rc<Config>>,
+    cfg: Option<Arc<Config>>,
     entradas: Option<Rc<Vec<ResolvedEntry>>>,
     idioma: String,
     tr: Option<Translator>,
@@ -726,7 +734,7 @@ impl UiApp {
     /// Config em cache por versao de estado (R3). Toda mutacao
     /// de config sobe a versao em Service::update_config, por
     /// isso o cache nunca mostra config velha.
-    fn cfg_rc(&self) -> Rc<Config> {
+    fn cfg_rc(&self) -> Arc<Config> {
         let versao = self.svc.ui_version();
         let mut cache = self.cache.borrow_mut();
         if cache.versao != versao {
@@ -735,9 +743,9 @@ impl UiApp {
             cache.entradas = None;
         }
         if cache.cfg.is_none() {
-            cache.cfg = Some(Rc::new(self.svc.config_snapshot()));
+            cache.cfg = Some(self.svc.config_snapshot());
         }
-        Rc::clone(cache.cfg.as_ref().expect("config em cache"))
+        Arc::clone(cache.cfg.as_ref().expect("config em cache"))
     }
 
     /// Entradas resolvidas em cache pela mesma versao (R3):
@@ -793,6 +801,7 @@ impl UiApp {
             "awaiting_initial" => "status.awaiting_initial",
             "wifi_blocked" => "status.wifi_blocked",
             "disabled" => "status.disabled",
+            "conflict" => "status.conflict",
             "error" => "status.error",
             _ => "status.never",
         };
@@ -1303,7 +1312,18 @@ fn largura_maior_palavra(texto: &str, tamanho: f32) -> f32 {
 }
 
 fn miniatura_capa(path: &std::path::Path) -> Option<Arc<Image>> {
+    use sha2::{Digest, Sha256};
     let bytes = std::fs::read(path).ok()?;
+    let hash = format!("{:x}", Sha256::digest(&bytes));
+    let cache = paths::data_dir()
+        .join("covers")
+        .join("thumbs")
+        .join(format!("{}-768.png", &hash[..32]));
+    if let Ok(png) = std::fs::read(&cache) {
+        if image::load_from_memory(&png).is_ok() {
+            return Some(Arc::new(Image::from_bytes(ImageFormat::Png, png)));
+        }
+    }
     let imagem = image::load_from_memory(&bytes).ok()?;
     // 768 px com Lanczos3: a capa ocupa o cartão inteiro e
     // 144 px esticados ficavam pixelados. Sem ampliar capa
@@ -1316,6 +1336,13 @@ fn miniatura_capa(path: &std::path::Path) -> Option<Arc<Image>> {
     let mut png: Vec<u8> = Vec::new();
     mini.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
         .ok()?;
+    if let Some(parent) = cache.parent() {
+        let _ = std::fs::create_dir_all(parent);
+        let tmp = cache.with_extension("png.tmp");
+        if std::fs::write(&tmp, &png).is_ok() {
+            let _ = std::fs::rename(tmp, &cache);
+        }
+    }
     Some(Arc::new(Image::from_bytes(ImageFormat::Png, png)))
 }
 
@@ -2626,6 +2653,24 @@ impl UiApp {
                     cx.notify();
                 },
             ));
+            let gid_preview = game_id.clone();
+            let nome_preview = nome.clone();
+            acoes = acoes.child(self.botao_pequeno(
+                cx,
+                SharedString::from(format!("preview-{game_id}")),
+                tr.tr("card.action_preview"),
+                false,
+                move |this, _, cx| {
+                    if let Some(preview) = this.svc.preview_game(&gid_preview) {
+                        this.dialogo = Dialogo::Previa {
+                            game_id: gid_preview.clone(),
+                            nome: nome_preview.clone(),
+                            preview,
+                        };
+                    }
+                    cx.notify();
+                },
+            ));
             let gid_toggle = game_id.clone();
             acoes = acoes.child(self.botao_pequeno(
                 cx,
@@ -3276,6 +3321,20 @@ impl UiApp {
                 ))
                 .into_any_element(),
         ]));
+        filhos.push(self.cartao(vec![
+            self.texto_forte(tr.tr("diag.title"), 15.0, p.texto),
+            self.texto(tr.tr("diag.body"), 13.0, p.suave),
+            div().flex().child(self.botao_pequeno(
+                cx,
+                "diagnostics".into(),
+                tr.tr("diag.button"),
+                true,
+                |this, _, cx| {
+                    this.dialogo = Dialogo::Diagnostico { checks: this.svc.diagnostics() };
+                    cx.notify();
+                },
+            )).into_any_element(),
+        ]));
         filhos
     }
 
@@ -3862,6 +3921,172 @@ impl UiApp {
                 }
                 filhos.push(botoes.into_any_element());
                 Some(self.dialogo_envolucro(cx, tr.t("backups.title", &[("name", &nome)]), filhos))
+            }
+            Dialogo::Previa {
+                game_id,
+                nome,
+                preview,
+            } => {
+                let game_id = game_id.clone();
+                let nome = nome.clone();
+                let preview = preview.clone();
+                let mut filhos = vec![self.texto(tr.tr("preview.body"), 13.0, p.suave)];
+                if preview.items.is_empty() {
+                    filhos.push(self.texto(tr.tr("preview.empty"), 13.0, p.ok));
+                }
+                for item in preview.items.iter().take(30) {
+                    let fmt_when = |mtime: Option<f64>| {
+                        mtime
+                            .and_then(|v| chrono::DateTime::from_timestamp(v as i64, 0))
+                            .map(|dt| {
+                                dt.with_timezone(&Local)
+                                    .format("%d/%m/%Y %H:%M")
+                                    .to_string()
+                            })
+                            .unwrap_or_else(|| "-".to_string())
+                    };
+                    let linha = if item.conflict {
+                        tr.t(
+                            "preview.conflict",
+                            &[
+                                ("rel", &item.rel),
+                                ("pc_size", &fmt_size(item.local_size.unwrap_or(0))),
+                                ("pc_when", &fmt_when(item.local_mtime)),
+                                ("phone_size", &fmt_size(item.remote_size.unwrap_or(0))),
+                                ("phone_when", &fmt_when(item.remote_mtime)),
+                            ],
+                        )
+                    } else if item.direction == "push" {
+                        tr.t(
+                            "preview.to_phone",
+                            &[
+                                ("rel", &item.rel),
+                                ("size", &fmt_size(item.local_size.unwrap_or(0))),
+                            ],
+                        )
+                    } else {
+                        tr.t(
+                            "preview.to_pc",
+                            &[
+                                ("rel", &item.rel),
+                                ("size", &fmt_size(item.remote_size.unwrap_or(0))),
+                            ],
+                        )
+                    };
+                    filhos.push(self.texto(
+                        linha,
+                        13.0,
+                        if item.conflict { p.aviso } else { p.texto },
+                    ));
+                }
+                filhos.push(self.texto(
+                    tr.t("preview.equal", &[("count", &preview.equal.to_string())]),
+                    12.0,
+                    p.suave,
+                ));
+                let mut botoes = div().flex().gap(px(8.0)).flex_wrap().justify_end();
+                botoes = botoes.child(self.botao(
+                    cx,
+                    "preview-close".into(),
+                    tr.tr("dialog.close"),
+                    false,
+                    false,
+                    |this, _, cx| {
+                        this.fechar_dialogo();
+                        cx.notify();
+                    },
+                ));
+                if preview.has_conflicts() {
+                    let gid_pc = game_id.clone();
+                    botoes = botoes.child(self.botao(
+                        cx,
+                        "preview-use-pc".into(),
+                        tr.tr("preview.use_pc"),
+                        true,
+                        false,
+                        move |this, _, cx| {
+                            let svc = Arc::clone(&this.svc);
+                            let gid = gid_pc.clone();
+                            std::thread::spawn(move || {
+                                svc.resolve_conflict(&gid, "pc");
+                            });
+                            this.fechar_dialogo();
+                            cx.notify();
+                        },
+                    ));
+                    let gid_phone = game_id.clone();
+                    botoes = botoes.child(self.botao(
+                        cx,
+                        "preview-use-phone".into(),
+                        tr.tr("preview.use_phone"),
+                        false,
+                        false,
+                        move |this, _, cx| {
+                            let svc = Arc::clone(&this.svc);
+                            let gid = gid_phone.clone();
+                            std::thread::spawn(move || {
+                                svc.resolve_conflict(&gid, "android");
+                            });
+                            this.fechar_dialogo();
+                            cx.notify();
+                        },
+                    ));
+                } else if !preview.items.is_empty() {
+                    let gid_sync = game_id.clone();
+                    botoes = botoes.child(self.botao(
+                        cx,
+                        "preview-sync".into(),
+                        tr.tr("preview.sync_now"),
+                        true,
+                        false,
+                        move |this, _, cx| {
+                            let svc = Arc::clone(&this.svc);
+                            let gid = gid_sync.clone();
+                            std::thread::spawn(move || {
+                                svc.sync_now(Some(&gid));
+                            });
+                            this.fechar_dialogo();
+                            cx.notify();
+                        },
+                    ));
+                }
+                filhos.push(botoes.into_any_element());
+                Some(self.dialogo_envolucro(cx, tr.t("preview.title", &[("name", &nome)]), filhos))
+            }
+            Dialogo::Diagnostico { checks } => {
+                let checks = checks.clone();
+                let mut filhos = vec![self.texto(tr.tr("diag.body"), 13.0, p.suave)];
+                for check in &checks {
+                    let rotulo = tr.t(&format!("diag.{}", check.key), &[("detail", &check.detail)]);
+                    let estado = if check.ok {
+                        tr.tr("diag.ok")
+                    } else {
+                        tr.tr("diag.fail")
+                    };
+                    filhos.push(self.texto(
+                        format!("{estado} · {rotulo}"),
+                        13.0,
+                        if check.ok { p.ok } else { p.aviso },
+                    ));
+                }
+                filhos.push(
+                    div()
+                        .flex()
+                        .justify_end()
+                        .child(self.botao(
+                            cx,
+                            "diag-close".into(),
+                            tr.tr("dialog.close"),
+                            true,
+                            false,
+                            |this, _, cx| {
+                                this.fechar_dialogo();
+                                cx.notify();
+                            },
+                        ))
+                        .into_any_element(),
+                );
+                Some(self.dialogo_envolucro(cx, tr.tr("diag.title"), filhos))
             }
             Dialogo::Escolher => Some(self.render_escolher(cx)),
             Dialogo::Atualizacao => Some(self.render_atualizacao(cx)),

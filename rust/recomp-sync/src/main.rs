@@ -193,19 +193,21 @@ fn main() {
     let (show_tx, show_rx) = mpsc::channel::<()>();
     let show_tx = Arc::new(std::sync::Mutex::new(show_tx));
     let show_tx2 = Arc::clone(&show_tx);
-    let single = SingleInstance::new(
+    let single = SingleInstance::new_with_quiet(
         recomp_sync::single_instance::DEFAULT_PORT,
         Some(Arc::new(move || {
             if let Ok(tx) = show_tx2.lock() {
                 let _ = tx.send(());
             }
         })),
+        tray_mode || service_mode,
     );
     if !single.acquire() {
         out_line(&tr.tr("cli.already_running"));
         return;
     }
 
+    recomp_sync::autostart::reconcile_autostart();
     let svc = Service::new(config_path);
 
     // Sem argumentos (ou --demo / --tray): UI GPUI por cima do serviço.

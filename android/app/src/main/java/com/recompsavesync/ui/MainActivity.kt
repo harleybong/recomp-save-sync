@@ -1158,6 +1158,7 @@ class MainActivity : BaseActivity() {
             "pending" -> R.string.status_pending to R.attr.appWarn
             "awaiting_initial" -> R.string.status_awaiting_initial to R.attr.appWarn
             "error" -> R.string.status_error to R.attr.appError
+            "conflict" -> R.string.status_conflict to R.attr.appWarn
             "disabled" -> R.string.status_disabled to R.attr.appMuted
             "wifi_off" -> R.string.status_wifi_off to R.attr.appWarn
             else -> R.string.status_never to R.attr.appMuted
@@ -1272,6 +1273,10 @@ class MainActivity : BaseActivity() {
 
     private fun showMenu(anchor: View, game: GameProfile) {
         val menu = PopupMenu(this, anchor)
+        menu.menu.add(getString(R.string.menu_preview)).setOnMenuItemClickListener {
+            showSyncPreview(game)
+            true
+        }
         menu.menu.add(getString(R.string.menu_backups)).setOnMenuItemClickListener {
             startActivity(Intent(this, BackupsActivity::class.java)
                 .putExtra(EXTRA_GAME_ID, game.gameId))
@@ -1555,6 +1560,90 @@ class MainActivity : BaseActivity() {
         }.start()
     }
 
+
+    private fun showSyncPreview(game: GameProfile, known: SyncEngine.Preview? = null) {
+        val host = prefs(this).getString("pc_ip", "")?.trim() ?: ""
+        val token = prefs(this).getString("token", "")?.trim() ?: ""
+        if (host.isBlank()) {
+            Toast.makeText(this, R.string.sync_no_pc, Toast.LENGTH_LONG).show()
+            return
+        }
+        Thread {
+            try {
+                val engine = SyncEngine(game, SyncClient(host, 8765, token),
+                    GameSyncState.load(this, game.gameId).lastSync / 1000) { LogStore.log(it) }
+                val preview = known ?: engine.preview()
+                runOnUiThread { showPreviewDialog(game, preview) }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    Toast.makeText(this, R.string.sync_failed, Toast.LENGTH_LONG).show()
+                }
+                LogStore.log("${game.name}: previa falhou: ${e.message}")
+            }
+        }.start()
+    }
+
+    private fun showPreviewDialog(game: GameProfile, preview: SyncEngine.Preview) {
+        fun size(v: Long?): String {
+            val bytes = v ?: 0L
+            return if (bytes < 1024) "$bytes B"
+            else if (bytes < 1024 * 1024) String.format("%.1f KiB", bytes / 1024.0)
+            else String.format("%.1f MiB", bytes / 1048576.0)
+        }
+        fun whenText(v: Long?): String = if (v == null) "-" else
+            java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", java.util.Locale.getDefault())
+                .format(java.util.Date(v * 1000))
+        val lines = mutableListOf(getString(R.string.preview_body))
+        if (preview.items.isEmpty()) lines += getString(R.string.preview_empty)
+        preview.items.take(30).forEach { item ->
+            lines += when {
+                item.conflict -> getString(R.string.preview_conflict, item.rel,
+                    size(item.localSize), whenText(item.localMtime),
+                    size(item.remoteSize), whenText(item.remoteMtime))
+                item.direction == "push" -> getString(R.string.preview_to_pc, item.rel, size(item.localSize))
+                else -> getString(R.string.preview_to_phone, item.rel, size(item.remoteSize))
+            }
+        }
+        lines += getString(R.string.preview_equal, preview.equal)
+        val builder = androidx.appcompat.app.AlertDialog.Builder(this)
+            .setMessage(lines.joinToString("\n\n"))
+            .setNeutralButton(R.string.btn_cancel, null)
+        if (preview.hasConflicts) {
+            builder.setPositiveButton(R.string.preview_use_phone) { _, _ ->
+                resolveConflict(game, "android")
+            }.setNegativeButton(R.string.preview_use_pc) { _, _ ->
+                resolveConflict(game, "pc")
+            }
+        } else if (preview.items.isNotEmpty()) {
+            builder.setPositiveButton(R.string.btn_sync_now) { _, _ -> syncNow(game) }
+        }
+        builder.showWithClose(getString(R.string.preview_title) + " - " + game.name)
+    }
+
+    private fun resolveConflict(game: GameProfile, source: String) {
+        val host = prefs(this).getString("pc_ip", "")?.trim() ?: ""
+        val token = prefs(this).getString("token", "")?.trim() ?: ""
+        GameSyncState.setStatus(this, game.gameId, "syncing")
+        renderGames()
+        Thread {
+            try {
+                val engine = SyncEngine(game, SyncClient(host, 8765, token)) { LogStore.log(it) }
+                engine.syncForced(source)
+                runOnUiThread {
+                    GameSyncState.setSynced(this, game.gameId, engine.lastDirection)
+                    renderGames()
+                    Toast.makeText(this, R.string.sync_done, Toast.LENGTH_LONG).show()
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    GameSyncState.setStatus(this, game.gameId, "error", messageCode = "sync_failed")
+                    renderGames()
+                    Toast.makeText(this, R.string.sync_failed, Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
     // -- sync manual ------------------------------------------------------
     private fun syncNow(game: GameProfile) {
         // Compatibilidade não verificada (1.0): avisar antes de
@@ -1653,7 +1742,7 @@ class MainActivity : BaseActivity() {
                     }
                     return@Thread
                 }
-                val engine = SyncEngine(game, client) { LogStore.log(it) }
+                val engine = SyncEngine(game, client, GameSyncState.load(this, game.gameId).lastSync / 1000) { LogStore.log(it) }
                 engine.sync()
                 runOnUiThread {
                     GameSyncState.setSynced(this, game.gameId, engine.lastDirection)
@@ -1664,6 +1753,12 @@ class MainActivity : BaseActivity() {
                         Toast.LENGTH_LONG).show()
                 }
                 LogStore.log("${game.name}: sync manual concluído.")
+            } catch (e: SyncEngine.ConflictException) {
+                runOnUiThread {
+                    GameSyncState.setStatus(this, game.gameId, "conflict")
+                    renderGames()
+                    showPreviewDialog(game, e.preview)
+                }
             } catch (e: Exception) {
                 runOnUiThread {
                     GameSyncState.setStatus(this, game.gameId, "error",

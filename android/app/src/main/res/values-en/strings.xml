@@ -360,4 +360,27 @@
     <string name="home_game_open">Game open</string>
     <string name="home_recent">Recent activity</string>
     <string name="home_recent_empty">No activity yet</string>
+    <string name="menu_preview">Sync preview</string>
+    <string name="preview_title">Sync preview</string>
+    <string name="preview_body">Nothing has been written yet. Check what goes up, what comes down and what is already equal.</string>
+    <string name="preview_empty">The saves are already equal. No file would change.</string>
+    <string name="preview_equal">%1$d file(s) already equal.</string>
+    <string name="preview_to_pc">%1$s: PC to phone (%2$s)</string>
+    <string name="preview_to_phone">%1$s: phone to PC (%2$s)</string>
+    <string name="preview_conflict">Conflict in %1$s: phone %2$s at %3$s; PC %4$s at %5$s. Choose which side wins. The other stays in a backup.</string>
+    <string name="preview_use_phone">Use the phone</string>
+    <string name="preview_use_pc">Use the PC</string>
+    <string name="status_conflict">Conflict</string>
+    <string name="diag_title">Connection diagnostics</string>
+    <string name="diag_button">Run connection diagnostics</string>
+    <string name="diag_body">Checks without showing the token or save contents.</string>
+    <string name="diag_ok">OK</string>
+    <string name="diag_fail">Failed</string>
+    <string name="diag_pc">PC responds and token is accepted</string>
+    <string name="diag_token">Token configured</string>
+    <string name="diag_wifi">Allowed Wi-Fi</string>
+    <string name="diag_shizuku">Shizuku running with permission</string>
+    <string name="diag_folder">Save folder found: %1$s</string>
+    <string name="diag_game_closed">Game closed: %1$s</string>
+    <string name="diag_clock">Phone clock: %1$s</string>
 </resources>

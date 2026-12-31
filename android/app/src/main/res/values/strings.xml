@@ -359,4 +359,27 @@
     <string name="home_game_open">Jogo aberto</string>
     <string name="home_recent">Atividade recente</string>
     <string name="home_recent_empty">Nenhuma atividade ainda</string>
+    <string name="menu_preview">Prévia do sync</string>
+    <string name="preview_title">Prévia do sync</string>
+    <string name="preview_body">Nada foi gravado ainda. Confira o que sobe, o que desce e o que já está igual.</string>
+    <string name="preview_empty">Os saves já estão iguais. Nenhum arquivo mudaria.</string>
+    <string name="preview_equal">%1$d arquivo(s) já igual(is).</string>
+    <string name="preview_to_pc">%1$s: PC para celular (%2$s)</string>
+    <string name="preview_to_phone">%1$s: celular para PC (%2$s)</string>
+    <string name="preview_conflict">Conflito em %1$s: celular %2$s em %3$s; PC %4$s em %5$s. Escolha qual lado vence. O outro fica em backup.</string>
+    <string name="preview_use_phone">Usar o celular</string>
+    <string name="preview_use_pc">Usar o PC</string>
+    <string name="status_conflict">Conflito</string>
+    <string name="diag_title">Diagnóstico de conexão</string>
+    <string name="diag_button">Diagnosticar conexão</string>
+    <string name="diag_body">Verificação sem mostrar token nem conteúdo dos saves.</string>
+    <string name="diag_ok">OK</string>
+    <string name="diag_fail">Falhou</string>
+    <string name="diag_pc">PC responde e token aceito</string>
+    <string name="diag_token">Token configurado</string>
+    <string name="diag_wifi">Wi-Fi permitida</string>
+    <string name="diag_shizuku">Shizuku rodando com permissão</string>
+    <string name="diag_folder">Pasta do save encontrada: %1$s</string>
+    <string name="diag_game_closed">Jogo fechado: %1$s</string>
+    <string name="diag_clock">Relógio do celular: %1$s</string>
 </resources>

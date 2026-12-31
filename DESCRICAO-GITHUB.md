@@ -1,29 +1,29 @@
 # Recomp Save Sync
 
-Sincroniza os saves dos seus jogos recompilados entre o **PC (Windows)** e o **celular (Android)** — só na rede local, sem nuvem, sem conta, sem root.
+Sincroniza os saves dos seus jogos recompilados entre o **PC (Windows)** e o **celular (Android)** - só na rede local, sem nuvem, sem conta, sem root.
 
-> **Versão 4.0.0** (Android versionCode 35 + Windows 4.0.0): aparência Vidro (Liquid Glass) opcional nos dois lados, instalador que pergunta o escopo (só o usuário atual ou todos os usuários) e abertura mais rápida no celular.
+> **Versão 4.1.0** (Android versionCode 36 + Windows 4.1.0): conflito com escolha manual, prévia do sync, diagnóstico de conexão e correção da abertura escondida no PC.
 
 ## Para quem é
 
-Para quem joga **recompilações** (recomps) que têm versão de PC **e** de Android com o **mesmo formato de save** — por exemplo, The Legend of Zelda: The Wind Waker HD Recomp (projeto ZeldaWWHDRecomp no PC, fork GreenNaugahyde no Android). Você joga no PC, fecha o jogo, e o save já está no celular quando você abrir o jogo lá — e vice-versa.
+Para quem joga **recompilações** (recomps) que têm versão de PC **e** de Android com o **mesmo formato de save** - por exemplo, The Legend of Zelda: The Wind Waker HD Recomp (projeto ZeldaWWHDRecomp no PC, fork GreenNaugahyde no Android). Você joga no PC, fecha o jogo, e o save já está no celular quando você abrir o jogo lá - e vice-versa.
 
 ## O que ele faz
 
-- **Sync automático ao fechar o jogo** — o gatilho principal. Fechou o jogo num lado, o save vai para o outro sozinho. Nunca sincroniza com o jogo aberto, nunca sincroniza ao abrir o app (o save não carregaria a tempo).
-- **Sync diário às 06:00** — todo dia, às 6 da manhã, ele sincroniza todos os jogos ativados (só se o jogo estiver fechado e o PC estiver ao alcance na rede; se o PC estiver desligado, ele faz o sync perdido na próxima vez que ligar). Se as 06:00 passarem com o celular fora da rede ou o PC desligado, o sync fica pendente e dispara sozinho assim que os aparelhos se reencontrarem. Dá para desligar com o interruptor/caixa "Sync diário às 06:00" nos dois lados.
-- **Wi-Fi permitida** — dá para escolher em que rede(s) Wi-Fi o sync pode acontecer. Fora da rede permitida, nada de descoberta, sync automático ou sync diário em segundo plano; o sync manual mostra um aviso e não roda. Sem nada marcado, funciona em qualquer rede (como antes). No Android, ler o nome da rede exige a permissão de localização, pedida na hora de escolher a rede.
-- **Sync ao detectar mudança no save** — arquivo novo ou alterado na pasta do save dispara um sync, com debounce, só com o jogo fechado.
-- **Sync na descoberta na rede** — quando os aparelhos se encontram no mesmo Wi-Fi, comparam os saves e sincronizam o mais novo.
-- **Botão "Sincronizar agora"** — manual, nos dois lados; recusado se o jogo estiver aberto.
-- **Backup antes de sobrescrever** — todo save substituído fica guardado com timestamp antes da troca. Nada é apagado sem backup.
-- **SHA-256 + mais recente vence** — hash igual = nada a fazer; se diferir, vence o save mais recente por data de modificação.
-- **Sync inicial com escolha da origem** — na primeira vez de cada jogo, o app pergunta de qual aparelho vem o save (PC ou celular). O outro lado fica em backup. Depois disso, os syncs decidem sozinhos pelo mais recente.
-- **Shizuku, sem root** — no Android 13+, o acesso a `Android/data` é bloqueado para apps comuns. O app usa o Shizuku (fork thedjchi, v13.7.0, com início automático e watchdog) para ler/escrever a pasta do save sem root.
-- **Modo bandeja no Windows** — fechar ou minimizar esconde o app na bandeja do sistema (Abrir / Sincronizar agora / Sair); o servidor e os vigias continuam rodando. "Iniciar com o Windows" liga o app escondido no login.
-- **Base de recomps com detecção automática** — o app traz uma base com 22 jogos recompilados com versão Android (de [quiverlauncher.com](https://quiverlauncher.com/) e [recomphaven.com](https://recomphaven.com/)). No celular, ele verifica os pacotes instalados e adiciona sozinho os jogos que encontrar. O botão "Ver jogos de recomp" lista todos, com "Instalado" / "Não instalado".
-- **Indicador de compatibilidade do save** — cada jogo mostra se o save é compatível entre PC e Android: "Save compatível PC ↔ Android", "Compatibilidade parcial" ou "Compatibilidade não verificada". Só o Wind Waker está verificado até agora (ver tabela abaixo); os outros não sincronizam sem você confirmar o formato do save primeiro.
-- **Atualizar sem perder nada** — o instalador do Windows nunca apaga `config.json` (token, jogos, pastas), a pasta `store/` (saves sincronizados), `save-backups/` nem os marcadores do sync inicial. Reinstalar por cima mantém tudo; o desinstalador também não os apaga. Há ainda o botão "Exportar backup", que gera um zip com as configurações em Downloads.
+- **Sync automático ao fechar o jogo** - o gatilho principal. Fechou o jogo num lado, o save vai para o outro sozinho. Nunca sincroniza com o jogo aberto, nunca sincroniza ao abrir o app (o save não carregaria a tempo).
+- **Sync diário às 06:00** - todo dia, às 6 da manhã, ele sincroniza todos os jogos ativados (só se o jogo estiver fechado e o PC estiver ao alcance na rede; se o PC estiver desligado, ele faz o sync perdido na próxima vez que ligar). Se as 06:00 passarem com o celular fora da rede ou o PC desligado, o sync fica pendente e dispara sozinho assim que os aparelhos se reencontrarem. Dá para desligar com o interruptor/caixa "Sync diário às 06:00" nos dois lados.
+- **Wi-Fi permitida** - dá para escolher em que rede(s) Wi-Fi o sync pode acontecer. Fora da rede permitida, nada de descoberta, sync automático ou sync diário em segundo plano; o sync manual mostra um aviso e não roda. Sem nada marcado, funciona em qualquer rede (como antes). No Android, ler o nome da rede exige a permissão de localização, pedida na hora de escolher a rede.
+- **Sync ao detectar mudança no save** - arquivo novo ou alterado na pasta do save dispara um sync, com debounce, só com o jogo fechado.
+- **Sync na descoberta na rede** - quando os aparelhos se encontram no mesmo Wi-Fi, comparam os saves e sincronizam o mais novo.
+- **Botão "Sincronizar agora"** - manual, nos dois lados; recusado se o jogo estiver aberto.
+- **Backup antes de sobrescrever** - todo save substituído fica guardado com timestamp antes da troca. Nada é apagado sem backup.
+- **SHA-256 + mais recente vence** - hash igual = nada a fazer; se diferir, vence o save mais recente por data de modificação, exceto quando os dois lados mudaram desde o último sync: nesse caso o app pausa e pede sua escolha, com backup do lado que não vencer.
+- **Sync inicial com escolha da origem** - na primeira vez de cada jogo, o app pergunta de qual aparelho vem o save (PC ou celular). O outro lado fica em backup. Depois disso, os syncs decidem pelo mais recente, salvo conflito dos dois lados desde o último sync, que pede escolha manual.
+- **Shizuku, sem root** - no Android 13+, o acesso a `Android/data` é bloqueado para apps comuns. O app usa o Shizuku (fork thedjchi, v13.7.0, com início automático e watchdog) para ler/escrever a pasta do save sem root.
+- **Modo bandeja no Windows** - fechar ou minimizar esconde o app na bandeja do sistema (Abrir / Sincronizar agora / Sair); o servidor e os vigias continuam rodando. "Iniciar com o Windows" liga o app escondido no login.
+- **Base de recomps com detecção automática** - o app traz uma base com 22 jogos recompilados com versão Android (de [quiverlauncher.com](https://quiverlauncher.com/) e [recomphaven.com](https://recomphaven.com/)). No celular, ele verifica os pacotes instalados e adiciona sozinho os jogos que encontrar. O botão "Ver jogos de recomp" lista todos, com "Instalado" / "Não instalado".
+- **Indicador de compatibilidade do save** - cada jogo mostra se o save é compatível entre PC e Android: "Save compatível PC ↔ Android", "Compatibilidade parcial" ou "Compatibilidade não verificada". Só o Wind Waker está verificado até agora (ver tabela abaixo); os outros não sincronizam sem você confirmar o formato do save primeiro.
+- **Atualizar sem perder nada** - o instalador do Windows nunca apaga `config.json` (token, jogos, pastas), a pasta `store/` (saves sincronizados), `save-backups/` nem os marcadores do sync inicial. Reinstalar por cima mantém tudo; o desinstalador também não os apaga. Há ainda o botão "Exportar backup", que gera um zip com as configurações em Downloads.
 
 ## Como funciona (arquitetura)
 
@@ -56,10 +56,10 @@ Celular (Android)                    PC (Windows)
 
 ### 1. No PC (2 passos)
 
-1. Baixe o instalador `Recomp-Save-Sync-Setup-4.0.0.exe` na página de versões do GitHub.
+1. Baixe o instalador `Recomp-Save-Sync-Setup-4.1.0.exe` na página de versões do GitHub.
 2. Rode o instalador e escolha se a instalação é só para o usuário atual ou para todos os usuários.
 
-> **Atualizar sem perder nada:** rode o novo Setup.exe por cima da instalação antiga — token, jogos, saves e backups são preservados; o desinstalador também não os apaga.
+> **Atualizar sem perder nada:** rode o novo Setup.exe por cima da instalação antiga - token, jogos, saves e backups são preservados; o desinstalador também não os apaga.
 
 ### 2. No celular
 
@@ -72,9 +72,9 @@ Celular (Android)                    PC (Windows)
 
 ### Windows
 
-![Windows — tema claro](screenshots/windows-claro.png)
-![Windows — tema escuro](screenshots/windows-escuro.png)
-![Windows — diálogo do sync inicial](screenshots/windows-dialogo-inicial.png)
+![Windows - tema claro](screenshots/windows-claro.png)
+![Windows - tema escuro](screenshots/windows-escuro.png)
+![Windows - diálogo do sync inicial](screenshots/windows-dialogo-inicial.png)
 
 ### Android
 
@@ -86,8 +86,8 @@ Só o Wind Waker HD Recomp tem a compatibilidade do save **verificada** (primeir
 
 | Jogo | Compatibilidade do save | Fonte |
 |---|---|---|
-| The Legend of Zelda: The Wind Waker HD Recomp | ✅ Compatível — mesmos arquivos (cking, cking_pic_*) em `files/save/user` (Android) e `data/save/user` (PC) | quiverlauncher.com |
-| Wind Waker HD Recompiled — Android Enhanced | ❓ Não verificada | quiverlauncher.com |
+| The Legend of Zelda: The Wind Waker HD Recomp | ✅ Compatível - mesmos arquivos (cking, cking_pic_*) em `files/save/user` (Android) e `data/save/user` (PC) | quiverlauncher.com |
+| Wind Waker HD Recompiled - Android Enhanced | ❓ Não verificada | quiverlauncher.com |
 | Wind Waker HD Recompiled [Android] - Plus | ❓ Não verificada | quiverlauncher.com |
 | Zelda64 Recompiled [Android] | ❓ Não verificada | quiverlauncher.com |
 | Banjo: Recompiled [Android Port] | ❓ Não verificada | quiverlauncher.com |
@@ -103,22 +103,22 @@ Só o Wind Waker HD Recomp tem a compatibilidade do save **verificada** (primeir
 | JillAndroid | ❓ Não verificada | quiverlauncher.com |
 | Silksong Android | ❓ Não verificada | quiverlauncher.com |
 | Super Mario Bros. Wonder Recomp | ❓ Não verificada | recomphaven.com |
-| Daytona USA — daytona-arcade-recomp | ❓ Não verificada | recomphaven.com |
+| Daytona USA - daytona-arcade-recomp | ❓ Não verificada | recomphaven.com |
 | The Legend of Zelda: Phantom Hourglass Recomp | ❓ Não verificada | recomphaven.com |
 | Pepsiman Recompiled | ❓ Não verificada | recomphaven.com |
-| F-Zero GX — fzero-gx-recomp | ❓ Não verificada | recomphaven.com |
-| Dusklight — Twilight Princess | ❓ Não verificada | recomphaven.com |
+| F-Zero GX - fzero-gx-recomp | ❓ Não verificada | recomphaven.com |
+| Dusklight - Twilight Princess | ❓ Não verificada | recomphaven.com |
 
 Para verificar um jogo novo: confirme o pacote Android e o caminho do save no celular, compare os arquivos com a pasta do PC e, se forem os mesmos, atualize a entrada em `android/app/src/main/assets/recomps.json` e `rust/recomp-sync/recomps.json` (mesma lista nos dois lados).
 
 ## Perguntas frequentes / problemas
 
-- **"Token diferente" / HTTP 401** — o token do celular tem que ser **exatamente igual** ao do PC, sem espaços. Copie o token do Registro do app do PC e cole em Ligação no celular.
-- **"Pasta OK: 0 arquivo(s)" / save não encontrado** — confira o caminho do save no celular em Editar jogo → "Testar pasta (Shizuku)". No Wind Waker Android o caminho certo é `…/files/save/user` (**sem** o `data/`). Espaços no caminho (`…/Android/ data/…`) também quebram a pasta — a 1.0 remove os espaços sozinha.
-- **Sync não sai do "a enviar o save"** — a 1.0 registra cada passo no Registro (ping, arquivos encontrados, cada envio) e desiste com o motivo após 60 s, em vez de ficar em silêncio.
-- **Shizuku diz que já está rodando, mas não inicia** — no app Shizuku, toque em Parar, espere e toque em Começar até aparecer "Shizuku is running".
-- **"Sincronizar agora" não aparece** — enquanto o sync inicial não for escolhido, o botão abre o seletor de origem em vez de sincronizar.
-- **Jogo aberto** — o sync espera o jogo fechar nos dois lados; é de propósito, para nunca sobrescrever um save no meio do jogo.
+- **"Token diferente" / HTTP 401** - o token do celular tem que ser **exatamente igual** ao do PC, sem espaços. Copie o token do Registro do app do PC e cole em Ligação no celular.
+- **"Pasta OK: 0 arquivo(s)" / save não encontrado** - confira o caminho do save no celular em Editar jogo → "Testar pasta (Shizuku)". No Wind Waker Android o caminho certo é `…/files/save/user` (**sem** o `data/`). Espaços no caminho (`…/Android/ data/…`) também quebram a pasta - a 1.0 remove os espaços sozinha.
+- **Sync não sai do "a enviar o save"** - a 1.0 registra cada passo no Registro (ping, arquivos encontrados, cada envio) e desiste com o motivo após 60 s, em vez de ficar em silêncio.
+- **Shizuku diz que já está rodando, mas não inicia** - no app Shizuku, toque em Parar, espere e toque em Começar até aparecer "Shizuku is running".
+- **"Sincronizar agora" não aparece** - enquanto o sync inicial não for escolhido, o botão abre o seletor de origem em vez de sincronizar.
+- **Jogo aberto** - o sync espera o jogo fechar nos dois lados; é de propósito, para nunca sobrescrever um save no meio do jogo.
 
 ## Licença
 

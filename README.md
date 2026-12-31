@@ -75,6 +75,14 @@ Em todo sync: backup com data e hora antes de sobrescrever, comparação por SHA
 
 [**Baixar a versão mais recente**](https://github.com/harleybong/recomp-save-sync/releases/latest) — APK para Android e instalador para Windows. O app avisa quando sai uma atualização nova e atualiza sem perder seus dados.
 
+## Novidades na 4.1.0
+
+- Correção da abertura no PC: uma segunda abertura automática ou do instalador não traz mais a janela para a frente quando o app deve ficar escondido na bandeja. Abrir pelo atalho continua trazendo a janela existente.
+- Conflito com escolha manual: se o mesmo save mudar no PC e no celular desde o último sync, nada é sobrescrito sozinho. A prévia mostra os dois lados e você escolhe qual vence, com backup do outro.
+- Prévia do sync no menu de cada jogo, no PC e no celular, mostrando o que sobe, o que desce e o que já está igual antes de gravar.
+- Diagnóstico de conexão na Ligação dos dois lados, sem mostrar token nem conteúdo dos saves.
+- Capas mais rápidas no PC, menos trabalho repetido em segundo plano e abertura do celular mais enxuta.
+
 ## Novidades na 4.0.0
 
 - Nova aparência Vidro (Liquid Glass) no PC e no celular, com escolha nos Ajustes entre Normal e Vidro. O tema normal continua igual e volta ao escolher Normal.

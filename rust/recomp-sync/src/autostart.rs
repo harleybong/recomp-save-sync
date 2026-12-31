@@ -19,17 +19,21 @@ pub fn is_windows() -> bool {
 /// `true` se a entrada de arranque automático existe, no escopo
 /// do usuário atual (HKCU, escrita pelo app) ou no de todos os
 /// usuários (HKLM, escrita pelo instalador em modo todos).
+#[cfg(windows)]
+fn autostart_in(root: winreg::HKEY) -> bool {
+    use winreg::enums::*;
+    use winreg::RegKey;
+    RegKey::predef(root)
+        .open_subkey_with_flags(RUN_KEY, KEY_READ)
+        .map(|key| key.get_value::<String, _>(APP_NAME).is_ok())
+        .unwrap_or(false)
+}
+
 pub fn get_autostart() -> bool {
     #[cfg(windows)]
     {
         use winreg::enums::*;
-        use winreg::RegKey;
-        [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE].iter().any(|root| {
-            RegKey::predef(*root)
-                .open_subkey_with_flags(RUN_KEY, KEY_READ)
-                .map(|key| key.get_value::<String, _>(APP_NAME).is_ok())
-                .unwrap_or(false)
-        })
+        autostart_in(HKEY_CURRENT_USER) || autostart_in(HKEY_LOCAL_MACHINE)
     }
     #[cfg(not(windows))]
     {
@@ -52,6 +56,13 @@ pub fn set_autostart(enable: bool, command: &str) -> bool {
         };
         let (key, _) = hkcu;
         if enable {
+            if autostart_in(HKEY_LOCAL_MACHINE) {
+                // Escopo todos os usuarios ja tem a entrada: apagar a
+                // duplicada do usuario atual para o boot nao lancar
+                // duas copias. A entrada HKLM fica como a oficial.
+                let _ = key.delete_value(APP_NAME);
+                return true;
+            }
             key.set_value(APP_NAME, &command.to_string()).is_ok()
         } else {
             // Apagar um valor que não existe não é erro (o Python
@@ -72,5 +83,22 @@ pub fn set_autostart(enable: bool, command: &str) -> bool {
     {
         let _ = (enable, command);
         false
+    }
+}
+
+/// Autocura no arranque: se HKLM e HKCU tiverem a entrada ao mesmo
+/// tempo, fica so a de todos os usuarios. Sem entrada HKLM, nada muda.
+pub fn reconcile_autostart() {
+    #[cfg(windows)]
+    {
+        use winreg::enums::*;
+        use winreg::RegKey;
+        if autostart_in(HKEY_LOCAL_MACHINE) && autostart_in(HKEY_CURRENT_USER) {
+            if let Ok((key, _)) =
+                RegKey::predef(HKEY_CURRENT_USER).create_subkey_with_flags(RUN_KEY, KEY_WRITE)
+            {
+                let _ = key.delete_value(APP_NAME);
+            }
+        }
     }
 }

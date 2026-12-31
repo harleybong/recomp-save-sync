@@ -626,7 +626,7 @@ class GameMonitorService : Service() {
                         messageCode = "game_open")
                     return@Thread
                 }
-                val engine = SyncEngine(game, client) { LogStore.log(it) }
+                val engine = SyncEngine(game, client, GameSyncState.load(this, game.gameId).lastSync / 1000) { LogStore.log(it) }
                 if (initial.state == InitialSync.AWAITING &&
                     initial.source == InitialSync.SOURCE_ANDROID
                 ) {
@@ -647,6 +647,9 @@ class GameMonitorService : Service() {
                     nm?.notify(NOTIF_ID, notification(LocaleHelper.wrap(this).getString(R.string.notif_game_synced, game.name)))
                 } catch (_: Exception) {
                 }
+            } catch (e: SyncEngine.ConflictException) {
+                GameSyncState.setStatus(this, game.gameId, "conflict")
+                LogStore.log("${game.name}: conflito no sync automatico, aguardando escolha.")
             } catch (e: Exception) {
                 GameSyncState.setStatus(this, game.gameId, "error",
                     messageCode = "sync_failed")

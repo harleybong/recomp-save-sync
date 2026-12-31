@@ -517,6 +517,71 @@ impl SyncPlan {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PreviewItem {
+    pub rel: String,
+    pub direction: String,
+    pub local_size: Option<u64>,
+    pub remote_size: Option<u64>,
+    pub local_mtime: Option<f64>,
+    pub remote_mtime: Option<f64>,
+    pub conflict: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct SyncPreview {
+    pub items: Vec<PreviewItem>,
+    pub equal: usize,
+}
+
+impl SyncPreview {
+    pub fn conflicts(&self) -> Vec<&PreviewItem> {
+        self.items.iter().filter(|i| i.conflict).collect()
+    }
+    pub fn has_conflicts(&self) -> bool {
+        self.items.iter().any(|i| i.conflict)
+    }
+}
+
+/// Previa sem gravar nada. Conflito e o mesmo arquivo diferente nos
+/// dois lados, com os dois mtimes depois do ultimo sync conhecido.
+/// Sem ultimo sync nao se inventa conflito: vale o plano normal e o
+/// sync inicial continua a mandar na primeira escolha.
+pub fn preview_sync(
+    local: &HashMap<String, FileEntry>,
+    remote: &HashMap<String, FileEntry>,
+    last_sync_epoch: Option<f64>,
+) -> SyncPreview {
+    let plan = plan_sync(local, remote);
+    let items = plan
+        .actions
+        .iter()
+        .map(|action| {
+            let a = local.get(&action.rel);
+            let b = remote.get(&action.rel);
+            let conflict = match (a, b, last_sync_epoch) {
+                (Some(a), Some(b), Some(last)) => {
+                    a.sha256 != b.sha256 && a.mtime > last && b.mtime > last
+                }
+                _ => false,
+            };
+            PreviewItem {
+                rel: action.rel.clone(),
+                direction: action.direction.clone(),
+                local_size: a.map(|e| e.size),
+                remote_size: b.map(|e| e.size),
+                local_mtime: a.map(|e| e.mtime),
+                remote_mtime: b.map(|e| e.mtime),
+                conflict,
+            }
+        })
+        .collect();
+    SyncPreview {
+        items,
+        equal: plan.skipped_equal,
+    }
+}
+
 /// Compara manifesto local com remoto e decide o que copiar.
 /// newest-wins por mtime; hash igual = nada a fazer.
 pub fn plan_sync(
@@ -1149,5 +1214,21 @@ mod tests {
             .collect();
         assert_eq!(by_rel["a.sav"], "pull");
         assert_eq!(by_rel["c.sav"], "push");
+    }
+}
+
+#[cfg(test)]
+mod preview_tests {
+    use super::*;
+    fn entry(rel: &str, mtime: f64, hash: &str) -> FileEntry {
+        FileEntry::new(rel.into(), 10, mtime, hash.into())
+    }
+    #[test]
+    fn previa_marca_conflito_so_quando_os_dois_mudaram() {
+        let local = HashMap::from([("save.dat".into(), entry("save.dat", 200.0, "a"))]);
+        let remote = HashMap::from([("save.dat".into(), entry("save.dat", 210.0, "b"))]);
+        assert!(preview_sync(&local, &remote, Some(100.0)).has_conflicts());
+        assert!(!preview_sync(&local, &remote, Some(205.0)).has_conflicts());
+        assert!(!preview_sync(&local, &remote, None).has_conflicts());
     }
 }

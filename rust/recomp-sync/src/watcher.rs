@@ -21,13 +21,17 @@
 //! `tasklist` como reserva se o snapshot falhar; `/proc` no Linux e
 //! `pgrep` no macOS. A comparação continua por nome exato sem caixa.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::Duration;
+use std::time::Instant;
 
 use crate::initial;
 use crate::log::LogFn;
 use crate::sync_core;
+
+pub type LastSyncFn = Arc<dyn Fn() -> Option<f64> + Send + Sync>;
 
 /// `true` se algum dos processos `names` estiver a correr.
 ///
@@ -47,26 +51,50 @@ fn is_process_running_lower(wanted: &[String]) -> bool {
     if wanted.is_empty() {
         return false;
     }
+    // Uma enumeracao partilhada por todos os watchers dentro da
+    // mesma janela de poll. O prazo curto mantem a deteccao de
+    // fechar dentro do poll de 2 s de cada jogo.
+    type ProcessCache = Mutex<Option<(Instant, Arc<HashSet<String>>)>>;
+    static CACHE: OnceLock<ProcessCache> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(None));
+    let names = {
+        let mut guard = cache.lock().unwrap();
+        if let Some((at, names)) = guard.as_ref() {
+            if at.elapsed() < Duration::from_millis(1500) {
+                Arc::clone(names)
+            } else {
+                let fresh = Arc::new(process_names_snapshot());
+                *guard = Some((Instant::now(), Arc::clone(&fresh)));
+                fresh
+            }
+        } else {
+            let fresh = Arc::new(process_names_snapshot());
+            *guard = Some((Instant::now(), Arc::clone(&fresh)));
+            fresh
+        }
+    };
+    wanted.iter().any(|w| names.contains(w))
+}
+
+fn process_names_snapshot() -> HashSet<String> {
     #[cfg(windows)]
     {
-        // Snapshot Toolhelp32 primeiro; só se ele falhar é que o
-        // tasklist nasce, como reserva.
-        is_process_running_toolhelp(wanted).unwrap_or_else(|| is_process_running_tasklist(wanted))
+        process_names_toolhelp().unwrap_or_else(process_names_tasklist)
     }
     #[cfg(target_os = "linux")]
     {
-        is_process_running_proc(wanted)
+        process_names_proc()
     }
     #[cfg(not(any(windows, target_os = "linux")))]
     {
-        is_process_running_pgrep(wanted)
+        process_names_ps()
     }
 }
 
 /// Nome de processo casa com algum dos procurados (já em
 /// minúsculas)? Comparação exata sem caixa: ASCII compara direto,
 /// fora do ASCII baixa os dois lados.
-#[cfg(any(windows, test))]
+#[cfg(test)]
 fn process_name_matches(wanted: &[String], candidate: &str) -> bool {
     wanted.iter().any(|w| {
         if w.is_ascii() && candidate.is_ascii() {
@@ -82,7 +110,7 @@ fn process_name_matches(wanted: &[String], candidate: &str) -> bool {
 /// O nome no snapshot é o do executável, truncado em 260
 /// caracteres pelo próprio Windows, igual ao que o tasklist mostra.
 #[cfg(windows)]
-fn is_process_running_toolhelp(wanted: &[String]) -> Option<bool> {
+fn process_names_toolhelp() -> Option<HashSet<String>> {
     #[repr(C)]
     struct ProcessEntry32W {
         dw_size: u32,
@@ -122,7 +150,7 @@ fn is_process_running_toolhelp(wanted: &[String]) -> Option<bool> {
             dw_flags: 0,
             sz_exe_file: [0; 260],
         };
-        let mut found = false;
+        let mut names = HashSet::new();
         let mut ok = Process32FirstW(snapshot, &mut entry);
         if ok == 0 {
             CloseHandle(snapshot);
@@ -135,19 +163,16 @@ fn is_process_running_toolhelp(wanted: &[String]) -> Option<bool> {
                 .position(|c| *c == 0)
                 .unwrap_or(entry.sz_exe_file.len());
             let name = String::from_utf16_lossy(&entry.sz_exe_file[..len]);
-            if process_name_matches(wanted, &name) {
-                found = true;
-                break;
-            }
+            names.insert(name.to_lowercase());
             ok = Process32NextW(snapshot, &mut entry);
         }
         CloseHandle(snapshot);
-        Some(found)
+        Some(names)
     }
 }
 
 #[cfg(windows)]
-fn is_process_running_tasklist(wanted: &[String]) -> bool {
+fn process_names_tasklist() -> HashSet<String> {
     use std::os::windows::process::CommandExt;
     // 0x08000000 = CREATE_NO_WINDOW: sem isto o Windows pisca uma
     // janela de cmd a cada poll (2 s).
@@ -157,7 +182,7 @@ fn is_process_running_tasklist(wanted: &[String]) -> bool {
         .creation_flags(CREATE_NO_WINDOW)
         .output();
     let Ok(out) = out else {
-        return false;
+        return HashSet::new();
     };
     let text = String::from_utf8_lossy(&out.stdout);
     // O CSV do tasklist traz o nome do processo entre aspas no início
@@ -166,19 +191,17 @@ fn is_process_running_tasklist(wanted: &[String]) -> bool {
     // comparam sem caixa direto, e qualquer nome com caractere fora
     // do ASCII cai na comparação antiga, com minúsculas dos dois
     // lados (`wanted` já vem em minúsculas).
-    for line in text.lines() {
-        let first = line.split(',').next().unwrap_or("").trim_matches('"');
-        if process_name_matches(wanted, first) {
-            return true;
-        }
-    }
-    false
+    text.lines()
+        .filter_map(|line| line.split(',').next())
+        .map(|name| name.trim_matches('"').to_lowercase())
+        .collect()
 }
 
 #[cfg(target_os = "linux")]
-fn is_process_running_proc(wanted: &[String]) -> bool {
+fn process_names_proc() -> HashSet<String> {
+    let mut names = HashSet::new();
     let Ok(rd) = std::fs::read_dir("/proc") else {
-        return false;
+        return names;
     };
     for entry in rd.flatten() {
         let name = entry.file_name();
@@ -192,32 +215,33 @@ fn is_process_running_proc(wanted: &[String]) -> bool {
             let cmd = String::from_utf8_lossy(&cmdline)
                 .replace('\0', " ")
                 .to_lowercase();
-            if wanted.iter().any(|w| {
-                cmd.split_whitespace().any(|part| {
-                    part.rsplit('/').next().unwrap_or(part) == w
-                        || part.rsplit('\\').next().unwrap_or(part) == w
-                })
-            }) {
-                return true;
+            for part in cmd.split_whitespace() {
+                names.insert(part.rsplit('/').next().unwrap_or(part).to_string());
+                names.insert(part.rsplit('\\').next().unwrap_or(part).to_string());
             }
         }
     }
-    false
+    names
 }
 
 #[cfg(not(any(windows, target_os = "linux")))]
-fn is_process_running_pgrep(wanted: &[String]) -> bool {
-    for name in wanted {
-        let out = std::process::Command::new("pgrep")
-            .args(["-x", name])
-            .output();
-        if let Ok(out) = out {
-            if out.status.success() {
-                return true;
-            }
-        }
-    }
-    false
+fn process_names_ps() -> HashSet<String> {
+    let Ok(out) = std::process::Command::new("ps")
+        .args(["-axo", "comm="])
+        .output()
+    else {
+        return HashSet::new();
+    };
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(|line| {
+            line.trim()
+                .rsplit('/')
+                .next()
+                .unwrap_or(line.trim())
+                .to_lowercase()
+        })
+        .collect()
 }
 
 /// Eventos do watcher (o `on_event(game_id, event, detail)` do Python):
@@ -244,6 +268,7 @@ pub struct GameWatcher {
     pub initial_mode: InitialModeFn,
     stop: Arc<(Mutex<bool>, Condvar)>,
     running: Arc<Mutex<bool>>,
+    last_sync_epoch: Mutex<Option<LastSyncFn>>,
 }
 
 impl GameWatcher {
@@ -276,7 +301,12 @@ impl GameWatcher {
             initial_mode,
             stop: Arc::new((Mutex::new(false), Condvar::new())),
             running: Arc::new(Mutex::new(false)),
+            last_sync_epoch: Mutex::new(None),
         })
+    }
+
+    pub fn set_last_sync_epoch(&self, f: Arc<dyn Fn() -> Option<f64> + Send + Sync>) {
+        *self.last_sync_epoch.lock().unwrap() = Some(f);
     }
 
     /// Estado atual conhecido (atualizado a cada poll).
@@ -293,6 +323,22 @@ impl GameWatcher {
     }
 
     fn sync(&self, src: &Path, dst: &Path, why: &str, label: &str) {
+        let last = self
+            .last_sync_epoch
+            .lock()
+            .unwrap()
+            .as_ref()
+            .and_then(|f| f());
+        let preview = sync_core::preview_sync(
+            &sync_core::scan_folder(&self.game_folder, self.include.as_deref()),
+            &sync_core::scan_folder(&self.store_dir, self.include.as_deref()),
+            last,
+        );
+        if preview.has_conflicts() {
+            (self.log)("[sync] CONFLITO: PC e celular mudaram desde o ultimo sync. Nada foi sobrescrito; escolha o lado na previa.");
+            (self.on_event)(&self.game_id, "conflict", serde_json::json!({}));
+            return;
+        }
         (self.log)(&format!("[sync] {label} ({why})"));
         // `plan_sync(local=dst, remote=src)`: "pull" = src -> dst.
         let plan = sync_core::plan_sync(

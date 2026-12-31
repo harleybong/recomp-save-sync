@@ -58,6 +58,13 @@ impl Default for GameState {
     }
 }
 
+#[derive(Debug, Clone)]
+pub struct DiagnosticCheck {
+    pub key: &'static str,
+    pub ok: bool,
+    pub detail: String,
+}
+
 /// Uma entrada de jogo com o perfil resolvido (o `game_entries()` do Python).
 #[derive(Debug, Clone)]
 pub struct ResolvedEntry {
@@ -73,7 +80,7 @@ impl ResolvedEntry {
 
 pub struct Service {
     pub config_path: PathBuf,
-    cfg: Mutex<Config>,
+    cfg: Mutex<Arc<Config>>,
     log_fn: LogFn,
     /// Buffer em memória do Registro (últimas 300 linhas — ver
     /// `crate::log::LOG_CAP`); é o que a tela Registro mostra.
@@ -125,7 +132,7 @@ impl Service {
         let log_fn = shared_log.log_fn();
         let svc = Arc::new(Service {
             config_path: config_path.clone(),
-            cfg: Mutex::new(Config::default()),
+            cfg: Mutex::new(Arc::new(Config::default())),
             log_fn: log_fn.clone(),
             shared_log,
             save_error: Mutex::new(String::new()),
@@ -178,7 +185,7 @@ impl Service {
             let mut tr = svc.tr.lock().unwrap();
             *tr = get_translator(Some(&cfg.language.clone()));
         }
-        *svc.cfg.lock().unwrap() = cfg;
+        *svc.cfg.lock().unwrap() = Arc::new(cfg);
         for e in svc.game_entries() {
             svc.init_state(e.game_id());
         }
@@ -202,7 +209,7 @@ impl Service {
     /// Grava a config. NUNCA rebenta com o app por falha de escrita
     /// (1.0.1): regista o erro no Registro e guarda-o em `save_error`.
     pub fn save(&self) {
-        let cfg = self.cfg.lock().unwrap().clone();
+        let cfg = Arc::clone(&self.cfg.lock().unwrap());
         match cfg.save(&self.config_path) {
             Ok(_) => {}
             Err(e) => {
@@ -216,12 +223,14 @@ impl Service {
         }
     }
 
-    pub fn config_snapshot(&self) -> Config {
-        self.cfg.lock().unwrap().clone()
+    pub fn config_snapshot(&self) -> Arc<Config> {
+        Arc::clone(&self.cfg.lock().unwrap())
     }
 
     fn update_config(&self, f: impl FnOnce(&mut Config)) {
-        f(&mut self.cfg.lock().unwrap());
+        let mut guard = self.cfg.lock().unwrap();
+        f(Arc::make_mut(&mut guard));
+        drop(guard);
         // Toda mutacao de config invalida o cache da interface
         // (R3): a versao da UI e a chave do cache de config,
         // entradas e tradutor, por isso ela sobe aqui e nao so
@@ -295,6 +304,10 @@ impl Service {
         let st = states.entry(game_id.to_string()).or_default();
         let now = Local::now().naive_local();
         match event {
+            "conflict" => {
+                st.status = "conflict".to_string();
+                st.message = "Conflito: escolha PC ou celular na previa.".to_string();
+            }
             "game_opened" => {
                 st.status = "open".to_string();
                 st.message = "O jogo está aberto — o sync espera ele fechar.".to_string();
@@ -961,6 +974,19 @@ impl Service {
             on_event.clone(),
             initial_mode.clone(),
         );
+        {
+            let svc_last = Arc::clone(self);
+            let gid_last = gid.clone();
+            watcher.set_last_sync_epoch(Arc::new(move || {
+                svc_last
+                    .config_snapshot()
+                    .entry(&gid_last)
+                    .and_then(|e| e.last_sync.as_deref())
+                    .and_then(parse_dt)
+                    .and_then(|dt| dt.and_local_timezone(Local).single())
+                    .map(|dt| dt.timestamp() as f64)
+            }));
+        }
         drop(watcher.start());
         self.watchers.lock().unwrap().insert(gid.clone(), watcher);
 
@@ -981,6 +1007,19 @@ impl Service {
             on_event,
             initial_mode,
         );
+        {
+            let svc_last = Arc::clone(self);
+            let gid_last = gid.clone();
+            reconciler.set_last_sync_epoch(Arc::new(move || {
+                svc_last
+                    .config_snapshot()
+                    .entry(&gid_last)
+                    .and_then(|e| e.last_sync.as_deref())
+                    .and_then(parse_dt)
+                    .and_then(|dt| dt.and_local_timezone(Local).single())
+                    .map(|dt| dt.timestamp() as f64)
+            }));
+        }
         drop(reconciler.start());
         self.reconcilers
             .lock()
@@ -1175,6 +1214,112 @@ impl Service {
 
     // -- sync manual e diário ----------------------------------------------
 
+    pub fn preview_game(&self, game_id: &str) -> Option<sync_core::SyncPreview> {
+        let entry = self
+            .game_entries()
+            .into_iter()
+            .find(|e| e.game_id() == game_id)?;
+        let local = sync_core::scan_folder(&self.save_folder(&entry), Some(&entry.profile.include));
+        let remote = sync_core::scan_folder(&self.store_dir(game_id), Some(&entry.profile.include));
+        let last = entry
+            .entry
+            .last_sync
+            .as_deref()
+            .and_then(parse_dt)
+            .and_then(|dt| dt.and_local_timezone(Local).single())
+            .map(|dt| dt.timestamp() as f64);
+        Some(sync_core::preview_sync(&local, &remote, last))
+    }
+
+    pub fn resolve_conflict(&self, game_id: &str, source: &str) -> bool {
+        let _guard = self.sync_lock.lock().unwrap();
+        let Some(entry) = self
+            .enabled_entries()
+            .into_iter()
+            .find(|e| e.game_id() == game_id)
+        else {
+            return false;
+        };
+        if watcher::is_process_running(&entry.profile.pc_process_names) {
+            self.on_game_event(game_id, "game_opened", serde_json::json!({}));
+            return false;
+        }
+        let save = self.save_folder(&entry);
+        let store = self.store_dir(game_id);
+        let backup = PathBuf::from(&self.config_snapshot().backup_root);
+        let (src, dst, direction) = if source == "pc" {
+            (&save, &store, "PC")
+        } else if source == "android" {
+            (&store, &save, "Celular")
+        } else {
+            return false;
+        };
+        let changed = sync_core::force_copy_folder(
+            src,
+            dst,
+            &backup,
+            game_id,
+            Some(&entry.profile.include),
+            &self.log_fn,
+        );
+        sync_core::prune_backups(&backup, game_id, sync_core::KEEP_BACKUPS);
+        self.on_game_event(game_id, "synced", serde_json::json!({"direction": direction, "changed": changed.len(), "why": "conflito resolvido"}));
+        true
+    }
+
+    pub fn diagnostics(&self) -> Vec<DiagnosticCheck> {
+        let cfg = self.config_snapshot();
+        let server_ok = std::net::TcpStream::connect_timeout(
+            &std::net::SocketAddr::from(([127, 0, 0, 1], cfg.port)),
+            Duration::from_millis(700),
+        )
+        .is_ok();
+        let phone = self.phone_last_seen();
+        let mut checks = vec![
+            DiagnosticCheck {
+                key: "server",
+                ok: server_ok,
+                detail: cfg.port.to_string(),
+            },
+            DiagnosticCheck {
+                key: "token",
+                ok: !cfg.token.trim().is_empty(),
+                detail: String::new(),
+            },
+            DiagnosticCheck {
+                key: "wifi",
+                ok: self.wifi_ok(),
+                detail: self
+                    .current_ssid_cached(Duration::from_secs(5))
+                    .unwrap_or_default(),
+            },
+            DiagnosticCheck {
+                key: "phone",
+                ok: phone.is_some(),
+                detail: phone.map(|(ip, _)| ip).unwrap_or_default(),
+            },
+            DiagnosticCheck {
+                key: "clock",
+                ok: true,
+                detail: Local::now().format("%d/%m/%Y %H:%M").to_string(),
+            },
+        ];
+        for entry in self.game_entries() {
+            let folder = self.save_folder(&entry);
+            checks.push(DiagnosticCheck {
+                key: "game_folder",
+                ok: folder.is_dir(),
+                detail: entry.profile.name.clone(),
+            });
+            checks.push(DiagnosticCheck {
+                key: "game_closed",
+                ok: !watcher::is_process_running(&entry.profile.pc_process_names),
+                detail: entry.profile.name.clone(),
+            });
+        }
+        checks
+    }
+
     /// Sync manual — recusado (por jogo) se o jogo estiver aberto, e
     /// recusado sem sincronizar se o sync inicial ainda não foi
     /// escolhido. Fora da Wi-Fi permitida, mostra o aviso e não corre
@@ -1231,6 +1376,16 @@ impl Service {
                     "[sync] AVISO ({}): compatibilidade do save não verificada — confirme o formato do save antes de sincronizar (ver Base de recomps)",
                     profile.name
                 ));
+            }
+            if self
+                .preview_game(&gid)
+                .map(|p| p.has_conflicts())
+                .unwrap_or(false)
+            {
+                self.log(&format!("[sync] CONFLITO ({}): PC e celular mudaram desde o ultimo sync. Nada foi sobrescrito; escolha o lado na previa.", profile.name));
+                self.on_game_event(&gid, "conflict", serde_json::json!({}));
+                refused = true;
+                continue;
             }
             self.on_game_event(&gid, "syncing_started", serde_json::json!({}));
             self.log(&format!(
@@ -1351,7 +1506,7 @@ impl DailyApp for Service {
     }
 
     fn last_daily_sync(&self) -> Option<NaiveDateTime> {
-        let s = self.config_snapshot().last_daily_sync;
+        let s = self.config_snapshot().last_daily_sync.clone();
         parse_dt(&s)
     }
 
